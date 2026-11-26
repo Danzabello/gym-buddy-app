@@ -227,7 +227,7 @@ void main() {
         expect(rolls, 0);
       });
 
-      testWidgets('leaving the screen or switching tabs before it starts cancels it', (t) async {
+      testWidgets('leaving the screen, switching tabs or opening a card before it starts cancels it', (t) async {
         await pumpApp(t, app(roll: () => true));
         await t.pump(const Duration(milliseconds: 500));
         await t.pumpWidget(app(roll: () => false, shown: false));
@@ -237,6 +237,14 @@ void main() {
         await t.pumpWidget(app(roll: () => true));
         await t.pump(const Duration(milliseconds: 500));
         await t.tap(find.text('Settings'));
+        await t.pump(const Duration(seconds: 7));
+        expect(ProfileView.eggRuns, 0);
+
+        // A card that pushes a page covers the screen while the tab is shown.
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(app(roll: () => true));
+        await t.pump(const Duration(milliseconds: 500));
+        await t.tap(find.text('Progress'));
         await t.pump(const Duration(seconds: 7));
         expect(ProfileView.eggRuns, 0);
       });

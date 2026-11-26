@@ -669,7 +669,12 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
     _egg.reset();
   }
 
-  void _open(ProfileDestination d) => _once.run(() => widget.onOpen(d));
+  /// A pushed page covers the screen while the tab still counts as shown, so
+  /// the egg is cancelled rather than played unseen.
+  void _open(ProfileDestination d) {
+    _cancelEgg();
+    _once.run(() => widget.onOpen(d));
+  }
 
   void _setTab(bool settings) {
     if (settings == _settings) return;
@@ -683,9 +688,9 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
     final c = AppColors.of(context);
     final tier = tierForLevel(widget.level.level);
     final topInset = MediaQuery.paddingOf(context).top;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    // The nav bar floats over the body (extendBody): 62 plus the safe area.
-    final navTop = 62 + bottomInset;
+    // The shell's Scaffold has extendBody, so this padding already holds the
+    // floating nav bar's height (and the safe area under it).
+    final navTop = MediaQuery.paddingOf(context).bottom;
     const half = ProfileView._avatarBox / 2;
 
     return Scaffold(

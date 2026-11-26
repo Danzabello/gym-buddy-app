@@ -1,11 +1,11 @@
 # P2 Profile screen build: report
 
-Branch `p2-profile`, cut from `p2a-keeper-maps` because that branch is not merged into `main`. One commit. Not pushed, not merged. No screenshots taken. No DB changes.
+Branch `p2-profile`, cut from `p2a-keeper-maps` because that branch is not merged into `main`. One commit. Two commits (the build, then a fix for the Log Out position and the egg cancel on a card tap). Not pushed, not merged. No screenshots taken. No DB changes.
 
 ## Baseline and result
 
 - Before: `flutter analyze` clean, 967 tests pass.
-- After: `flutter analyze` clean, 973 tests pass. That is 967, minus 20 removed tests for two deleted helpers (`levelGradient` 8, `titleIcon` 12), plus 26 new tests in `test/profile_page_test.dart`.
+- After: `flutter analyze` clean, 973 tests pass (the second commit adds an assertion to an existing test, not a new test). That is 967, minus 20 removed tests for two deleted helpers (`levelGradient` 8, `titleIcon` 12), plus 26 new tests in `test/profile_page_test.dart`.
 
 ## Files
 
@@ -28,26 +28,31 @@ Branch `p2-profile`, cut from `p2a-keeper-maps` because that branch is not merge
 - **Top Categories:** `get_favourite_categories` counts `workout_logs` for the current local month. Two paths write those rows:
   - a solo check-in, through `TeamStreakService.checkInAllTeams` and `WorkoutHistoryService.logWorkout`;
   - the cron's `_auto_credit`.
-- **The two paths don't overlap.** A solo check-in never creates a `workouts` row. A workout-page finish never writes a `workout_logs` row: `logWorkout` has one caller, and the server writes `workout_logs` only in `_auto_credit`.
+- **The two paths almost never overlap.** A solo check-in never creates a `workouts` row. A workout-page finish never writes a `workout_logs` row: `logWorkout` has one caller, and the server writes `workout_logs` only in `_auto_credit`.
 
 So an account that only does solo check-ins shows 0 workouts and a full Top Categories card.
 
-**Live check (read-only aggregate, counts only):** of 55 accounts, 6 have `workout_logs` rows but zero completed `workouts` rows, and 3 have both. Totals: 45 completed `workouts` rows and 28 `workout_logs` rows (7 auto-completed).
+**Live check (read-only aggregate, counts only):** of 55 accounts, 6 have `workout_logs` rows but zero completed `workouts` rows, and 3 have both. Totals: 45 completed `workouts` rows and 28 `workout_logs` rows (7 auto-completed). Overlap: 1 `workout_logs` row, an auto-completed one, falls on the same local day as a completed `workouts` row for that user. That is probably the cron auto-crediting a stale session tied to a workout.
 
-**Proposed fix (not done here):** make the stat count both sets:
+**Proposed fix (not done here):** make the stat count both sets in one small RPC (with the usual REVOKE/GRANT):
 
 - completed `workouts` rows the user took part in;
-- plus the user's `workout_logs` rows.
+- plus the user's `workout_logs` rows that are not auto-completed;
+- plus auto-completed `workout_logs` rows only when no completed `workouts` row covers that session.
 
-This could be a second head count in `WorkoutService`, or one small RPC that returns the sum (with the usual REVOKE/GRANT). Since the sets come from disjoint paths, the sum does not double-count. One case to check first: if the cron auto-credits a stale session that is tied to a `workouts` row, it could appear in both tables.
+A plain sum of the two tables would double-count that one auto-credit case. Before choosing between this and having `_auto_credit` skip the log row for workout-backed sessions, read the live `process_stale_sessions` body to see which sessions it auto-credits.
 
 **Related gap, also not fixed:** the dashboard's resumed-session path (`dashboard_page.dart` around line 3508) calls `checkInAllTeams` without `selectedTemplateId`. That path writes no `workout_logs` row, so the check-in is missing from Top Categories, History and either count.
 
 ## 2. Not matched to the mockup, or chosen where the prompt is silent
 
+- **Progress destination, confirmed:** the old Progress row opened `WorkoutHistoryPage`, whose first tab is Calendar. The new Progress card opens the same page.
+- **Emoji on the screen:** `UserAvatar` draws an emoji glyph when an avatar id has no illustration (the test hit-test showed one). That widget is unchanged and out of scope, but it means the screen is not strictly emoji-free.
 - **Mockup file:** not on this machine. I built from the prompt text and kept sizes and paddings from the old page where the prompt gives none.
 - **Achievements "X of Y":** no existing Profile read had it. I added one `AchievementService().getAll(strict: true)` call to the Profile load. That is two extra reads per load: the full `achievements` catalogue and the user's `user_achievements` rows. The card is a plain row, with no count and no bar, until the call answers. The count is not in the saved copy, so a first paint from the saved copy shows the plain row. If you would rather not pay for those reads, this can go back to a plain row.
 - **Notifications On/Off:** not shown. It is not cheap: it needs the OS permission platform call and a `notification_settings` read, plus a re-read when returning from the settings page.
+- **Log Out position:** it sits 16 px above the floating nav bar. The shell's Scaffold uses `extendBody`, so the body's bottom padding already includes the bar's height. The old page added another 62 on top of that, which was harmless only because it was scroll padding.
+- **Egg cancel:** any card tap also cancels the egg, because a pushed page covers the screen while the tab still counts as shown.
 - **Scrolling:** the header and the switcher are fixed, and only the tab body scrolls and pulls to refresh. This keeps the glow and rings centred on the avatar.
 - **Glow:** the prompt names no radius. I used the outermost ring's radius (228 design px).
 - **Scaling:** ring radii and spiral sizes scale with screen width / 390. Spiral centres are fractions of screen width and height.
