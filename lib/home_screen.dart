@@ -42,7 +42,7 @@ import 'pages/account_page.dart';
 import 'pages/wardrobe/wardrobe_page.dart';
 import 'pages/help_support_page.dart';
 import 'services/coin_service.dart';
-import 'widgets/menu_card.dart';
+import 'widgets/profile_backdrop.dart';
 import 'services/level_service.dart';
 import 'services/saved_copy.dart';
 import 'services/economy_sync.dart';
@@ -55,6 +55,7 @@ import 'package:provider/provider.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'theme/app_theme.dart';
+import 'theme/tier_style.dart';
 import 'theme/accent_theme_provider.dart';
 import 'data/coach_tips.dart';
 import 'home/dashboard_clock.dart';
@@ -96,28 +97,6 @@ String checkInBannerSubtitle({required bool viewerCheckedIn}) => viewerCheckedIn
 String formatYear(String? dateStr) {
   if (dateStr == null) return '2025';
   try { return '${DateTime.parse(dateStr).year}'; } catch (_) { return '2025'; }
-}
-
-@visibleForTesting
-List<Color> levelGradient(int level) {
-  if (level >= 91) return [const Color(0xFF7F77DD), const Color(0xFF534AB7)];
-  if (level >= 76) return [const Color(0xFFD85A30), const Color(0xFF993C1D)];
-  if (level >= 56) return [const Color(0xFFD4537E), const Color(0xFF993556)];
-  if (level >= 46) return [const Color(0xFFEF9F27), const Color(0xFFBA7517)];
-  if (level >= 26) return [const Color(0xFF1D9E75), const Color(0xFF0F6E56)];
-  if (level >= 11) return [const Color(0xFF378ADD), const Color(0xFF185FA5)];
-  return [const Color(0xFFFFB300), const Color(0xFFFF8F00)];
-}
-
-@visibleForTesting
-String titleIcon(String title) {
-  const map = {
-    'Newcomer': '🌱', 'Beginner': '⚡', 'Rookie': '🔥',
-    'Athlete': '💪', 'Warrior': '⚔️', 'Iron': '🛡️',
-    'Beast': '🦁', 'Legend': '👑', 'Elite': '💎',
-    'Champion': '🏆', 'Gym Pro': '🌟',
-  };
-  return map[title] ?? '⭐';
 }
 
 /// The four sorts the picker offers, in the order it shows them. All four are
