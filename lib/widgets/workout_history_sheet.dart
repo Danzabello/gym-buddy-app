@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
 import '../utils/run_once.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
@@ -395,21 +396,8 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it was, the same way achievements' _categoryAccent encodes
   /// category. Ruled a keeper alongside workout_card._getWorkoutColor.
-  Color _getWorkoutColor(String type) {
-    switch (type.toLowerCase()) {
-      case 'cardio':      return Colors.red[600]!;
-      case 'strength':
-      case 'weights':     return Colors.blue[600]!;
-      case 'legs':
-      case 'leg day':
-      case 'lower body':  return Colors.orange[600]!;
-      case 'upper body':  return Colors.purple[600]!;
-      case 'full body':   return Colors.indigo[600]!;
-      case 'hiit':        return Colors.deepOrange[600]!;
-      case 'yoga':        return Colors.teal[600]!;
-      default:            return Colors.green[600]!;
-    }
-  }
+  Color _getWorkoutColor(String type) =>
+      historyTypeColors[type.toLowerCase()] ?? historyTypeDefault;
 
   IconData _getWorkoutIcon(String type) {
     switch (type.toLowerCase()) {

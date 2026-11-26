@@ -11,6 +11,7 @@ import '../services/achievement_service.dart';
 import '../services/break_day_service.dart';
 import '../services/checkin_history_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
 import 'user_avatar.dart';
@@ -75,18 +76,6 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   bool _isLoading = true;
   String? _removingFriendId;
-
-  // ── Border colour map ─────────────────────────────────────
-  static const Map<String, Color> _borderColors = {
-    'gold':   Color(0xFFFBBF24),
-    'purple': Color(0xFF7C3AED),
-    'blue':   Color(0xFF3B82F6),
-    'green':  Color(0xFF10B981),
-    'orange': Color(0xFFF97316),
-    'red':    Color(0xFFEF4444),
-    'pink':   Color(0xFFEC4899),
-    'teal':   Color(0xFF14B8A6),
-  };
 
   @override
   void initState() {
@@ -1052,7 +1041,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   Color _borderColor(String? borderKey) {
     final fallback = AppColors.of(context).subtleText.withValues(alpha: 0.4);
     if (borderKey == null) return fallback;
-    return _borderColors[borderKey] ?? fallback;
+    return borderColors[borderKey] ?? fallback;
   }
 
   // ── Subtle invite link at list end ─────────────────────────
@@ -1203,17 +1192,6 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
 
-  static const Map<String, Color> _borderColors = {
-    'gold':   Color(0xFFFBBF24),
-    'purple': Color(0xFF7C3AED),
-    'blue':   Color(0xFF3B82F6),
-    'green':  Color(0xFF10B981),
-    'orange': Color(0xFFF97316),
-    'red':    Color(0xFFEF4444),
-    'pink':   Color(0xFFEC4899),
-    'teal':   Color(0xFF14B8A6),
-  };
-
   @override
   void dispose() {
     _searchController.dispose();
@@ -1233,7 +1211,7 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
   Color _borderColor(String? key) {
     final fallback = AppColors.of(context).subtleText.withValues(alpha: 0.4);
     if (key == null) return fallback;
-    return _borderColors[key] ?? fallback;
+    return borderColors[key] ?? fallback;
   }
 
   Widget _avatarWidget(

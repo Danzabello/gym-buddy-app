@@ -8,6 +8,7 @@ import '../services/saved_copy.dart';
 import '../services/tab_refresh.dart' show profileZone;
 import '../utils/crash_report.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import '../widgets/coin_glyph.dart';
 import '../widgets/skeleton_box.dart';
@@ -230,19 +231,8 @@ class _AchievementsPageState extends State<AchievementsPage>
     }
   }
 
-  Color _categoryAccent(String category) {
-    switch (category) {
-      case 'streak':    return const Color(0xFFF97316);
-      case 'workout':   return const Color(0xFF3B82F6);
-      case 'coop':      return const Color(0xFF10B981);
-      case 'social':    return const Color(0xFFA855F7);
-      case 'milestone': return const Color(0xFF14B8A6);
-      case 'prestige':  return const Color(0xFFEC4899);
-      case 'loyalty':   return const Color(0xFFEF4444);
-      case 'fun':       return const Color(0xFFEAB308);
-      default:          return const Color(0xFF6B7280);
-    }
-  }
+  Color _categoryAccent(String category) =>
+      achievementCategoryColors[category] ?? achievementCategoryDefault;
 
   Map<String, int> get _categoryUnlockCounts {
     final counts = <String, int>{};

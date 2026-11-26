@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../utils/run_once.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
 import '../services/workout_service.dart';
@@ -71,16 +72,16 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it is, the same way achievements' _categoryAccent encodes
   /// category. Ruled a keeper alongside workout_card._getWorkoutColor.
-  /// (MaterialColor, not Color — call sites use color[400] / withOpacity.)
+  /// Colours live in keeper_colors.dart (scheduleTypeColors).
   final List<Map<String, dynamic>> _workoutTypes = [
-    {'name': 'Strength',   'icon': Icons.fitness_center,    'color': Colors.blue},
-    {'name': 'Cardio',     'icon': Icons.directions_run,    'color': Colors.red},
-    {'name': 'HIIT',       'icon': Icons.flash_on,          'color': Colors.orange},
-    {'name': 'Leg Day',    'icon': Icons.directions_walk,   'color': Colors.purple},
-    {'name': 'Upper Body', 'icon': Icons.accessibility_new, 'color': Colors.teal},
-    {'name': 'Full Body',  'icon': Icons.sports_gymnastics, 'color': Colors.indigo},
-    {'name': 'Yoga',       'icon': Icons.self_improvement,  'color': Colors.green},
-    {'name': 'Other',      'icon': Icons.sports,            'color': Colors.grey},
+    {'name': 'Strength',   'icon': Icons.fitness_center,},
+    {'name': 'Cardio',     'icon': Icons.directions_run,},
+    {'name': 'HIIT',       'icon': Icons.flash_on,},
+    {'name': 'Leg Day',    'icon': Icons.directions_walk,},
+    {'name': 'Upper Body', 'icon': Icons.accessibility_new,},
+    {'name': 'Full Body',  'icon': Icons.sports_gymnastics,},
+    {'name': 'Yoga',       'icon': Icons.self_improvement,},
+    {'name': 'Other',      'icon': Icons.sports,},
   ];
 
   @override
@@ -311,7 +312,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
       itemBuilder: (context, index) {
         final type = _workoutTypes[index];
         final isSelected = _selectedType == type['name'];
-        final color = type['color'] as MaterialColor;
+        final color = scheduleTypeColors[type['name']]!;
         return GestureDetector(
           onTap: () {
             HapticFeedback.selectionClick();

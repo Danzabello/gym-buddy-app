@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/achievement_service.dart';
+import '../theme/keeper_colors.dart';
 import 'header_motion.dart';
 
 class AchievementToast {
@@ -83,15 +84,8 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
     super.dispose();
   }
 
-  Color _rarityColor(String rarity) {
-    switch (rarity) {
-      case 'uncommon':  return const Color(0xFF2E7ABF);
-      case 'rare':      return const Color(0xFF7C3FC1);
-      case 'epic':      return const Color(0xFFC1263F);
-      case 'legendary': return const Color(0xFFC8941A);
-      default:          return const Color(0xFF6B8C6B);
-    }
-  }
+  Color _rarityColor(String rarity) =>
+      achievementToastRarityColors[rarity] ?? achievementToastRarityDefault;
 
   @override
   Widget build(BuildContext context) {

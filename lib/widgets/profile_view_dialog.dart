@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/checkin_history_service.dart';
 import '../services/friend_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
 import 'user_avatar.dart';
 
 class ProfileViewDialog extends StatefulWidget {
@@ -20,17 +21,6 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
 
   String _checkInFrequency = '—';
   bool _isNewUser = false;
-
-  static const Map<String, Color> _borderColors = {
-    'gold':   Color(0xFFFBBF24),
-    'purple': Color(0xFF7C3AED),
-    'blue':   Color(0xFF3B82F6),
-    'green':  Color(0xFF10B981),
-    'orange': Color(0xFFF97316),
-    'red':    Color(0xFFEF4444),
-    'pink':   Color(0xFFEC4899),
-    'teal':   Color(0xFF14B8A6),
-  };
 
   @override
   void initState() {
@@ -163,7 +153,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
   }
 
   Color _borderColor(String? key) =>
-      _borderColors[key] ??
+      borderColors[key] ??
       const Color(0xFF6B7280).withValues(alpha: 0.4);
 
   // ── Build ────────────────────────────────────────────────
