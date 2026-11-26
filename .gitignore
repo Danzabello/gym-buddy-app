@@ -69,3 +69,6 @@ skills-lock.json
 
 # Audit tracker and working notes (local only)
 dev/audits/
+
+# Crashlytics symbol-upload tool cache (dump_syms.bin)
+.crashlytics/
