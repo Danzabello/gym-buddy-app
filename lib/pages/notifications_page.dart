@@ -16,6 +16,7 @@ import '../utils/run_once.dart';
 import '../widgets/ai_disclosure_tag.dart';
 import '../widgets/avatar_picker_screen.dart' show AvatarBorderStyle;
 import '../widgets/avatars/animated_coach_max.dart';
+import '../widgets/avatars/coach_max_circle.dart';
 import '../widgets/workout_schedule_card.dart' show ringFromHex;
 import 'notification_settings_page.dart';
 import 'wardrobe/wardrobe_avatar_render.dart';
@@ -665,8 +666,7 @@ class _NotificationsPageState extends State<NotificationsPage>
   }
 }
 
-/// The still robot on his gradient. The gradient is his badge's own colours
-/// (CLAUDE.md), deliberately not an accent token.
+/// The still robot on the shared Coach Max circle.
 class _CoachMaxAvatar extends StatelessWidget {
   final double size;
   final Color? badgeBorder; // null leaves the AI tag off: the name line has it
@@ -683,14 +683,8 @@ class _CoachMaxAvatar extends StatelessWidget {
             width: size,
             height: size,
             clipBehavior: Clip.antiAlias,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
+            decoration: coachMaxCircleDecoration(context),
+            foregroundDecoration: coachMaxRingDecoration(context, size),
             child: Center(child: AnimatedCoachMax(size: size, animate: false)),
           ),
           if (badgeBorder != null)

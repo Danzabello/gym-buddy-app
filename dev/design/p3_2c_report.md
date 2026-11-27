@@ -88,3 +88,7 @@ Every use of 1D4ED8 / 7C3AED / `_kBrandGradient` in the repo:
 - **CLAUDE.md not changed.** 1D4ED8 and 7C3AED are still used in 11 lines (the leftovers above), so the "Coach Max gradient" raw-hex entry has to stay. Note that the Rules text "scoped to his badge/avatar" is now out of date: its remaining uses are the notification avatar and brand buttons/headers. Your call whether to retire those or reword the rule.
 
 Raw-hex audit (same scope as before): **40** lines against 46 at the last count.
+
+# Part 4b
+
+The notification-row Coach Max avatar (`_CoachMaxAvatar` in `notifications_page.dart`) now uses `coachMaxCircleDecoration` and `coachMaxRingDecoration(context, size)` (as foreground), like the other seven sites; figure, ClipOval, size and AI badge unchanged, other notification avatars and the kind-colour map untouched, CLAUDE.md untouched. No test added: the avatar is a private class inside the notifications page file, so it cannot be built on its own without making it public or pumping the whole page; the helper itself is covered by `coach_max_circle_test.dart`. Raw-hex audit: **39** lines against 40 (the Coach Max gradient line here is gone). analyze clean, 989 tests pass.
