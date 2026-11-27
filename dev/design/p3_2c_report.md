@@ -109,3 +109,32 @@ Raw-hex audit (same scope as before): **** lines against 39.
 
 ## Tests
 No existing test pinned the removed strings. New `test/quiet_close_button_test.dart` (builds, tap pops; custom onTap replaces the pop). **Skipped:** a test for the crown, streak line and status chip: they are built inside the Friends page's private `_row` and sheet methods, which need the whole page state with its Supabase-backed services and providers, so they cannot be pumped alone. analyze clean, 991 tests pass.
+
+# Part 2: Achievements, emoji out (option A, category icon per row)
+
+Branch `p2c-icons`, three local commits on top of `9fde15b`: helper, page, toast. `Achievement.icon`, `achievement_service.dart` and the database are untouched; the emoji stays in the data and the UI no longer draws it.
+
+## Helper
+`lib/theme/achievement_icons.dart` has `achievementCategoryIcon(String? category)`: streak `local_fire_department_rounded`, workout `fitness_center_rounded`, coop `handshake_rounded`, social `group_rounded`, milestone `military_tech_rounded`, prestige `diamond_rounded`, loyalty `shield_rounded`, fun `casino_rounded`, avatar_unlock `face_rounded`, anything else or null `emoji_events_rounded`. New `test/achievement_icons_test.dart` covers every category plus null and an unknown value.
+
+## Sites changed
+- **achievements_page.dart, top coin earners row (was `Text(a.icon)`):** category icon 20 px in the category accent (`_categoryAccent`), same slot.
+- **achievements_page.dart, achievement row (was `Text(dimmed ? '🔒' : a.icon)`):** locked rows show `lock_rounded` 20 px in `subtleText`; unlocked rows show the category icon 20 px in the row's `accent` (the same colour as the 3 px left stripe). The 0.4 opacity on dimmed rows is unchanged.
+- **achievements_page.dart, `_categoryMeta`:** now `static final`, built from the helper (icon plus the same labels), with `avatar_unlock` added as "Avatars". The "default" is the helper's trophy fallback at lookup, not a map entry, because the By Category tile iterates the map and a default entry would add a tenth chip. The chip icon is 14 px, accent when the count is above 0, `subtleText` when 0 (the count text already did this). The tile now has nine chips in the same row, so each is narrower; check the "Avatars" label fits.
+- **achievement_toast.dart (was `Text(a.icon)`):** category icon 24 px in the toast's existing `color`, same 48 px bubble, same animation.
+
+## Stat tiles and sheet headers
+Your note placed `📊`, `🔥` and `⚡` (lines ~267, ~343, ~445) on `_bentoStat`; they are `_SheetHeader` calls. Only the XP tile (~844) is a `_bentoStat`. None of the emoji meant anything other than the obvious, so I did not stop.
+- **Overall progress sheet:** `bar_chart_rounded` 26 in `statusInfo` (the colour of that sheet's progress bar).
+- **Streak milestones sheet:** the streak category icon, `local_fire_department_rounded` 26 in `action` (the sheet's own accent).
+- **XP & level sheet:** `bolt_rounded` 26 in `statusInfo` (the sheet's ring colour).
+- **XP Earned tile:** `bolt_rounded` 16 in `statusSuccess` (the tile's value colour).
+- `_bentoStat` and `_SheetHeader` now take a required `iconWidget`; the unused `String icon` parameter is gone (analyze flagged it).
+
+## Left over
+One emoji remains in the two files: `Text('🔥')` at `achievements_page.dart:983`, the 48 px watermark at 6% opacity behind the Best Streak tile. It is decoration, not `a.icon` or a stat or sheet icon, so it was outside this prompt. Swapping it for a 48 px `local_fire_department_rounded` at the same 6% is a one-line change if you want it. Em dashes and middle dots in text are not emoji and were left. Other screens untouched.
+
+## Checks
+No existing test pinned the old emoji strings, so none was changed. analyze clean, 993 tests pass (991 plus the 2 new). `flutter build apk --release --target-platform android-arm64` built (30.4 MB), not installed.
+
+Raw-hex audit: the previous parts left their number blank ("****") and I could not recover the exact scope, so I counted with my own command (`Color(0x..)`, `0xFF......` and `#......` in lib, minus the seven allowed places): **137** lines at `9fde15b` and **137** after Part 2. No raw hex added or removed; all new colours are tokens.
