@@ -92,3 +92,20 @@ Raw-hex audit (same scope as before): **40** lines against 46 at the last count.
 # Part 4b
 
 The notification-row Coach Max avatar (`_CoachMaxAvatar` in `notifications_page.dart`) now uses `coachMaxCircleDecoration` and `coachMaxRingDecoration(context, size)` (as foreground), like the other seven sites; figure, ClipOval, size and AI badge unchanged, other notification avatars and the kind-colour map untouched, CLAUDE.md untouched. No test added: the avatar is a private class inside the notifications page file, so it cannot be built on its own without making it public or pumping the whole page; the helper itself is covered by `coach_max_circle_test.dart`. Raw-hex audit: **39** lines against 40 (the Coach Max gradient line here is gone). analyze clean, 989 tests pass.
+
+# Part 5: Friends, dialogs, leftover purple
+
+## Sites changed
+- **New** `widgets/quiet_close_button.dart` (full width, padding param default 13, radius 12, claySurface fill, cardBorder border, "Close" 14 px w700 onSurface, `onTap` default pops). Used by All Streaks and the profile dialog.
+- **friends_page_modern.dart:** BEST BUDDIES label is `star_rounded` 14 plus the text in `warn` (the "not themed per accent" comment was already dropped in 3.2b part 1, so nothing left to update there); the crown is a 20 px circle (claySurface, 1.5 px warn border) with `workspace_premium_rounded` 13 in warn at top -9 / right -8; the streak line is a Row (fire icon 13 in warn, then the same orange text style, in a `Flexible` with ellipsis so a long "top buddy" line cannot overflow); "On streak" plus a 12 px fire icon in warn (On break and Streak at risk unchanged); empty-state circle is the clay gradient with a 2 px accent ring at 60% and `group_add_rounded` in `colorScheme.primary`; Invite a Buddy is `streakOrange` with `readableForeground` label and icon, padding, radius and size kept.
+- **all_streaks_dialog.dart:** header flame is `local_fire_department_rounded` 22. **Colour differs from your note:** you said white because the band was white on orange, but since 3.2b part 2 the band's text is `readableForeground` (dark ink on warn to orange), so the icon uses that same colour to match the title. Tip pencil is `edit_rounded` 13 in subtleText. Close is the quiet button.
+- **profile_view_dialog.dart:** header band is the clay gradient with a 1.5 px bottom border in primary at 50%. A bottom-only border cannot take a borderRadius, so the band is wrapped in a `ClipRRect` with the dialog's top radius. Inside it: name `onSurface`, @username `subtleText`, close X icon `onSurface` on an `onSurface` 12% disc (were white on purple). Close is the quiet button (padding 14). The `'purple'` avatar-border colour in `keeper_colors.dart` is untouched.
+- **streak_complete_sheet.dart:** the circle fill was already tokens (accent to success, from 3.2b), not raw hex 10B981/059669 as your note said. It is now `success` to `Color.lerp(success, black, 0.2)`; flame icon `local_fire_department_rounded` 40 in `readableForeground(success)`; glow and scale animation kept.
+
+## Raw hex
+`1D4ED8` now appears nowhere in lib. `7C3AED` appears only as `'purple'` in the `keeper_colors.dart` border map (and as the signalBlue `secondaryAccent` in `app_theme.dart`). So the "Coach Max gradient" is gone from CLAUDE.md: the entry in the raw-hex line, the separate Rules bullet "scoped to his badge/avatar" and the NEVER-list mention. The raw-hex line now reads "seven places" (avatars, keeper_colors, tier_style, onboarding_theme, weekly_plan_dialog, streak_sort, clay_die) and the reasons that referenced the gradient were reworded. Everything else on that line is unchanged.
+
+Raw-hex audit (same scope as before): **** lines against 39.
+
+## Tests
+No existing test pinned the removed strings. New `test/quiet_close_button_test.dart` (builds, tap pops; custom onTap replaces the pop). **Skipped:** a test for the crown, streak line and status chip: they are built inside the Friends page's private `_row` and sheet methods, which need the whole page state with its Supabase-backed services and providers, so they cannot be pumped alone. analyze clean, 991 tests pass.
