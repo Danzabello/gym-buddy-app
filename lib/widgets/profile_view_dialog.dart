@@ -154,7 +154,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
 
   Color _borderColor(String? key) =>
       borderColors[key] ??
-      const Color(0xFF6B7280).withValues(alpha: 0.4);
+      AppColors.of(context).subtleText.withValues(alpha: 0.4);
 
   // ── Build ────────────────────────────────────────────────
   @override

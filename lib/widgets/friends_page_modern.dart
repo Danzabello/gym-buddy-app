@@ -572,9 +572,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
             _sheetDivider(appColors),
             _sheetAction(
               icon: Icons.person_outline,
-              // Brand-adjacent accent, used sparingly — not a themed role
-              iconBg: const Color(0xFF7C3AED).withValues(alpha: 0.12),
-              iconColor: const Color(0xFF7C3AED),
+              iconBg: appColors.secondaryAccent.withValues(alpha: 0.12),
+              iconColor: appColors.secondaryAccent,
               label: 'View profile',
               subtitle: 'Stats, achievements & history',
               onTap: () {
@@ -1313,9 +1312,7 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
 
     final out = <Widget>[];
     if (best.isNotEmpty) {
-      // Intentional tier styling, matches achievements' legendary color
-      // — not themed per accent
-      out.add(_sectionLabel('⭐ BEST BUDDIES', const Color(0xFFFBBF24),
+      out.add(_sectionLabel('⭐ BEST BUDDIES', appColors.warn,
           appColors));
       out.addAll(best
           .map((f) => _row(f, appColors, cs, isTop: f['id'] == topId)));
@@ -1365,10 +1362,8 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
     final username = friend['username'] as String?;
     final streak = _streakOf(friend);
     final palette = context.watch<AccentThemeProvider>().palette;
-    // Intentional tier styling, matches achievements' legendary color
-    // — not themed per accent
     final borderColor = isTop
-        ? const Color(0xFFFBBF24)
+        ? AppColors.of(context).warn
         : _borderColor(friend['avatar_border'] as String?);
 
     Widget subline;
