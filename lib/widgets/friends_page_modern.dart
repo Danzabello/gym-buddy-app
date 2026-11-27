@@ -889,7 +889,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
             ? cs.primary
             : appColors.subtleText;
     final String chipLabel =
-        !dimmed ? 'On streak 🔥' : (onBreak ? 'On break' : 'Streak at risk');
+        !dimmed ? 'On streak' : (onBreak ? 'On break' : 'Streak at risk');
 
     return Opacity(
       opacity: dimmed ? 0.5 : 1.0,
@@ -947,12 +947,22 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                         border: Border.all(
                             color: chipBorderColor, width: 0.5),
                       ),
-                      child: Text(
-                        chipLabel,
-                        style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: chipTextColor),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            chipLabel,
+                            style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w600,
+                                color: chipTextColor),
+                          ),
+                          if (!dimmed) ...[
+                            const SizedBox(width: 3),
+                            Icon(Icons.local_fire_department_rounded,
+                                size: 12, color: appColors.warn),
+                          ],
+                        ],
                       ),
                     ),
                   ],
@@ -1087,15 +1097,17 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                 children: [
                   Container(
                     padding: const EdgeInsets.all(26),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       gradient: LinearGradient(
-                          colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
+                          colors: [appColors.claySurfaceLight, appColors.claySurface],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight),
                       shape: BoxShape.circle,
+                      border: Border.all(
+                          color: cs.primary.withValues(alpha: 0.6), width: 2),
                     ),
-                    child: const Icon(Icons.group_add,
-                        size: 52, color: Colors.white),
+                    child: Icon(Icons.group_add_rounded,
+                        size: 52, color: cs.primary),
                   ),
                   const SizedBox(height: 20),
                   Text('No Gym Buddies Yet',
@@ -1124,28 +1136,27 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   }
 
   Widget _inviteButton() {
+    final appColors = AppColors.of(context);
+    final onCta = appColors.readableForeground(appColors.streakOrange);
     return GestureDetector(
       onTap: () => _once.run(_shareInviteLink),
       child: Container(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-              colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight),
+          color: appColors.streakOrange,
           borderRadius: BorderRadius.circular(14),
         ),
         padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 28),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.link, color: Colors.white, size: 18),
-            SizedBox(width: 8),
+            Icon(Icons.link, color: onCta, size: 18),
+            const SizedBox(width: 8),
             Text('Invite a Buddy',
                 style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white)),
+                    color: onCta)),
           ],
         ),
       ),
@@ -1312,8 +1323,8 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
 
     final out = <Widget>[];
     if (best.isNotEmpty) {
-      out.add(_sectionLabel('⭐ BEST BUDDIES', appColors.warn,
-          appColors));
+      out.add(_sectionLabel('BEST BUDDIES', appColors.warn, appColors,
+          icon: Icons.star_rounded));
       out.addAll(best
           .map((f) => _row(f, appColors, cs, isTop: f['id'] == topId)));
     }
@@ -1339,10 +1350,15 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
     return weeks == 1 ? '1w ago' : '${weeks}w ago';
   }
 
-  Widget _sectionLabel(String text, Color color, AppColors appColors) {
+  Widget _sectionLabel(String text, Color color, AppColors appColors,
+      {IconData? icon}) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 4, 2, 10),
       child: Row(children: [
+        if (icon != null) ...[
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+        ],
         Text(text,
             style: TextStyle(
                 fontSize: 9,
@@ -1368,14 +1384,25 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
 
     Widget subline;
     if (streak != null && streak.currentStreak > 0) {
-      subline = Text(
-        isTop
-            ? '🔥 ${streak.currentStreak}-day streak · top buddy'
-            : '🔥 ${streak.currentStreak}-day streak',
-        style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: appColors.streakOrange),
+      subline = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.local_fire_department_rounded,
+              size: 13, color: appColors.warn),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              isTop
+                  ? '${streak.currentStreak}-day streak · top buddy'
+                  : '${streak.currentStreak}-day streak',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: appColors.streakOrange),
+            ),
+          ),
+        ],
       );
     } else {
       final ago = _lastTogether(streak);
@@ -1407,10 +1434,20 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
               children: [
                 _avatarWidget(friend, 40, borderColor),
                 if (isTop)
-                  const Positioned(
-                    top: -8,
-                    right: -6,
-                    child: Text('👑', style: TextStyle(fontSize: 13)),
+                  Positioned(
+                    top: -9,
+                    right: -8,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: appColors.claySurface,
+                        border: Border.all(color: appColors.warn, width: 1.5),
+                      ),
+                      child: Icon(Icons.workspace_premium_rounded,
+                          size: 13, color: appColors.warn),
+                    ),
                   ),
               ],
             ),
