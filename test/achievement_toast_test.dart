@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/services/achievement_service.dart';
+import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/achievement_toast.dart';
 import 'package:gym_buddy_app/widgets/header_motion.dart';
 
@@ -28,6 +29,7 @@ void main() {
   Future<BuildContext> host(WidgetTester t) async {
     late BuildContext ctx;
     await t.pumpWidget(MaterialApp(
+      theme: ThemeData(extensions: [AppColors.fromAccent(AccentPalette.emeraldInk)]),
       home: Scaffold(body: Builder(builder: (c) {
         ctx = c;
         return const SizedBox();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/achievement_service.dart';
+import '../theme/app_theme.dart';
 import '../theme/keeper_colors.dart';
 import 'header_motion.dart';
 
@@ -84,13 +85,20 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
     super.dispose();
   }
 
-  Color _rarityColor(String rarity) =>
-      achievementToastRarityColors[rarity] ?? achievementToastRarityDefault;
+  // uncommon keeps its keeper_colors entry: no token was assigned to it.
+  Color _rarityColor(String rarity, AppColors c) => switch (rarity) {
+        'rare' => c.info,
+        'epic' => c.secondaryAccent,
+        'legendary' => c.warn,
+        'uncommon' => achievementToastRarityColors['uncommon']!,
+        _ => c.subtleText,
+      };
 
   @override
   Widget build(BuildContext context) {
     final a = widget.result.achievement;
-    final color = _rarityColor(a.rarity);
+    final appColors = AppColors.of(context);
+    final color = _rarityColor(a.rarity, appColors);
 
     return Positioned(
       top: MediaQuery.of(context).padding.top + 12,
@@ -107,7 +115,7 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1A1A2E),
+                  color: appColors.cardBackground,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: color, width: 1.5),
                   boxShadow: [

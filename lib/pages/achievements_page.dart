@@ -204,7 +204,7 @@ class _AchievementsPageState extends State<AchievementsPage>
       case 'uncommon':  return accentPalette.statusInfo.withValues(alpha: 0.55);
       case 'rare':      return accentPalette.statusInfo.withValues(alpha: 0.75);
       case 'epic':      return accentPalette.statusInfo;
-      case 'legendary': return const Color(0xFFD97706); // top tier keeps a fixed hue, like _categoryAccent
+      case 'legendary': return appColors.warn;
       default:          return appColors.subtleText;
     }
   }
@@ -767,7 +767,7 @@ class _AchievementsPageState extends State<AchievementsPage>
                     style: TextStyle(
                         color: isDark
                             ? accentPalette.statusInfo
-                            : const Color(0xFF6D28D9)),
+                            : appColors.secondaryAccent),
                   ),
                 ],
               ),
