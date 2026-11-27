@@ -9,6 +9,7 @@ import '../services/workout_service.dart';
 import '../data/coach_comments.dart';
 import '../utils/run_once.dart';
 import 'avatars/animated_coach_max.dart';
+import 'avatars/coach_max_circle.dart';
 import 'user_avatar.dart';
 import 'duration_picker.dart';
 
@@ -691,6 +692,7 @@ class _DetailSheet extends StatelessWidget {
                           color: appColors.tint(accentPalette.statusInfo),
                           shape: BoxShape.circle,
                         ),
+                        foregroundDecoration: coachMaxRingDecoration(context, 26),
                         child: const ClipOval(
                           child: AnimatedCoachMax(size: 26, animate: false),
                         ),

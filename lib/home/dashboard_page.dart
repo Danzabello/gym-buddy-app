@@ -1608,17 +1608,9 @@ class _DashboardPageState extends State<DashboardPage>
                   Container(
                     width: 36,
                     height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      // Matches the Coach Max wheel avatar — brand identity,
-                      // deliberately not an accent token.
-                      gradient: const LinearGradient(
-                        colors: _kBrandGradient,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: c.clayShadow(),
-                    ),
+                    decoration: coachMaxCircleDecoration(context)
+                        .copyWith(boxShadow: c.clayShadow()),
+                    foregroundDecoration: coachMaxRingDecoration(context, 36),
                     child: const ClipOval(
                       child: AnimatedCoachMax(size: 36),
                     ),
@@ -1882,17 +1874,21 @@ class _DashboardPageState extends State<DashboardPage>
                   Container(
                     width: size,
                     height: size,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: streak.isCoachMaxTeam
-                            ? _kBrandGradient
-                            : [c.claySurfaceLight, c.claySurface],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: c.clayShadow(),
-                    ),
+                    decoration: streak.isCoachMaxTeam
+                        ? coachMaxCircleDecoration(context)
+                            .copyWith(boxShadow: c.clayShadow())
+                        : BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              colors: [c.claySurfaceLight, c.claySurface],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            boxShadow: c.clayShadow(),
+                          ),
+                    foregroundDecoration: streak.isCoachMaxTeam
+                        ? coachMaxRingDecoration(context, size)
+                        : null,
                     child: Center(
                       child: streak.isCoachMaxTeam
                           ? ClipOval(

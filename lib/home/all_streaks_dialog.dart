@@ -359,20 +359,19 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
               Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: isCoach
-                        ? [
-                            const Color(0xFF1D4ED8),
-                            const Color(0xFF7C3AED)
-                          ]
-                        : [
+                decoration: isCoach
+                    ? coachMaxCircleDecoration(context)
+                    : BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [
                             appColors.warn,
                             AppColors.of(context).streakOrange
                           ],
-                  ),
-                ),
+                        ),
+                      ),
+                foregroundDecoration:
+                    isCoach ? coachMaxRingDecoration(context, 40) : null,
                 child: isCoach
                     ? const ClipOval(
                         child: AnimatedCoachMax(size: 40, animate: false))

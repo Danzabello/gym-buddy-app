@@ -6,6 +6,7 @@ import '../services/team_streak_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/accent_theme_provider.dart';
 import 'avatars/animated_coach_max.dart';
+import 'avatars/coach_max_circle.dart';
 import 'user_avatar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -239,13 +240,9 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
                         Container(
                           width: 16,
                           height: 16,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            // brand gradient — do not tokenise
-                            gradient: LinearGradient(
-                              colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
-                            ),
-                          ),
+                          decoration: coachMaxCircleDecoration(context),
+                          foregroundDecoration:
+                              coachMaxRingDecoration(context, 16),
                           child: const ClipOval(
                             child: AnimatedCoachMax(
                                 size: 16, faceOnly: true, animate: false),
@@ -409,17 +406,8 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
         Container(
           width: 46,
           height: 46,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            // brand gradient — do not tokenise
-            gradient: const LinearGradient(
-              colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
-            ),
-            border: Border.all(
-              color: appColors.cardBorder,
-              width: 1.5,
-            ),
-          ),
+          decoration: coachMaxCircleDecoration(context),
+          foregroundDecoration: coachMaxRingDecoration(context, 46),
           child: const ClipOval(
               child: AnimatedCoachMax(size: 46, animate: false)),
         ),
@@ -490,18 +478,15 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
             Container(
               width: 38,
               height: 38,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: streak.isCoachMaxTeam
-                    ? null
-                    : appColors.sectionBackground,
-                gradient: streak.isCoachMaxTeam
-                    // brand gradient — do not tokenise
-                    ? const LinearGradient(
-                        colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
-                      )
-                    : null,
-              ),
+              decoration: streak.isCoachMaxTeam
+                  ? coachMaxCircleDecoration(context)
+                  : BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: appColors.sectionBackground,
+                    ),
+              foregroundDecoration: streak.isCoachMaxTeam
+                  ? coachMaxRingDecoration(context, 38)
+                  : null,
               child: streak.isCoachMaxTeam
                   ? const ClipOval(
                       child: AnimatedCoachMax(size: 38, animate: false))

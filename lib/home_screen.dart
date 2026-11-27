@@ -12,6 +12,7 @@ import 'services/team_streak_service.dart';
 import 'widgets/skeleton_box.dart';
 import 'widgets/ai_disclosure_tag.dart';
 import 'widgets/avatars/animated_coach_max.dart';
+import 'widgets/avatars/coach_max_circle.dart';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/services.dart';
 import 'widgets/user_avatar.dart';
@@ -237,4 +238,3 @@ List<TeamStreak> sortStreaks(List<TeamStreak> streaks, StreakSortMode mode) {
 
 /// Brand gradient, fixed per CLAUDE.md. Coach Max's identity depends on it, so
 /// it is deliberately NOT an accent token — it must not shift with the skin.
-const _kBrandGradient = [Color(0xFF1D4ED8), Color(0xFF7C3AED)];
