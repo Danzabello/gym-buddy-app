@@ -1381,30 +1381,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// A round clay disc holding an emoji or icon, tinted by [role].
-  Widget _trayGlyph(String glyph, {Color? role}) {
-    final c = AppColors.of(context);
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: role != null
-              ? _grad(role)
-              : [c.claySurfaceLight, c.claySurface],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Center(child: Text(glyph, style: const TextStyle(fontSize: 17))),
-    );
-  }
-
-  /// Vector-icon counterpart to [_trayGlyph] — same round clay disc, an
-  /// [Icon] instead of an emoji [Text]. New cards move off emoji per the
-  /// approved mockup; existing emoji cards are untouched.
+  /// A round clay disc holding an [Icon], tinted by [role].
   Widget _trayIconGlyph(IconData icon, {Color? role}) {
     final c = AppColors.of(context);
     return Container(
@@ -3693,7 +3670,7 @@ class _DashboardPageState extends State<DashboardPage>
         padding: const EdgeInsets.all(36),
         child: Column(
           children: [
-            _trayGlyph('🔥'),
+            _trayIconGlyph(Icons.local_fire_department_rounded),
             const SizedBox(height: 18),
             Text(
               'No active streaks yet',

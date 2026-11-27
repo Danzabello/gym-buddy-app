@@ -33,3 +33,10 @@ Other 🤖/🔥 on screen not on your list, left alone: `all_streaks_dialog.dart
 5. New `test/coach_max_face_only_test.dart`: faceOnly builds at 16 and 40 px.
 
 Skipped or not touched: Coach Max chat lines and tips, Shop, Achievements, Friends labels, Choose Workout, workout emoji data, colour work.
+
+# Part 1b
+
+- The "No active streaks yet" empty state now uses `_trayIconGlyph(Icons.local_fire_department_rounded)`. The old glyph had no role (neutral clay disc), and so does the new one, so the disc looks the same; the icon takes `readableForeground` on the clay surface.
+- `_trayGlyph` had no other caller (grep clean in lib and test), so it is deleted, and the doc comment on `_trayIconGlyph` no longer refers to it.
+- Not touched: the All Streaks header flame and pencil, the streak-complete sheet flame, the avatar_catalog robot.
+- analyze clean, 979 tests pass.
