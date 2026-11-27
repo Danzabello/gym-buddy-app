@@ -2420,25 +2420,18 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  /// Progress-bar colour at low urgency (just entered the danger window).
-  static const _kDangerBarStart = Color(0xFFFFB199);
-
-  /// Progress-bar colour at high urgency (deadline imminent).
-  static const _kDangerBarEnd = Color(0xFFFF3B30);
-
   Widget _buildStreakDangerCard(TeamMember buddy, Duration remaining) {
     final c = AppColors.of(context);
     final danger = context.read<AccentThemeProvider>().palette.statusDanger;
     final surface = c.tint(danger, surface: c.claySurface);
-    // Fills up (and deepens in colour) toward the deadline — the inverse of
-    // `remaining`, off the same window/value the "Xh Ym" text reads, so it
-    // recomputes on that text's 1-minute tick (the card sits in a ClockPart)
-    // with no rebuild trigger of its own.
+    // Fills up toward the deadline — the inverse of `remaining`, off the same
+    // window/value the "Xh Ym" text reads, so it recomputes on that text's
+    // 1-minute tick (the card sits in a ClockPart) with no rebuild trigger of
+    // its own.
     final totalWindowMinutes =
         const Duration(hours: 24 - _kDangerHour).inMinutes;
     final elapsed =
         (1 - remaining.inMinutes / totalWindowMinutes).clamp(0.0, 1.0);
-    final barColor = Color.lerp(_kDangerBarStart, _kDangerBarEnd, elapsed)!;
 
     // Bespoke layout, not _trayRow: the nudge button needs its own full-width
     // row, which _trayRow's single Row-with-trailing shape can't express
@@ -2489,7 +2482,7 @@ class _DashboardPageState extends State<DashboardPage>
               ),
             ],
           ),
-          _thinTrack(elapsed, barColor),
+          _thinTrack(elapsed, danger, track: c.tint(danger, surface: surface)),
           const SizedBox(height: 10),
           _fullWidthTrayButton('Nudge →', danger, () => _nudgeBuddy(buddy)),
         ],
@@ -2630,7 +2623,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  Widget _thinTrack(double value, Color role) {
+  Widget _thinTrack(double value, Color role, {Color? track}) {
     final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -2639,7 +2632,7 @@ class _DashboardPageState extends State<DashboardPage>
         child: LinearProgressIndicator(
           value: value,
           minHeight: 6,
-          backgroundColor: c.claySurfaceLight,
+          backgroundColor: track ?? c.claySurfaceLight,
           color: role,
         ),
       ),
