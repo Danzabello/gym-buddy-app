@@ -124,10 +124,16 @@ Future<int?> showWeeklyPlanDialog(
 
 /// The toast after a saved plan.
 @visibleForTesting
-SnackBar weeklyPlanSnackBar(int breakDays) => SnackBar(
-      content: Text('Set $breakDays break day${breakDays == 1 ? '' : 's'} for this week.'),
-      backgroundColor: Colors.green,
-    );
+SnackBar weeklyPlanSnackBar(BuildContext context, int breakDays) {
+  final success = AppColors.of(context).success;
+  return SnackBar(
+    content: Text(
+      'Set $breakDays break day${breakDays == 1 ? '' : 's'} for this week.',
+      style: TextStyle(color: AppColors.of(context).readableForeground(success)),
+    ),
+    backgroundColor: success,
+  );
+}
 
 /// Whether the plan dialog is due: true or false once the read answered, null
 /// when it is unknown (offline or failed). Unknown shows no dialog and is not

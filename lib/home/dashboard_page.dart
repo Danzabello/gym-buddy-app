@@ -3447,7 +3447,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     if (result != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(weeklyPlanSnackBar(result));
+      ScaffoldMessenger.of(context).showSnackBar(weeklyPlanSnackBar(context, result));
       setState(() {}); // Refresh UI
       await _loadStreakData();
     }
