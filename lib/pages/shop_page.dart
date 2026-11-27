@@ -290,11 +290,9 @@ class _ShopPageState extends State<ShopPage>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                   decoration: BoxDecoration(
-                    // Coin/currency branding, not a status — gold stays fixed
-                    // across accents, same ruling as achievements' legendary.
-                    color: const Color(0xFFFFFBEB),
+                    color: colors.cardBackground,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFDE68A)),
+                    border: Border.all(color: colors.claySurface),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -302,10 +300,10 @@ class _ShopPageState extends State<ShopPage>
                       CoinGlyph(size: 20),
                       const SizedBox(width: 8),
                       Text('${item.cost} coins',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFFD97706))),
+                              color: colors.warn)),
                     ],
                   ),
                 ),
@@ -392,7 +390,7 @@ class _ShopPageState extends State<ShopPage>
                   child: ElevatedButton(
                     onPressed: () => Navigator.pop(context),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF3B82F6),
+                      backgroundColor: colors.streakOrange,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),
@@ -439,12 +437,9 @@ class _ShopPageState extends State<ShopPage>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 16, vertical: 10),
                           decoration: BoxDecoration(
-                            // Tinted gold, not a status role: this is currency
-                            // chrome, matching the gold coin chip and prices
-                            // kept elsewhere in this file. Surface is passed
-                            // explicitly — the pill sits on the Scaffold's
-                            // sectionBackground, not on a card.
-                            color: colors.tint(const Color(0xFFD97706),
+                            // Surface is passed explicitly — the pill sits on
+                            // the Scaffold's sectionBackground, not on a card.
+                            color: colors.tint(colors.warn,
                                 surface: colors.sectionBackground),
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -658,7 +653,7 @@ class _ShopPageState extends State<ShopPage>
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                               color: canAfford
-                                  ? const Color(0xFFD97706)
+                                  ? colors.warn
                                   : colors.subtleText,
                             )),
                         if (!canAfford) ...[
