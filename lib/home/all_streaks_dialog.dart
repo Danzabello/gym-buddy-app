@@ -85,12 +85,12 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
               padding: const EdgeInsets.symmetric(
                   horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF3B82F6),
+                color: appColors.info,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Text('Save',
+              child: Text('Save',
                   style: TextStyle(
-                      color: Colors.white,
+                      color: appColors.readableForeground(appColors.info),
                       fontWeight: FontWeight.w700)),
             ),
           ),
@@ -179,6 +179,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
   Widget build(BuildContext context) {
     final appColors = AppColors.of(context);
     final cs = Theme.of(context).colorScheme;
+    final headerFg = appColors.readableForeground(
+        Color.lerp(appColors.warn, appColors.streakOrange, 0.5)!);
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -203,8 +205,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    Color(0xFFF97316),
-                    AppColors.of(context).streakOrange
+                    appColors.warn,
+                    appColors.streakOrange
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -216,24 +218,24 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                 const Text('🔥',
                     style: TextStyle(fontSize: 20)),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Text('All Your Streaks',
                       style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                          color: headerFg,
                           letterSpacing: -0.3)),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
+                    color: headerFg.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text('${_streaks.length}',
-                      style: const TextStyle(
-                          color: Colors.white,
+                      style: TextStyle(
+                          color: headerFg,
                           fontWeight: FontWeight.w700,
                           fontSize: 13)),
                 ),

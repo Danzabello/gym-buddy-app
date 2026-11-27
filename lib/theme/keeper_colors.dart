@@ -48,15 +48,11 @@ const Map<String, Color> achievementCategoryColors = {
 };
 const Color achievementCategoryDefault = Color(0xFF6B7280);
 
-/// Achievement rarity colours (unlock toast). Separate from the category
-/// accents: the values differ.
+/// Achievement rarity colours (unlock toast). Only uncommon is a keeper; the
+/// other tiers come from tokens in achievement_toast.dart.
 const Map<String, Color> achievementToastRarityColors = {
   'uncommon': Color(0xFF2E7ABF),
-  'rare': Color(0xFF7C3FC1),
-  'epic': Color(0xFFC1263F),
-  'legendary': Color(0xFFC8941A),
 };
-const Color achievementToastRarityDefault = Color(0xFF6B8C6B);
 
 /// Avatar border colours, keyed by border name.
 const Map<String, Color> borderColors = {

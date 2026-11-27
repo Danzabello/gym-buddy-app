@@ -144,3 +144,13 @@ Removed "Ruled a keeper alongside workout_card._getWorkoutColor" from the four f
 - `flutter analyze`: no issues. `flutter test`: 973 pass.
 - Grep of the listed hexes: gone from dashboard, notice_screens, achievements_page, achievement_toast, custom_streak_selector, friends (only Coach Max 1D4ED8/7C3AED pairs remain), profile_view_dialog (only Coach Max and the unlisted F97316). Remaining, all held on purpose: streak_complete_sheet 120, 137, 156; shop_page 330; all_streaks_dialog 88 and 206; onboarding_theme 6 and 7.
 - Not checked on device by me. Screens to eyeball are in the recap.
+
+# Part 2: follow-ups
+
+1. **onboarding_theme.dart**: nothing to revert, it was never edited in part 1 (`git diff p2-profile` is empty); `kObBlue` 3B82F6 and `kObPurple` 8B5CF6 are the original hex. Added `lib/onboarding/onboarding_theme.dart` to the raw-hex allowed line in CLAUDE.md (now "five places", with the reason).
+2. **streak_complete_sheet.dart**: sheet Colors.white -> `cardBackground`; title 111827 -> `onSurface`; coin pill FFFBEB -> `claySurface`; "+5 Bonus Coins" 92400E -> `warn`. Also changed, because they would not read on the dark card: subtitle grey[600] -> `subtleText`, "Partner bonus awarded" amber[700] -> `subtleText`, pill border F59E0B@0.4 -> `warn`@0.4, drag handle grey[300] -> `divider`. Left alone: the "Thanks" button (success fill, white label, 2.5:1 as before) and the shadow. Please eyeball the button.
+3. **readableForeground**, on exactly these, with the held fill swaps done now: Shop Buy! (gradient info to secondary, label on the midpoint); All Streaks Save (fill info, label on info); All Streaks header (gradient warn to streakOrange, title, count text and count-pill tint on the midpoint). In Emerald Ink all three resolve to dark ink.
+4. **Shop "Got it!"**: now a `TextButton` in `colorScheme.primary`, no fill, no orange.
+5. **keeper_colors.dart**: removed `rare`, `epic`, `legendary` and `achievementToastRarityDefault` (grep showed no other users). `uncommon` stays.
+
+Still not done: onboarding gradient stays raw by decision. `flutter analyze` clean, `flutter test` 973 pass.

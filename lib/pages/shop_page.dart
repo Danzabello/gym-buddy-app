@@ -326,8 +326,8 @@ class _ShopPageState extends State<ShopPage>
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                              colors: [Color(0xFF3B82F6), Color(0xFF8B5CF6)]),
+                          gradient: LinearGradient(
+                              colors: [colors.info, colors.secondaryAccent]),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: ElevatedButton(
@@ -339,9 +339,11 @@ class _ShopPageState extends State<ShopPage>
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12)),
                           ),
-                          child: const Text('Buy!',
+                          child: Text('Buy!',
                               style: TextStyle(
-                                  color: Colors.white, fontWeight: FontWeight.bold)),
+                                  color: colors.readableForeground(Color.lerp(
+                                      colors.info, colors.secondaryAccent, 0.5)!),
+                                  fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ),
@@ -387,17 +389,14 @@ class _ShopPageState extends State<ShopPage>
                 const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
-                  child: ElevatedButton(
+                  child: TextButton(
                     onPressed: () => Navigator.pop(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: colors.streakOrange,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.primary,
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
                     ),
                     child: const Text('Got it!',
-                        style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
               ],
