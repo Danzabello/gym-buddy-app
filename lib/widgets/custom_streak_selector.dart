@@ -297,9 +297,8 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
                     const SizedBox(height: 8),
                     _sectionHeader('Assigned',
                         _assigned.length, appColors,
-                        // Category pairing against "Available" (blue), not a
-                        // CTA — kept hardcoded like the type-hue palettes.
-                        countColor: const Color(0xFFF97316)),
+                        // Category pairing against "Available" (blue), not a CTA.
+                        countColor: appColors.warn),
                     ..._assigned.map(
                         (s) => _buddyRow(s, appColors, accentPalette, cs,
                             assigned: true)),

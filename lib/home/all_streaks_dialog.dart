@@ -38,7 +38,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
             borderRadius: BorderRadius.circular(16)),
         title: Row(children: [
           Icon(Icons.edit_outlined,
-              color: const Color(0xFF3B82F6), size: 20),
+              color: appColors.info, size: 20),
           const SizedBox(width: 10),
           Text('Rename team',
               style: TextStyle(
@@ -337,12 +337,12 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
       margin: const EdgeInsets.only(bottom: 7),
       decoration: BoxDecoration(
         color: isCoach
-            ? const Color(0xFFF97316).withValues(alpha: 0.06)
+            ? appColors.warn.withValues(alpha: 0.06)
             : appColors.sectionBackground,
         borderRadius: BorderRadius.circular(11),
         border: Border.all(
           color: isCoach
-              ? const Color(0xFFF97316).withValues(alpha: 0.2)
+              ? appColors.warn.withValues(alpha: 0.2)
               : appColors.cardBorder,
           width: 0.5,
         ),
@@ -366,7 +366,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                             const Color(0xFF7C3AED)
                           ]
                         : [
-                            const Color(0xFFF97316),
+                            appColors.warn,
                             AppColors.of(context).streakOrange
                           ],
                   ),
@@ -429,7 +429,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                     letterSpacing: -0.5,
                     color: isComplete
                         ? appColors.success
-                        : const Color(0xFFF97316)),
+                        : appColors.warn),
               ),
               Text('day streak',
                   style: TextStyle(
