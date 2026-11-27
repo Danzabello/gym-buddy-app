@@ -198,3 +198,39 @@ The 12 preset hex match your mockup exactly: 4 = 3DDC84 / 7CF0B0 / 08201A, 5 = F
 - Left as is, for your call: the transparent barrier and backgrounds (not colours that need a token), the black 0.6 scrim (a neutral overlay), and the `Colors.green` SnackBar. The SnackBar is built by `weeklyPlanSnackBar(int)` with no context; a token needs a signature change touching `dashboard_page.dart` and the dialog test, which are outside this file.
 
 Grep: only the 12 preset hex remain as `0xFF` literals in the file. analyze clean, 978 tests pass.
+
+# Part 6: SnackBar and raw-hex audit
+
+## Plan SnackBar
+`weeklyPlanSnackBar(BuildContext context, int breakDays)`: background `AppColors.success`, text `readableForeground(success)` (the bar has no icon). Callers updated: `dashboard_page.dart` (one call) and `test/weekly_plan_dialog_test.dart` (harness call, plus the direct assertions now take a context from the `open` button). Nothing else changed in those files.
+
+## Audit (read-only)
+Scope: `0xFF`-style literals in `lib/` outside `widgets/avatars/`, all of `theme/`, `onboarding/onboarding_theme.dart`, `home/weekly_plan_dialog.dart`.
+
+**Counts.** 51 lines outside the allowed places, against 125 in the P1 sweep. Of those 51, 5 are not colour literals (hash masks `0x7FFFFFFF` in `completed_workouts_section.dart:190` and `dashboard_page.dart:1064`; the `0xFF000000 |` alpha mask in `hex_color.dart:8`, `workout_schedule_card.dart:31` and `notification_service.dart:86`), so 46 are real colour lines.
+
+**(a) Real leftovers: 7 lines**
+| File:line | Hex | Colours | Nearest token |
+|---|---|---|---|
+| `services/notification_service.dart:188` | 1D4A35 | avatar fill behind the notification icon bitmap (no context there) | `claySurface` (same value in Emerald Ink) |
+| `widgets/ai_disclosure_tag.dart:18` | 2C2C34 | background of the AI tag | `claySurfaceLight` or `cardBackground` |
+| `home/streak_sort.dart:14,16,18,20` | 6FCF97, E8A56A, E3C76B, 9C8FD6 | four sort-mode colours | `success`, `warn`, `warn`, `secondaryAccent`, but see (c) |
+| `home/streak_sort.dart:28` | E5837A | sort sheet failure colour | `danger` (F87171 in Emerald Ink) |
+
+**(b) Known deferred: 38 lines**
+- `data/avatar_catalog.dart`: 12 lines; `widgets/avatar_picker_screen.dart`: 6 lines (P6).
+- Notification kind-colour map: `notification_service.dart:73-78` (orange EA580C, lavender A99BF5, emerald 50C878, amber FBBF24, red F87171, grey B9CFC3) and `:82` default ring 50C878. Nearest tokens in order: `streakOrange`, `secondaryAccent`, `colorScheme.primary`, `warn`, `danger`, `subtleText`.
+- Coach Max 1D4ED8 to 7C3AED pairs: `friends_page_modern.dart` 1092 and 1132; `profile_view_dialog.dart` 195 and 354; `all_streaks_dialog.dart` 309 and 367; `custom_streak_selector.dart` 393 and 478; `notifications_page.dart:689`; `home_screen.dart:239`. That is 14 lines, counting the two-line pairs.
+- The avatar-border colour maps are no longer in `friends_page_modern.dart` or `profile_view_dialog.dart`; both read `borderColors` in `keeper_colors.dart`, so they do not show here.
+
+**(c) Surprising**
+- `home_screen.dart:239` `_kBrandGradient` (Coach Max pair) is declared and **never used** (grep finds only the definition). Dead constant.
+- `home/streak_sort.dart` carries five raw colours plus a `Colors.green[600]` SnackBar background (line 280). Its own doc comment calls them "the same exception as the weekly plan tier colours", but that exception is not in the CLAUDE.md raw-hex line. Either add the file to the allowlist or tokenise them.
+- Notification kind map values are copies of Emerald Ink token values (EA580C = action, 50C878 = avatarRing, FBBF24 = warn, F87171 = danger, B9CFC3 = subtleText); on the other two skins the tokens differ, so the map is the one deferred place that does not follow skins.
+- `notification_service.dart:188` is the Emerald Ink `claySurface` value hardcoded for a bitmap drawn outside the widget tree.
+
+## Colors.white / Colors.black / palette outside lib/theme/
+- `Colors.white` or `Colors.black` (including shades like `black54`): **116** uses. Top 10 files: onboarding_theme 13, friends_page_modern 11, streak_badge 9, workout_selection_modal 7, workout_celebration 7, animated_coach_max 6, workout_checkin_sheet 5, profile_view_dialog 5, coin_glyph 5, shop_page 5. (`animated_coach_max.dart` and the other avatars files are in the allowed place; they account for 10 of the 116.)
+- `Colors.<palette>` (red, orange, blue, green, grey, amber and so on, with shades or indexes): **111** uses in 9 files. Top: workout_checkin_sheet 31, workout_celebration 31, dashboard_page 21, buddy_profile_sheet 20, then workout_history_sheet 2, user_avatar 2, onboarding_theme 2, workout_history_list 1, streak_sort 1.
+
+analyze clean, 978 tests pass.
