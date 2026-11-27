@@ -183,3 +183,18 @@ No swap landed below 3:1: all texts are on the dark card, or on a fill with `rea
 - Behaviour changes: Running, BJJ and other template names on the `workouts` table do not occur, and an unknown type (for example "Workout") is now the recovery neutral instead of green.
 - New `test/workout_color_test.dart`: 10 categories, every alias, case and whitespace variants, unknown/null input -> recovery, unknown category with valid type -> type match, known category beats type.
 - analyze clean, 978 tests pass.
+
+# Part 5: weekly plan dialog
+
+## Step 0
+The 12 preset hex match your mockup exactly: 4 = 3DDC84 / 7CF0B0 / 08201A, 5 = F5C842 / FFD95E / 241A00, 6 = FF8A2B / FFA057 / 2A1200, 7 = E5243B / FF5468 / FFFFFF. Every other colour literal in `weekly_plan_dialog.dart`: `Colors.transparent` (barrier, two Material/Dialog backgrounds), `Colors.black` at 0.6 (the scrim `ColoredBox`), `Colors.green` (the saved-plan SnackBar). Everything else already uses `AppColors`, `cs.onSurface` or the tier's own values.
+
+## What changed
+- `CLAUDE.md` raw-hex line: now "six places", adding `weekly_plan_dialog.dart` (the 12 tier hex only) with the reason (fixed intensity ramp for the four plan tiers).
+- **No code edit.** The things you asked me to move are not in this file:
+  - There is no 3A2410 / 8A5A1F / F2A93B / FBE3BE banner anywhere in `lib`. The save-failed message is a plain text line already coloured `appColors.warn`, with no fill, border or icon.
+  - Panel, borders, section fill, subtle text and the pip colours already use `cardBackground`, `cardBorder`, `sectionBackground`, `subtleText`, `divider` and `onSurface`.
+  - No break-days row exists and 3B82F6 is not in the file. `home_screen.dart` only declares it as a `part` (no second or dead copy of the dialog).
+- Left as is, for your call: the transparent barrier and backgrounds (not colours that need a token), the black 0.6 scrim (a neutral overlay), and the `Colors.green` SnackBar. The SnackBar is built by `weeklyPlanSnackBar(int)` with no context; a token needs a signature change touching `dashboard_page.dart` and the dialog test, which are outside this file.
+
+Grep: only the 12 preset hex remain as `0xFF` literals in the file. analyze clean, 978 tests pass.
