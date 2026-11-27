@@ -14,8 +14,10 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// Shared ink for both tags.
-const Color _kAiTagBackground = Color(0xFF2C2C34);
+/// Shared ink for both tags: the clay surface. Falls back to the dark set where
+/// no AppColors extension is in scope (onboarding, tests).
+Color _aiTagBackground(BuildContext context) =>
+    (Theme.of(context).extension<AppColors>() ?? AppColors.dark).claySurface;
 
 const TextStyle _kAiTagTextStyle = TextStyle(
   color: Colors.white,
@@ -55,7 +57,7 @@ class AiCornerBadge extends StatelessWidget {
         vertical: 2 * scale,
       ),
       decoration: BoxDecoration(
-        color: _kAiTagBackground,
+        color: _aiTagBackground(context),
         borderRadius: BorderRadius.circular(8 * scale),
         border: Border.all(color: surface, width: 1.5 * scale),
       ),
@@ -86,7 +88,7 @@ class AiInlinePill extends StatelessWidget {
         vertical: 2 * scale,
       ),
       decoration: BoxDecoration(
-        color: _kAiTagBackground,
+        color: _aiTagBackground(context),
         borderRadius: BorderRadius.circular(8 * scale),
       ),
       child: Text(

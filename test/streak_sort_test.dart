@@ -567,7 +567,9 @@ void main() {
       await show(t, true);
       expect(find.text('Custom order saved!'), findsOneWidget);
       expect(find.descendant(of: find.byType(SnackBar), matching: find.byIcon(Icons.check_circle)), findsOneWidget);
-      expect(t.widget<SnackBar>(find.byType(SnackBar)).backgroundColor, Colors.green[600]);
+      expect(t.widget<SnackBar>(find.byType(SnackBar)).backgroundColor, AppColors.dark.success);
+      final style = t.widget<Text>(find.text('Custom order saved!')).style!;
+      expect(AppColors.contrastRatio(style.color!, AppColors.dark.success), greaterThan(4.5));
     });
 
     testWidgets('not saved: coral, no check, and it says so', (t) async {

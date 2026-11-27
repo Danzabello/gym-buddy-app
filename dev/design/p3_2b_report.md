@@ -234,3 +234,14 @@ Scope: `0xFF`-style literals in `lib/` outside `widgets/avatars/`, all of `theme
 - `Colors.<palette>` (red, orange, blue, green, grey, amber and so on, with shades or indexes): **111** uses in 9 files. Top: workout_checkin_sheet 31, workout_celebration 31, dashboard_page 21, buddy_profile_sheet 20, then workout_history_sheet 2, user_avatar 2, onboarding_theme 2, workout_history_list 1, streak_sort 1.
 
 analyze clean, 978 tests pass.
+
+# Part 7: close-out
+
+1. **CLAUDE.md** raw-hex line: now "seven places", adding `lib/home/streak_sort.dart` (the five sort-mode colours incl. the E5837A failure coral only), reason: a designed distinct hue set for sort modes, the same exception as the plan tiers.
+2. **streak_sort.dart** `customOrderSnackBar` already took `AppColors`, so no new parameter or caller change. Saved fill is `success` (was Colors.green[600]); the label and the check icon use `readableForeground(fill)` for both outcomes (the icon was Colors.white). The failure coral is unchanged. Test updated: the saved bar now expects `AppColors.dark.success` and a label contrast above 4.5:1.
+3. **ai_disclosure_tag.dart**: 2C2C34 -> `claySurface` for both tags, falling back to `AppColors.dark` where no extension is in scope (its test pumps without one). The white "AI" text on Emerald Ink claySurface 1D4A35 is about 10:1, so no text change. The corner badge's border is the card colour, so the fill is now separated from it only by that border.
+4. **home_screen.dart `_kBrandGradient`: not deleted.** It is used twice in `dashboard_page.dart` (lines near 1639 and 1909; it is a `part` of home_screen). My part 6 note that it was unused was wrong, because I searched only that file's own text. Corrected here.
+
+**Raw-hex recount** (outside avatars/, theme/, onboarding_theme.dart, weekly_plan_dialog.dart, streak_sort.dart): **45** lines, down from 51 in part 6 and 125 in P1. Of those, 5 are not colours (masks). The rest are the deferred ones: avatar_catalog 12, avatar_picker_screen 6, notification kind map 7 plus avatar fill 1, Coach Max pairs 14. Not touched, as instructed: notification_service.dart.
+
+analyze clean, 978 tests pass.
