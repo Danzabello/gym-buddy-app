@@ -7,6 +7,7 @@ import '../services/level_service.dart';
 import '../services/saved_copy.dart';
 import '../services/tab_refresh.dart' show profileZone;
 import '../utils/crash_report.dart';
+import '../theme/achievement_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
@@ -82,15 +83,19 @@ class _AchievementsPageState extends State<AchievementsPage>
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
 
-  static const _categoryMeta = {
-    'streak':    ('🔥', 'Streak'),
-    'workout':   ('💪', 'Workout'),
-    'coop':      ('🤝', 'Co-op'),
-    'social':    ('👥', 'Social'),
-    'milestone': ('🏅', 'Milestone'),
-    'prestige':  ('💎', 'Prestige'),
-    'loyalty':   ('🛡️', 'Loyalty'),
-    'fun':       ('🎲', 'Fun'),
+  static final _categoryMeta = {
+    for (final (k, label) in const [
+      ('streak', 'Streak'),
+      ('workout', 'Workout'),
+      ('coop', 'Co-op'),
+      ('social', 'Social'),
+      ('milestone', 'Milestone'),
+      ('prestige', 'Prestige'),
+      ('loyalty', 'Loyalty'),
+      ('fun', 'Fun'),
+      ('avatar_unlock', 'Avatars'),
+    ])
+      k: (achievementCategoryIcon(k), label),
   };
 
   @override
@@ -264,7 +269,8 @@ class _AchievementsPageState extends State<AchievementsPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _SheetHeader(
-              icon: '📊',
+              iconWidget: Icon(Icons.bar_chart_rounded,
+                  size: 26, color: accentPalette.statusInfo),
               title: 'Overall progress',
               subtitle: '$_totalUnlocked of ${_all.length} achievements',
               appColors: appColors,
@@ -340,7 +346,8 @@ class _AchievementsPageState extends State<AchievementsPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _SheetHeader(
-              icon: '🔥',
+              iconWidget: Icon(achievementCategoryIcon('streak'),
+                  size: 26, color: accentPalette.action),
               title: 'Streak milestones',
               subtitle: 'Best: $bestDays days in a row',
               appColors: appColors,
@@ -442,7 +449,8 @@ class _AchievementsPageState extends State<AchievementsPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _SheetHeader(
-              icon: '⚡',
+              iconWidget: Icon(Icons.bolt_rounded,
+                  size: 26, color: accentPalette.statusInfo),
               title: 'XP & level',
               subtitle: li != null ? li.title : 'Keep going!',
               appColors: appColors,
@@ -598,8 +606,8 @@ class _AchievementsPageState extends State<AchievementsPage>
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       children: [
-                        Text(a.icon,
-                            style: const TextStyle(fontSize: 20)),
+                        Icon(achievementCategoryIcon(a.category),
+                            size: 20, color: _categoryAccent(a.category)),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(a.name,
@@ -841,7 +849,8 @@ class _AchievementsPageState extends State<AchievementsPage>
               children: [
                 Expanded(
                     child: _bentoStat(context,
-                        icon: '⚡',
+                        iconWidget: Icon(Icons.bolt_rounded,
+                            size: 16, color: accentPalette.statusSuccess),
                         value: _totalXpEarned.toString(),
                         label: 'XP Earned',
                         color: accentPalette.statusSuccess,
@@ -1031,8 +1040,7 @@ class _AchievementsPageState extends State<AchievementsPage>
   }
 
   Widget _bentoStat(BuildContext context,
-      {String icon = '',
-      Widget? iconWidget,
+      {required Widget iconWidget,
       required String value,
       required String label,
       required Color color,
@@ -1048,9 +1056,7 @@ class _AchievementsPageState extends State<AchievementsPage>
           children: [
             Row(
               children: [
-                iconWidget ??
-                    Text(icon,
-                        style: const TextStyle(fontSize: 16, height: 1)),
+                iconWidget,
                 const Spacer(),
                 if (onTap != null)
                   Icon(Icons.chevron_right,
@@ -1106,7 +1112,7 @@ class _AchievementsPageState extends State<AchievementsPage>
             Row(
               children: _categoryMeta.entries.map((e) {
                 final cat = e.key;
-                final emoji = e.value.$1;
+                final catIcon = e.value.$1;
                 final shortName = e.value.$2;
                 final n = counts[cat] ?? 0;
                 final accent = _categoryAccent(cat);
@@ -1124,8 +1130,11 @@ class _AchievementsPageState extends State<AchievementsPage>
                         ),
                         child: Column(
                           children: [
-                            Text(emoji,
-                                style: const TextStyle(fontSize: 14)),
+                            Icon(catIcon,
+                                size: 14,
+                                color: n > 0
+                                    ? accent
+                                    : appColors.subtleText),
                             const SizedBox(height: 2),
                             Text('$n',
                                 style: TextStyle(
@@ -1271,8 +1280,12 @@ class _AchievementsPageState extends State<AchievementsPage>
                           ),
                         ),
                         const SizedBox(width: 7),
-                        Text(dimmed ? '🔒' : a.icon,
-                            style: const TextStyle(fontSize: 20)),
+                        Icon(
+                            dimmed
+                                ? Icons.lock_rounded
+                                : achievementCategoryIcon(a.category),
+                            size: 20,
+                            color: dimmed ? appColors.subtleText : accent),
                         const SizedBox(width: 9),
                         Expanded(
                           child: Column(
@@ -1500,16 +1513,14 @@ class _Sheet extends StatelessWidget {
 }
 
 class _SheetHeader extends StatelessWidget {
-  final String icon;
-  final Widget? iconWidget;
+  final Widget iconWidget;
   final String title;
   final String subtitle;
   final AppColors appColors;
   final ColorScheme cs;
 
   const _SheetHeader({
-    this.icon = '',
-    this.iconWidget,
+    required this.iconWidget,
     required this.title,
     required this.subtitle,
     required this.appColors,
@@ -1520,7 +1531,7 @@ class _SheetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        iconWidget ?? Text(icon, style: const TextStyle(fontSize: 26)),
+        iconWidget,
         const SizedBox(width: 12),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
