@@ -163,3 +163,23 @@ None. Two lines now end without punctuation because the emoji was their only end
 
 ## Checks
 No existing test pinned an emoji string (`coach_max_service_test.dart` and `notifications_page_test.dart` touch the service but not these lines). New `test/coach_max_lines_no_emoji_test.dart` reads the service source from the MOTIVATIONAL MESSAGES header to the end and fails on any character in the common emoji ranges, the variation selector or the zero-width joiner; it fails on the old file and passes on the new one. It reads the source because the line tables are private and the service needs a live Supabase client to construct. analyze clean, 994 tests pass.
+
+# Part 7: check-in sheet messages, emoji out
+
+`lib/widgets/workout_checkin_sheet.dart` only. Message text, order, the 5-minute rotation, the `millisecondsSinceEpoch % 10` start and the `AnimatedSwitcher` (key still `_hasReachedGoal ? -1 : _currentMessageIndex`) are unchanged. The audit file was committed first, on its own.
+
+## Mapping (all `_rounded`)
+Before the goal (10, in order): fitness_center, local_fire_department, bolt, sports_gymnastics, speed, rocket_launch, gps_fixed, sports_mma, star, pets.
+After the goal (6, in order): local_fire_department, celebration, workspace_premium, military_tech, fitness_center, star.
+
+No deviation from your mapping. Each icon is drawn at 24 px in a 40 px circle with the clay gradient `claySurfaceLight` to `claySurface` (the pair the dashboard discs use; no shadow, since the brief named only the gradient). The icon is `colorScheme.primary` before the goal and the `warn` token after it, chosen by `_hasReachedGoal`, not by index. The message box fill, border, tint and padding are untouched, and so is every other colour in the file (3.2e).
+
+Structure: the two lists changed from `List<Map<String, String>>` with an `emoji` field to `List<(IconData, String)>` records, and a small `_message` getter picks the list by `_hasReachedGoal`, replacing the two repeated ternaries in the Row. `app_theme.dart` is now imported for `AppColors`.
+
+## Emoji left in the file (not changed)
+- Line 412: `widget.workoutEmoji ?? '💪'`, the workout-type emoji in the sheet header, passed in by the caller (the schedule data), plus its `'💪'` fallback.
+- Line 429: `'✓ Goal reached!'`. The check mark is a text symbol, not a colour emoji, but it is in the dingbats range the tests treat as emoji.
+- Debug log strings and comments only, none on screen: 71, 171, 180, 196, 205, 211, 255, 260, 266, 277, 285, 299, 317 (❌ ⚠️ ✅).
+
+## Checks
+No existing test pinned these strings. New `test/checkin_sheet_messages_test.dart` reads the source (the lists are private to the sheet's State, same approach as part 6): 10 and 6 entries, each with a `_rounded` icon and non-empty text, no emoji in any text, and no `'emoji':` field left. analyze clean, 997 tests pass. Raw-hex count (my own command, same as part 2): **137**, no change; the sheet has no raw hex lines. `flutter build apk --release --target-platform android-arm64` built (30.4 MB), not installed or run.

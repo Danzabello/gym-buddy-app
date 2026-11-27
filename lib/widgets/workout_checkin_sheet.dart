@@ -8,6 +8,7 @@ import 'dart:math';
 import 'confirm_slide_sheet.dart';
 import 'schedule_rows.dart' show otherPerson;
 import 'header_motion.dart';
+import '../theme/app_theme.dart';
 import 'workout_schedule_card.dart' show CardAction, Person;
 import 'package:gym_buddy_app/utils/debug_logger.dart';
 import 'package:gym_buddy_app/utils/run_once.dart';
@@ -89,27 +90,31 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
   // Motivational messages that rotate
   int _currentMessageIndex = 0;
 
-  static const List<Map<String, String>> _motivationalMessages = [
-    {'emoji': '💪', 'text': 'Keep pushing! Every minute counts towards your streak.'},
-    {'emoji': '🔥', 'text': 'You\'re on fire! Stay strong and keep moving.'},
-    {'emoji': '⚡', 'text': 'Energy flows where focus goes. You got this!'},
-    {'emoji': '🏋️', 'text': 'Champions are made when no one is watching.'},
-    {'emoji': '💯', 'text': 'Give it 100%! Your future self will thank you.'},
-    {'emoji': '🚀', 'text': 'Launch yourself towards your goals!'},
-    {'emoji': '🎯', 'text': 'Stay focused. Every rep counts.'},
-    {'emoji': '👊', 'text': 'Punch through! Strength awaits.'},
-    {'emoji': '🌟', 'text': 'You\'re a star in the making!'},
-    {'emoji': '🦁', 'text': 'Unleash the beast!'},
+  static const List<(IconData, String)> _motivationalMessages = [
+    (Icons.fitness_center_rounded, 'Keep pushing! Every minute counts towards your streak.'),
+    (Icons.local_fire_department_rounded, 'You\'re on fire! Stay strong and keep moving.'),
+    (Icons.bolt_rounded, 'Energy flows where focus goes. You got this!'),
+    (Icons.sports_gymnastics_rounded, 'Champions are made when no one is watching.'),
+    (Icons.speed_rounded, 'Give it 100%! Your future self will thank you.'),
+    (Icons.rocket_launch_rounded, 'Launch yourself towards your goals!'),
+    (Icons.gps_fixed_rounded, 'Stay focused. Every rep counts.'),
+    (Icons.sports_mma_rounded, 'Punch through! Strength awaits.'),
+    (Icons.star_rounded, 'You\'re a star in the making!'),
+    (Icons.pets_rounded, 'Unleash the beast!'),
   ];
 
-  static const List<Map<String, String>> _completedMessages = [
-    {'emoji': '🔥', 'text': 'Goal reached! Amazing work!'},
-    {'emoji': '🎉', 'text': 'You crushed your goal!'},
-    {'emoji': '👑', 'text': 'Royalty! Goal completed!'},
-    {'emoji': '🏅', 'text': 'Medal-worthy performance!'},
-    {'emoji': '💪', 'text': 'Beast mode complete!'},
-    {'emoji': '⭐', 'text': 'Superstar! Goal smashed!'},
+  static const List<(IconData, String)> _completedMessages = [
+    (Icons.local_fire_department_rounded, 'Goal reached! Amazing work!'),
+    (Icons.celebration_rounded, 'You crushed your goal!'),
+    (Icons.workspace_premium_rounded, 'Royalty! Goal completed!'),
+    (Icons.military_tech_rounded, 'Medal-worthy performance!'),
+    (Icons.fitness_center_rounded, 'Beast mode complete!'),
+    (Icons.star_rounded, 'Superstar! Goal smashed!'),
   ];
+
+  (IconData, String) get _message => _hasReachedGoal
+      ? _completedMessages[_currentMessageIndex % _completedMessages.length]
+      : _motivationalMessages[_currentMessageIndex];
 
   // Never below 15: the server rejects completions under 15 minutes (B-1).
   int get _goalMinutes => max(widget.plannedDuration ?? 30, 15);
@@ -510,20 +515,32 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
                   ),
                   child: Row(
                     children: [
-                      Text(
-                        _hasReachedGoal
-                            ? _completedMessages[_currentMessageIndex %
-                                _completedMessages.length]['emoji']!
-                            : _motivationalMessages[_currentMessageIndex]['emoji']!,
-                        style: const TextStyle(fontSize: 24),
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            colors: [
+                              AppColors.of(context).claySurfaceLight,
+                              AppColors.of(context).claySurface,
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                        ),
+                        child: Icon(
+                          _message.$1,
+                          size: 24,
+                          color: _hasReachedGoal
+                              ? AppColors.of(context).warn
+                              : Theme.of(context).colorScheme.primary,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          _hasReachedGoal
-                              ? _completedMessages[_currentMessageIndex %
-                                  _completedMessages.length]['text']!
-                              : _motivationalMessages[_currentMessageIndex]['text']!,
+                          _message.$2,
                           style: TextStyle(
                             fontSize: 13,
                             color: _hasReachedGoal
