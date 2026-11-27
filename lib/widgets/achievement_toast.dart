@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/achievement_service.dart';
+import '../theme/achievement_icons.dart';
 import '../theme/app_theme.dart';
 import 'header_motion.dart';
 
@@ -136,7 +137,8 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                         border: Border.all(color: color.withValues(alpha: 0.4)),
                       ),
                       child: Center(
-                        child: Text(a.icon, style: const TextStyle(fontSize: 24)),
+                        child: Icon(achievementCategoryIcon(a.category),
+            size: 24, color: color),
                       ),
                     ),
                     const SizedBox(width: 12),
