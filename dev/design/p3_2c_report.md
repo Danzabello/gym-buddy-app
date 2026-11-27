@@ -40,3 +40,30 @@ Skipped or not touched: Coach Max chat lines and tips, Shop, Achievements, Frien
 - `_trayGlyph` had no other caller (grep clean in lib and test), so it is deleted, and the doc comment on `_trayIconGlyph` no longer refers to it.
 - Not touched: the All Streaks header flame and pencil, the streak-complete sheet flame, the avatar_catalog robot.
 - analyze clean, 979 tests pass.
+
+# Part 3: Shop chips, Choose Workout, clay die
+
+## Files
+`pages/shop_page.dart`, `widgets/clay_die.dart` (new), `widgets/workout_selection_modal.dart`, `test/clay_die_test.dart` (new), `CLAUDE.md` (raw-hex line now "eight places", adding `clay_die.dart`).
+
+## Shop
+- Exactly six chips, in this order, so the mapping was unambiguous: All -> storefront_rounded, Frames -> filter_frames_rounded, Badges -> military_tech_rounded, Emojis -> emoji_emotions_rounded, Avatars -> face_rounded, Ring Colors -> trip_origin_rounded. Each chip is a `Tab` whose child is a Row of an 18 px icon and the label (a Tab with both icon and text would stack them and grow the bar).
+- Equip toast: "<name> equipped!" (the ring-colour special case that swapped in a glyph is gone). Coins line: the 💪 is dropped.
+
+## Clay die
+- `ClayDie(size, topPips, rollTrigger, rollOnMount)`: painted on the 48x48 viewBox exactly as specified (shadow, three gradient faces, edge stroke, pips by affine transform, fixed left and right pips). Raw hex stays in this file only.
+- Roll: 900 ms controller, the seven keyframes with ease in-out, origin at 50% / 90%, offsets as fractions of size; at 420 ms the top face swaps to a random different count (the formula cannot return the current one). Restarts on a new trigger, never loops, controller disposed. With `disableAnimations` it swaps at once and never moves.
+- I added one parameter you did not ask for: `rollOnMount`. Rolling replaces the Feeling Lucky banner with the result card at once, so the banner die can never be seen rolling. The 16 px die in the result chip is new on screen after a roll, so it rolls once when first shown. The Re-roll die (20 px) rolls on its trigger.
+
+## Choose Workout
+- Banner die 40 px, chip die 16 px, Re-roll die 20 px before the label. Let's Go! 💪 is now `fitness_center_rounded`. "Test (15 min)" has no 🧪.
+- Shake removed entirely: controller, animation, three AnimatedBuilders, and the now-unneeded ticker mixin. Taps bump a `_dieRoll` counter instead.
+- Category tiles: tint (0.12 alpha) and icon use `workoutColor(category: key)`, existing Material icons kept. **Surface note:** the tile surface is `cardBackground` in the file, not `claySurface`; I left it as it was.
+
+## Checks
+- New `test/clay_die_test.dart` (4 tests): renders at 16, 20, 40; all six pip counts paint; a roll swaps to a different count and settles; with disableAnimations the pips swap and the transform stays identity. No existing test pinned the old emoji strings, so none needed changing.
+- analyze clean, 983 tests pass.
+- Raw-hex audit (same scope as before plus `clay_die.dart`, which is now allowed): **46** lines against 45 at the last count, so the die added none outside its own file (it has 17 raw colour lines in its own file).
+
+## Still emoji elsewhere (not touched)
+All Streaks header flame and pencil, streak-complete sheet flame, achievements flame and category emoji, Friends labels (🔥, ⭐, 👑), workout celebration trophy and text, check-in sheet emoji data, avatar_catalog emoji, shop item emoji (`item.emoji` previews), Coach Max chat lines and tips.
