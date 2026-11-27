@@ -71,3 +71,20 @@ All Streaks header flame and pencil, streak-complete sheet flame, achievements f
 # Part 3b
 
 The dashboard Coach Max header (36 px) now uses `AnimatedCoachMax` at its defaults (animate true, mood idle), still in the ClipOval, gradient and AI badge. All other sites stay `animate: false`. Reduced motion, ticker stop and disposal needed no new code: the widget reads `MediaQuery.disableAnimations` itself and stops its ticker, its `SingleTickerProviderStateMixin` mutes the ticker when the page is off-screen (TickerMode), and `dispose` disposes the controller. Two tests added to `coach_max_face_only_test.dart` (animates and disposes cleanly; stands still with disableAnimations). analyze clean, 985 tests pass.
+
+# Part 4: Coach Max circle, teal glow (E1)
+
+## Gradient audit before editing
+Every use of 1D4ED8 / 7C3AED / `_kBrandGradient` in the repo:
+- Coach Max circles, in the list, now changed: dashboard header (36), dashboard wheel avatar (Coach Max only), All Streaks row (40), selector locked fifth circle (46), selector Coach Max row (38), selector "joins automatically" circle (16), plus the `_kBrandGradient` const in `home_screen.dart` (deleted).
+- **Coach Max circle NOT in your list, left alone:** `pages/notifications_page.dart` (about line 689), the Coach Max avatar in the notification rows, still the blue-purple gradient, so it now differs from the rest. Say if you want it moved to the helper too.
+- **Not Coach Max circles, left alone:** All Streaks "Close" button; profile view dialog header band and its "Close" button; Friends empty-state icon circle and the "Invite a Buddy" button. `keeper_colors.dart` 'purple' (7C3AED) is an avatar-border colour, unrelated.
+
+## Changes
+- New `lib/widgets/avatars/coach_max_circle.dart`: `coachMaxCircleDecoration(context)` (circle, opaque `claySurface` base, RadialGradient centre (0, -0.08), radius 0.736, info at 75%, info at 35%, claySurface, stops 0, 0.45, 1) and `coachMaxRingDecoration(context, size)` (accent ring, `colorScheme.primary` at 60%, width 2 from 36 up, 1.5 from 24 to 35, 1 under 24). Tokens only.
+- Sites: fill via the helper, ring as `foregroundDecoration` so it draws over the figure. The dashboard fill keeps its clay shadow (`copyWith(boxShadow: ...)`). Wheel avatar and the two list circles apply it only when the row is Coach Max. The old 1.5 px card-border on the locked fifth circle is replaced by the ring. Completed Workouts (26 px) keeps its tinted-info fill and gets the ring only. AI badges, `faceOnly`, the figure and `ClipOval` unchanged; animate flags unchanged.
+- Deleted `_kBrandGradient`.
+- Tests: `test/coach_max_circle_test.dart` builds the decorations at 16, 26, 36, 40, 46 and 84 px on all three skins, checks the opaque claySurface base and the glow and ring colours, and the width rule. No existing test pinned the old gradient colours.
+- **CLAUDE.md not changed.** 1D4ED8 and 7C3AED are still used in 11 lines (the leftovers above), so the "Coach Max gradient" raw-hex entry has to stay. Note that the Rules text "scoped to his badge/avatar" is now out of date: its remaining uses are the notification avatar and brand buttons/headers. Your call whether to retire those or reword the rule.
+
+Raw-hex audit (same scope as before): **40** lines against 46 at the last count.
