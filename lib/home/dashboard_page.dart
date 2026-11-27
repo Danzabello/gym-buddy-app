@@ -1620,7 +1620,7 @@ class _DashboardPageState extends State<DashboardPage>
                       boxShadow: c.clayShadow(),
                     ),
                     child: const ClipOval(
-                      child: AnimatedCoachMax(size: 36, animate: false),
+                      child: AnimatedCoachMax(size: 36),
                     ),
                   ),
                   // 🤖 AI disclosure on the avatar, alongside the category pill.

@@ -67,3 +67,7 @@ Skipped or not touched: Coach Max chat lines and tips, Shop, Achievements, Frien
 
 ## Still emoji elsewhere (not touched)
 All Streaks header flame and pencil, streak-complete sheet flame, achievements flame and category emoji, Friends labels (🔥, ⭐, 👑), workout celebration trophy and text, check-in sheet emoji data, avatar_catalog emoji, shop item emoji (`item.emoji` previews), Coach Max chat lines and tips.
+
+# Part 3b
+
+The dashboard Coach Max header (36 px) now uses `AnimatedCoachMax` at its defaults (animate true, mood idle), still in the ClipOval, gradient and AI badge. All other sites stay `animate: false`. Reduced motion, ticker stop and disposal needed no new code: the widget reads `MediaQuery.disableAnimations` itself and stops its ticker, its `SingleTickerProviderStateMixin` mutes the ticker when the page is off-screen (TickerMode), and `dispose` disposes the controller. Two tests added to `coach_max_face_only_test.dart` (animates and disposes cleanly; stands still with disableAnimations). analyze clean, 985 tests pass.
