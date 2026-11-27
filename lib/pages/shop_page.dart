@@ -55,12 +55,12 @@ class _ShopPageState extends State<ShopPage>
   final _once = RunOnce();
 
   final List<Map<String, dynamic>> _categories = [
-    {'key': 'all', 'label': 'All', 'emoji': '🛍️'},
-    {'key': 'avatar_frame', 'label': 'Frames', 'emoji': '🖼️'},
-    {'key': 'badge', 'label': 'Badges', 'emoji': '🏅'},
-    {'key': 'streak_emoji', 'label': 'Emojis', 'emoji': '✨'},
-    {'key': 'avatar', 'label': 'Avatars', 'emoji': '🦁'},
-    {'key': 'ring_color', 'label': 'Ring Colors', 'emoji': '⭕'},
+    {'key': 'all', 'label': 'All', 'icon': Icons.storefront_rounded},
+    {'key': 'avatar_frame', 'label': 'Frames', 'icon': Icons.filter_frames_rounded},
+    {'key': 'badge', 'label': 'Badges', 'icon': Icons.military_tech_rounded},
+    {'key': 'streak_emoji', 'label': 'Emojis', 'icon': Icons.emoji_emotions_rounded},
+    {'key': 'avatar', 'label': 'Avatars', 'icon': Icons.face_rounded},
+    {'key': 'ring_color', 'label': 'Ring Colors', 'icon': Icons.trip_origin_rounded},
   ];
 
   int _userLevel = 1;
@@ -201,8 +201,7 @@ class _ShopPageState extends State<ShopPage>
       if (mounted) {
         showTabSnackBar(
           SnackBar(
-            content: Text(
-                '${item.category == 'ring_color' ? '⭕' : item.emoji} ${item.name} equipped!'),
+            content: Text('${item.name} equipped!'),
             backgroundColor: AppColors.of(context).successGreen,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -383,7 +382,7 @@ class _ShopPageState extends State<ShopPage>
                     textAlign: TextAlign.center,
                     style: TextStyle(color: colors.subtleText, fontSize: 14)),
                 const SizedBox(height: 8),
-                Text('Keep checking in daily to earn more! 💪',
+                Text('Keep checking in daily to earn more!',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: colors.subtleText, fontSize: 13)),
                 const SizedBox(height: 24),
@@ -469,7 +468,13 @@ class _ShopPageState extends State<ShopPage>
               labelStyle:
                   const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               tabs: _categories
-                  .map((c) => Tab(text: '${c['emoji']} ${c['label']}'))
+                  .map((c) => Tab(
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(c['icon'] as IconData, size: 18),
+                          const SizedBox(width: 6),
+                          Text(c['label'] as String),
+                        ]),
+                      ))
                   .toList(),
             ),
           ),
