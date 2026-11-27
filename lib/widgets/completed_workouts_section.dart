@@ -8,6 +8,7 @@ import '../theme/accent_theme_provider.dart';
 import '../services/workout_service.dart';
 import '../data/coach_comments.dart';
 import '../utils/run_once.dart';
+import 'avatars/animated_coach_max.dart';
 import 'user_avatar.dart';
 import 'duration_picker.dart';
 
@@ -690,8 +691,8 @@ class _DetailSheet extends StatelessWidget {
                           color: appColors.tint(accentPalette.statusInfo),
                           shape: BoxShape.circle,
                         ),
-                        child: const Center(
-                          child: Text('🤖', style: TextStyle(fontSize: 14)),
+                        child: const ClipOval(
+                          child: AnimatedCoachMax(size: 26, animate: false),
                         ),
                       ),
                       const SizedBox(width: 8),

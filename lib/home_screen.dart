@@ -11,6 +11,7 @@ import 'services/workout_service.dart';
 import 'services/team_streak_service.dart';
 import 'widgets/skeleton_box.dart';
 import 'widgets/ai_disclosure_tag.dart';
+import 'widgets/avatars/animated_coach_max.dart';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/services.dart';
 import 'widgets/user_avatar.dart';

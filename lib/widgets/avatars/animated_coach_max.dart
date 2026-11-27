@@ -44,11 +44,17 @@ class AnimatedCoachMax extends StatefulWidget {
   final CoachMaxMood mood;
   final bool animate;
 
+  /// Crops to the face and antenna base (for sizes under 24, where the full
+  /// figure is unreadable): scale size/180, shifted by (-30, -62) in the 240
+  /// canvas.
+  final bool faceOnly;
+
   const AnimatedCoachMax({
     super.key,
     this.size = 80,
     this.mood = CoachMaxMood.idle,
     this.animate = true,
+    this.faceOnly = false,
   });
 
   @override
@@ -110,6 +116,7 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
                 painter: _CoachMaxPainter(
                   t: _running ? _c!.value * _periodSeconds : 0,
                   mood: widget.mood,
+                  faceOnly: widget.faceOnly,
                 ),
                 size: Size.square(widget.size),
               ),
@@ -144,10 +151,11 @@ class _Ink {
 }
 
 class _CoachMaxPainter extends CustomPainter {
-  _CoachMaxPainter({required this.t, required this.mood});
+  _CoachMaxPainter({required this.t, required this.mood, this.faceOnly = false});
 
   final double t; // seconds
   final CoachMaxMood mood;
+  final bool faceOnly;
 
   static const _deg = math.pi / 180;
 
@@ -203,7 +211,13 @@ class _CoachMaxPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 240, size.height / 240);
+    if (faceOnly) {
+      canvas.clipRect(Offset.zero & size);
+      canvas.scale(size.width / 180, size.height / 180);
+      canvas.translate(-30, -62);
+    } else {
+      canvas.scale(size.width / 240, size.height / 240);
+    }
 
     var dx = 0.0, dy = 0.0, sx = 1.0, sy = 1.0, rot = 0.0;
     var origin = const Offset(120, 200);
@@ -671,5 +685,6 @@ class _CoachMaxPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CoachMaxPainter old) => old.t != t || old.mood != mood;
+  bool shouldRepaint(_CoachMaxPainter old) =>
+      old.t != t || old.mood != mood || old.faceOnly != faceOnly;
 }

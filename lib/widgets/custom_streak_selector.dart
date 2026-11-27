@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../services/team_streak_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/accent_theme_provider.dart';
+import 'avatars/animated_coach_max.dart';
 import 'user_avatar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -232,10 +233,31 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
                           fontSize: 10, color: appColors.subtleText),
                     )
                   else
-                    Text(
-                      '🤖 Coach Max joins automatically',
-                      style: TextStyle(
-                          fontSize: 10, color: appColors.subtleText),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 16,
+                          height: 16,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            // brand gradient — do not tokenise
+                            gradient: LinearGradient(
+                              colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
+                            ),
+                          ),
+                          child: const ClipOval(
+                            child: AnimatedCoachMax(
+                                size: 16, faceOnly: true, animate: false),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Coach Max joins automatically',
+                          style: TextStyle(
+                              fontSize: 10, color: appColors.subtleText),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -309,8 +331,9 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
                     const SizedBox(height: 24),
                     Center(
                       child: Column(children: [
-                        const Text('✅',
-                            style: TextStyle(fontSize: 32)),
+                        Icon(Icons.check_circle_rounded,
+                            size: 32,
+                            color: Theme.of(context).colorScheme.primary),
                         const SizedBox(height: 8),
                         Text('All buddies assigned!',
                             style: TextStyle(
@@ -397,8 +420,8 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
               width: 1.5,
             ),
           ),
-          child: const Center(
-              child: Text('🤖', style: TextStyle(fontSize: 20))),
+          child: const ClipOval(
+              child: AnimatedCoachMax(size: 46, animate: false)),
         ),
         const SizedBox(height: 4),
         Text('Max',
@@ -480,9 +503,8 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
                     : null,
               ),
               child: streak.isCoachMaxTeam
-                  ? const Center(
-                      child: Text('🤖',
-                          style: TextStyle(fontSize: 18)))
+                  ? const ClipOval(
+                      child: AnimatedCoachMax(size: 38, animate: false))
                   : ClipOval(
                       child: UserAvatar(
                           avatarId: _friendAvatar(streak),
@@ -523,13 +545,25 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
                       ),
                     ],
                   ]),
-                  Text(
-                    streak.isCoachMaxTeam
-                        ? 'Always active'
-                        : '🔥 ${streak.currentStreak} day streak',
-                    style: TextStyle(
-                        fontSize: 9, color: appColors.subtleText),
-                  ),
+                  if (streak.isCoachMaxTeam)
+                    Text(
+                      'Always active',
+                      style: TextStyle(
+                          fontSize: 9, color: appColors.subtleText),
+                    )
+                  else
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.local_fire_department_rounded,
+                            size: 12, color: appColors.warn),
+                        Text(
+                          '${streak.currentStreak} day streak',
+                          style: TextStyle(
+                              fontSize: 9, color: appColors.subtleText),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),

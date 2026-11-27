@@ -1496,7 +1496,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
     if (activeWorkout.isNotEmpty) {
       return _trayRow(
-        leading: _trayGlyph('🏋️', role: c.streakOrange),
+        leading: _trayIconGlyph(Icons.fitness_center_rounded, role: c.streakOrange),
         label: 'ACTIVE WORKOUT',
         title: activeWorkout['workout_type'] ?? 'Workout',
         titleColor: c.streakOrange,
@@ -1514,7 +1514,7 @@ class _DashboardPageState extends State<DashboardPage>
       final creator = pendingInvite['creator'];
       final creatorName = creator?['display_name'] ?? 'Someone';
       return _trayRow(
-        leading: _trayGlyph('📨', role: c.info),
+        leading: _trayIconGlyph(Icons.mail_rounded, role: c.info),
         label: 'WORKOUT INVITE',
         title: '$creatorName invited you!',
         trailing: Row(
@@ -1642,8 +1642,8 @@ class _DashboardPageState extends State<DashboardPage>
                       ),
                       boxShadow: c.clayShadow(),
                     ),
-                    child: const Center(
-                      child: Text('🤖', style: TextStyle(fontSize: 16)),
+                    child: const ClipOval(
+                      child: AnimatedCoachMax(size: 36, animate: false),
                     ),
                   ),
                   // 🤖 AI disclosure on the avatar, alongside the category pill.
@@ -1787,7 +1787,10 @@ class _DashboardPageState extends State<DashboardPage>
           ),
           boxShadow: c.clayShadow(),
         ),
-        child: const Center(child: Text('🔥', style: TextStyle(fontSize: 14))),
+        child: Center(
+          child: Icon(Icons.local_fire_department_rounded,
+              size: 18, color: c.readableForeground(c.streakOrange)),
+        ),
       );
     } else if (onBreak) {
       circle = Container(
@@ -1915,7 +1918,8 @@ class _DashboardPageState extends State<DashboardPage>
                     ),
                     child: Center(
                       child: streak.isCoachMaxTeam
-                          ? Text('🤖', style: TextStyle(fontSize: size * 0.4))
+                          ? ClipOval(
+                              child: AnimatedCoachMax(size: size, animate: false))
                           : ClipOval(
                               child: UserAvatar(
                                 avatarId: friendMember?.avatarId ?? 'avatar_1',
@@ -2605,7 +2609,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     if (next == null) {
       return _trayRow(
-        leading: _trayGlyph('👑', role: role),
+        leading: _trayIconGlyph(Icons.workspace_premium_rounded, role: role),
         label: 'MILESTONES',
         labelColor: role,
         title: 'Every milestone cleared',
@@ -2614,7 +2618,7 @@ class _DashboardPageState extends State<DashboardPage>
     }
 
     return _trayRow(
-      leading: _trayGlyph('🏆', role: role),
+      leading: _trayIconGlyph(Icons.emoji_events_rounded, role: role),
       label: 'NEXT MILESTONE',
       labelColor: role,
       title: '${next.name} · ${next.target} days',

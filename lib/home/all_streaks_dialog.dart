@@ -374,9 +374,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                   ),
                 ),
                 child: isCoach
-                    ? const Center(
-                        child: Text('🤖',
-                            style: TextStyle(fontSize: 20)))
+                    ? const ClipOval(
+                        child: AnimatedCoachMax(size: 40, animate: false))
                     : ClipOval(
                         child: UserAvatar(
                             avatarId: _buddyAvatar(streak),
