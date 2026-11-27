@@ -18,11 +18,16 @@ class ClayDie extends StatefulWidget {
     required this.size,
     this.topPips = 5,
     this.rollTrigger = 0,
+    this.rollOnMount = false,
   }) : assert(topPips >= 1 && topPips <= 6);
 
   final double size;
   final int topPips;
   final int rollTrigger;
+
+  /// Roll once when first shown (for a die that appears as the result of a
+  /// roll, like the one in the random-workout card).
+  final bool rollOnMount;
 
   @override
   State<ClayDie> createState() => ClayDieState();
@@ -53,6 +58,14 @@ class ClayDieState extends State<ClayDie> with SingleTickerProviderStateMixin {
   final _rng = math.Random();
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.rollOnMount) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _play());
+    }
+  }
+
+  @override
   void dispose() {
     _c.dispose();
     super.dispose();
@@ -61,7 +74,11 @@ class ClayDieState extends State<ClayDie> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(ClayDie oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.rollTrigger == widget.rollTrigger) return;
+    if (oldWidget.rollTrigger != widget.rollTrigger) _play();
+  }
+
+  void _play() {
+    if (!mounted) return;
     if (MediaQuery.disableAnimationsOf(context)) {
       setState(_swap);
       return;
