@@ -63,7 +63,7 @@ Skipped or not touched: Coach Max chat lines and tips, Shop, Achievements, Frien
 ## Checks
 - New `test/clay_die_test.dart` (4 tests): renders at 16, 20, 40; all six pip counts paint; a roll swaps to a different count and settles; with disableAnimations the pips swap and the transform stays identity. No existing test pinned the old emoji strings, so none needed changing.
 - analyze clean, 983 tests pass.
-- Raw-hex audit (same scope as before plus `clay_die.dart`, which is now allowed): **46** lines against 45 at the last count, so the die added none outside its own file (it has 17 raw colour lines in its own file).
+- Raw-hex audit (same scope as before, plus `clay_die.dart`, now allowed): **46** lines against 45 at the last count. The die added none outside its own file (6 lines carry its hex there). The +1 is `custom_streak_selector.dart` (2 to 3): the Coach Max gradient on the 16 px "joins automatically" circle from 3.2c part 1, one more Coach Max pair, not a new colour.
 
 ## Still emoji elsewhere (not touched)
 All Streaks header flame and pencil, streak-complete sheet flame, achievements flame and category emoji, Friends labels (🔥, ⭐, 👑), workout celebration trophy and text, check-in sheet emoji data, avatar_catalog emoji, shop item emoji (`item.emoji` previews), Coach Max chat lines and tips.
