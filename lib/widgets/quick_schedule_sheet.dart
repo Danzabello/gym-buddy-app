@@ -65,7 +65,7 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
 
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it is, the same way achievements' _categoryAccent encodes
-  /// category. Ruled a keeper alongside workout_card._getWorkoutColor.
+  /// category.
   /// Colours live in keeper_colors.dart (scheduleTypeColors).
   final List<Map<String, dynamic>> _workoutTypes = [
     {'name': 'Strength',   'icon': Icons.fitness_center,},

@@ -52,7 +52,7 @@ class _CompletedWorkoutsSectionState extends State<CompletedWorkoutsSection> {
   // ── Colour + icon ─────────────────────────────────────────────
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it was, the same way achievements' _categoryAccent encodes
-  /// category. Ruled a keeper alongside workout_card._getWorkoutColor.
+  /// category.
   Color _typeColor(String? type) =>
       historyTypeColors[type?.toLowerCase()] ?? historyTypeDefault;
 
