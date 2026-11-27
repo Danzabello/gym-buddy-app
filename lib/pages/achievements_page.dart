@@ -980,10 +980,8 @@ class _AchievementsPageState extends State<AchievementsPage>
           Positioned(
             right: 2,
             bottom: 2,
-            child: Text('🔥',
-                style: TextStyle(
-                    fontSize: 48,
-                    color: cs.onSurface.withValues(alpha: 0.06))),
+            child: Icon(Icons.local_fire_department_rounded,
+                size: 48, color: cs.onSurface.withValues(alpha: 0.06)),
           ),
           Padding(
             padding: const EdgeInsets.all(12),

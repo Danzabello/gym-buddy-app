@@ -138,3 +138,5 @@ One emoji remains in the two files: `Text('🔥')` at `achievements_page.dart:98
 No existing test pinned the old emoji strings, so none was changed. analyze clean, 993 tests pass (991 plus the 2 new). `flutter build apk --release --target-platform android-arm64` built (30.4 MB), not installed.
 
 Raw-hex audit: the previous parts left their number blank ("****") and I could not recover the exact scope, so I counted with my own command (`Color(0x..)`, `0xFF......` and `#......` in lib, minus the seven allowed places): **137** lines at `9fde15b` and **137** after Part 2. No raw hex added or removed; all new colours are tokens.
+
+Part 2b: the Best Streak watermark at `achievements_page.dart:983` is now `local_fire_department_rounded` 48 px in `onSurface` at 6%, same position; that was the last emoji in the two files. analyze clean, 993 tests pass, not built.
