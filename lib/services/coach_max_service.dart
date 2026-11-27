@@ -231,7 +231,7 @@ class CoachMaxService {
     switch (type) {
       case 'motivational':
         return [
-          "You're stronger than you think! Let's do this! 💪",
+          "You're stronger than you think! Let's do this!",
           "Every workout counts. You've got this!",
           "Consistency beats perfection. Keep showing up!",
           "Your future self will thank you for this workout!",
@@ -241,12 +241,12 @@ class CoachMaxService {
         ];
       case 'chill':
         return [
-          "Hey! Ready when you are 😊",
+          "Hey! Ready when you are",
           "No rush, but I'm here whenever you're ready!",
-          "Take your time, I'll be here 🤙",
+          "Take your time, I'll be here",
           "Feeling good today? Let's get moving when you're ready!",
           currentStreak > 0
-            ? "Day $currentStreak vibes! You're doing great 🌟"
+            ? "Day $currentStreak vibes! You're doing great"
             : "No pressure, just here to support you!",
         ];
       case 'drill_sergeant':
@@ -256,7 +256,7 @@ class CoachMaxService {
           "Winners train, losers complain. Which are you?",
           "Pain is temporary, glory is forever! MOVE IT!",
           currentStreak > 0
-            ? "DAY $currentStreak! KEEP THAT FIRE BURNING! 🔥"
+            ? "DAY $currentStreak! KEEP THAT FIRE BURNING!"
             : "TODAY IS DAY ONE! LET'S BUILD A WARRIOR!",
         ];
       default:
@@ -266,56 +266,56 @@ class CoachMaxService {
 
   List<String> _getFirstTimeMessages() {
     return [
-      "Welcome to the team! Let's start your fitness journey! 🚀",
+      "Welcome to the team! Let's start your fitness journey!",
       "Ready to build something great? Let's get started!",
-      "Day 1 starts now! You've got this! 💪",
+      "Day 1 starts now! You've got this!",
       "Every champion started somewhere. Today is your day!",
     ];
   }
 
   List<String> _getCheckedInMessages(int currentStreak) {
     return [
-      "Already done! Nice work today! 🎉",
-      "Crushed it! See you tomorrow! 💪",
-      "That's what I'm talking about! Great job! 🔥",
-      "Boom! Another day in the books! 📚",
-      "You're unstoppable! Keep it going! ⚡",
+      "Already done! Nice work today!",
+      "Crushed it! See you tomorrow!",
+      "That's what I'm talking about! Great job!",
+      "Boom! Another day in the books!",
+      "You're unstoppable! Keep it going!",
       currentStreak > 0
-        ? "Day $currentStreak complete! Streak alive! 🔥"
-        : "Day 1 complete! The journey begins! 🌟",
+        ? "Day $currentStreak complete! Streak alive!"
+        : "Day 1 complete! The journey begins!",
     ];
   }
 
   List<String> _getWeekStreakMessages(int currentStreak) {
     return [
-      "$currentStreak days strong! You're building something special! 🔥",
-      "Look at that $currentStreak-day streak! Consistency is key! 💪",
+      "$currentStreak days strong! You're building something special!",
+      "Look at that $currentStreak-day streak! Consistency is key!",
       "A week down! Your dedication is inspiring!",
-      "This is becoming a habit! Love it! 📈",
-      "$currentStreak consecutive days! You're on fire! 🔥",
+      "This is becoming a habit! Love it!",
+      "$currentStreak consecutive days! You're on fire!",
     ];
   }
 
   List<String> _getLongStreakMessages(int currentStreak) {
     return [
-      "$currentStreak DAYS! You're a legend! 🏆",
-      "This $currentStreak-day streak is INSANE! Keep it alive! 🔥🔥🔥",
-      "You're in the zone! Don't stop now! 💎",
-      "Champion mentality! $currentStreak days strong! 👑",
-      "$currentStreak days and counting! Unstoppable! ⚡",
+      "$currentStreak DAYS! You're a legend!",
+      "This $currentStreak-day streak is INSANE! Keep it alive!",
+      "You're in the zone! Don't stop now!",
+      "Champion mentality! $currentStreak days strong!",
+      "$currentStreak days and counting! Unstoppable!",
     ];
   }
 
   List<String> _getGeneralMessages(int currentStreak) {
     return [
-      "Ready to work? Let's do this! 💪",
+      "Ready to work? Let's do this!",
       "Another day, another opportunity! Let's go!",
       "Time to get after it! You in?",
-      "Let's keep the momentum going! 🚀",
+      "Let's keep the momentum going!",
       "Show up and show out! Let's get it!",
       currentStreak > 0
-        ? "Day $currentStreak awaits! Let's make it count! 🔥"
-        : "Your journey starts today! Let's go! 💪",
+        ? "Day $currentStreak awaits! Let's make it count!"
+        : "Your journey starts today! Let's go!",
     ];
   }
 }

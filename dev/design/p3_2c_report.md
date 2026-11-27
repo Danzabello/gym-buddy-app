@@ -140,3 +140,26 @@ No existing test pinned the old emoji strings, so none was changed. analyze clea
 Raw-hex audit: the previous parts left their number blank ("****") and I could not recover the exact scope, so I counted with my own command (`Color(0x..)`, `0xFF......` and `#......` in lib, minus the seven allowed places): **137** lines at `9fde15b` and **137** after Part 2. No raw hex added or removed; all new colours are tokens.
 
 Part 2b: the Best Streak watermark at `achievements_page.dart:983` is now `local_fire_department_rounded` 48 px in `onSurface` at 6%, same position; that was the last emoji in the two files. analyze clean, 993 tests pass, not built.
+
+# Part 6: Coach Max service lines, emoji out
+
+`lib/services/coach_max_service.dart` only. 27 of the 46 line strings carried an emoji (the 🔥🔥🔥 line is one string); the emoji and the one space before it are removed, nothing else. `coach_tips.dart`, `coach_comments.dart` and `workout_checkin_sheet.dart` are untouched, and the unreachable lines are kept. The debug log lines above the tables keep their emoji; they are not on screen.
+
+## The 4 first-time lines (269-272)
+Before:
+- `"Welcome to the team! Let's start your fitness journey! 🚀"`
+- `"Ready to build something great? Let's get started!"`
+- `"Day 1 starts now! You've got this! 💪"`
+- `"Every champion started somewhere. Today is your day!"`
+
+After:
+- `"Welcome to the team! Let's start your fitness journey!"`
+- `"Ready to build something great? Let's get started!"`
+- `"Day 1 starts now! You've got this!"`
+- `"Every champion started somewhere. Today is your day!"`
+
+## Lines changed by more than the emoji and a space
+None. Two lines now end without punctuation because the emoji was their only ending; I left them as they are, since the instruction was to fix only broken punctuation and nothing is broken: `"Hey! Ready when you are"` (244) and `"Take your time, I'll be here"` (246). Say if you want a full stop on them.
+
+## Checks
+No existing test pinned an emoji string (`coach_max_service_test.dart` and `notifications_page_test.dart` touch the service but not these lines). New `test/coach_max_lines_no_emoji_test.dart` reads the service source from the MOTIVATIONAL MESSAGES header to the end and fails on any character in the common emoji ranges, the variation selector or the zero-width joiner; it fails on the old file and passes on the new one. It reads the source because the line tables are private and the service needs a live Supabase client to construct. analyze clean, 994 tests pass.
