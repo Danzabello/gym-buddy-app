@@ -452,12 +452,10 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
           width: 38,
           height: 38,
           decoration: BoxDecoration(
-            color:
-                const Color(0xFFF97316).withValues(alpha: 0.12),
+            color: appColors.warn.withValues(alpha: 0.12),
             shape: BoxShape.circle,
             border: Border.all(
-                color:
-                    const Color(0xFFF97316).withValues(alpha: 0.2),
+                color: appColors.warn.withValues(alpha: 0.2),
                 width: 0.5),
           ),
           child: Center(
@@ -487,11 +485,11 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Text('$current',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w900,
                     letterSpacing: -1,
-                    color: Color(0xFFF97316))),
+                    color: appColors.warn)),
             Text('day streak',
                 style: TextStyle(
                     fontSize: 8,

@@ -178,7 +178,7 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                   onPressed: () => Navigator.pop(context),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.of(context).success,
-                    foregroundColor: Colors.white,
+                    foregroundColor: colors.readableForeground(colors.success),
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),

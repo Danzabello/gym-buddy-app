@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/achievement_service.dart';
 import '../theme/app_theme.dart';
-import '../theme/keeper_colors.dart';
 import 'header_motion.dart';
 
 class AchievementToast {
@@ -85,12 +84,11 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
     super.dispose();
   }
 
-  // uncommon keeps its keeper_colors entry: no token was assigned to it.
-  Color _rarityColor(String rarity, AppColors c) => switch (rarity) {
+  Color _rarityColor(String rarity, AppColors c, ColorScheme cs) => switch (rarity) {
         'rare' => c.info,
         'epic' => c.secondaryAccent,
         'legendary' => c.warn,
-        'uncommon' => achievementToastRarityColors['uncommon']!,
+        'uncommon' => cs.primary,
         _ => c.subtleText,
       };
 
@@ -98,7 +96,7 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
   Widget build(BuildContext context) {
     final a = widget.result.achievement;
     final appColors = AppColors.of(context);
-    final color = _rarityColor(a.rarity, appColors);
+    final color = _rarityColor(a.rarity, appColors, Theme.of(context).colorScheme);
 
     return Positioned(
       top: MediaQuery.of(context).padding.top + 12,
@@ -176,10 +174,10 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                               if (widget.result.xpAwarded > 0) ...[
                                 Text(
                                   '+${widget.result.xpAwarded} XP',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: Color(0xFF4ADE80),
+                                    color: Theme.of(context).colorScheme.primary,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -187,10 +185,10 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                               if (widget.result.coinsAwarded > 0)
                                 Text(
                                   '+${widget.result.coinsAwarded} coins',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: Color(0xFFFFC444),
+                                    color: appColors.warn,
                                   ),
                                 ),
                             ],

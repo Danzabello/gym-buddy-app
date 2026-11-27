@@ -154,3 +154,13 @@ Removed "Ruled a keeper alongside workout_card._getWorkoutColor" from the four f
 5. **keeper_colors.dart**: removed `rare`, `epic`, `legendary` and `achievementToastRarityDefault` (grep showed no other users). `uncommon` stays.
 
 Still not done: onboarding gradient stays raw by decision. `flutter analyze` clean, `flutter test` 973 pass.
+
+# Part 3: small follow-ups
+
+1. **Toast uncommon** -> `colorScheme.primary`. `achievementToastRarityColors` had no other user, so the map and its comment are gone from `keeper_colors.dart` (the default constant went in part 2); the toast no longer imports `keeper_colors.dart`.
+2. **Streak-complete "Thanks"**: label foreground is now `readableForeground(success)` (dark ink on 10B981). Nothing else on the sheet.
+3. **Friends search-result Add**: fill `colorScheme.primary`; icon and label via `readableForeground(primary)`. The two Coach Max 1D4ED8 to 7C3AED pairs remain.
+4. **Profile dialog workout streak chip**: F97316 -> `warn` in three places (chip fill 0.12 and border 0.2 alpha kept, streak number).
+5. **Toast XP** 4ADE80 -> `colorScheme.primary`; **coins** FFC444 -> `warn`.
+
+No swap landed below 3:1: all texts are on the dark card, or on a fill with `readableForeground`. Grep: 4ADE80 is left only in `app_theme.dart` (the success token definitions), FFC444 and the profile-dialog F97316 are gone, and 1D4ED8 in friends is only the Coach Max pairs. analyze clean, 973 tests pass.

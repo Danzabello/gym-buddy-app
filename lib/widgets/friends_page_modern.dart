@@ -1814,18 +1814,20 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1D4ED8),
+                    color: cs.primary,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.person_add, size: 14, color: Colors.white),
-                      SizedBox(width: 5),
+                      Icon(Icons.person_add,
+                          size: 14,
+                          color: appColors.readableForeground(cs.primary)),
+                      const SizedBox(width: 5),
                       Text('Add',
                           style: TextStyle(
                               fontSize: 12,
-                              color: Colors.white,
+                              color: appColors.readableForeground(cs.primary),
                               fontWeight: FontWeight.w700)),
                     ],
                   ),
