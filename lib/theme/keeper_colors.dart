@@ -4,36 +4,46 @@ import 'package:flutter/material.dart';
 /// border name), not theme. Deliberately raw and not skinned; permitted in
 /// CLAUDE.md's Raw hex rule. Values are moved here unchanged.
 
-/// Workout-type hues on the scheduling sheets, keyed by display name.
-/// MaterialColor, not Color: call sites use color[400] and withOpacity.
-/// Two sets on purpose for now (see [historyTypeColors]): to be merged after
-/// a mockup is approved.
-const Map<String, MaterialColor> scheduleTypeColors = {
-  'Strength': Colors.blue,
-  'Cardio': Colors.red,
-  'HIIT': Colors.orange,
-  'Leg Day': Colors.purple,
-  'Upper Body': Colors.teal,
-  'Full Body': Colors.indigo,
-  'Yoga': Colors.green,
-  'Other': Colors.grey,
+/// Workout hues, keyed by workout_category.
+const Map<String, Color> workoutCategoryColors = {
+  'strength': Color(0xFF8FA8FF),
+  'cardio': Color(0xFFF4806F),
+  'hiit': Color(0xFFF59EC0),
+  'yoga': Color(0xFFC49BFF),
+  'outside': Color(0xFF50C878),
+  'sports': Color(0xFFF2B93B),
+  'swimming': Color(0xFF4FC3D9),
+  'cycling': Color(0xFF5FA396),
+  'martial_arts': Color(0xFFB88A5A),
+  'recovery': Color(0xFFB9CFC3),
 };
 
-/// Workout-type hues on the history screens, keyed by lower-case type.
-/// Look up with `type.toLowerCase()`, fall back to [historyTypeDefault].
-final Map<String, Color> historyTypeColors = {
-  'cardio': Colors.red.shade600,
-  'strength': Colors.blue.shade600,
-  'weights': Colors.blue.shade600,
-  'legs': Colors.orange.shade600,
-  'leg day': Colors.orange.shade600,
-  'lower body': Colors.orange.shade600,
-  'upper body': Colors.purple.shade600,
-  'full body': Colors.indigo.shade600,
-  'hiit': Colors.deepOrange.shade600,
-  'yoga': Colors.teal.shade600,
+/// Free-text workout_type (normalised: trimmed, lower-case) to category.
+const Map<String, String> _workoutTypeAliases = {
+  'strength': 'strength',
+  'leg day': 'strength',
+  'legs': 'strength',
+  'lower body': 'strength',
+  'upper body': 'strength',
+  'full body': 'strength',
+  'weights': 'strength',
+  'buddy workout': 'strength',
+  'cardio': 'cardio',
+  'hiit': 'hiit',
+  'yoga': 'yoga',
+  'yoga / stretch': 'yoga',
+  'other': 'recovery',
+  'check-in': 'recovery',
 };
-final Color historyTypeDefault = Colors.green.shade600;
+
+/// The one workout colour lookup. A known [category] wins; otherwise [type]
+/// is matched against the alias list; otherwise the neutral recovery colour.
+Color workoutColor({String? category, String? type}) {
+  final byCategory = workoutCategoryColors[category];
+  if (byCategory != null) return byCategory;
+  final alias = _workoutTypeAliases[type?.trim().toLowerCase()];
+  return workoutCategoryColors[alias] ?? workoutCategoryColors['recovery']!;
+}
 
 /// Achievement category accents (achievements page).
 const Map<String, Color> achievementCategoryColors = {

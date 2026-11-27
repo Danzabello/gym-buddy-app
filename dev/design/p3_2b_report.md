@@ -164,3 +164,22 @@ Still not done: onboarding gradient stays raw by decision. `flutter analyze` cle
 5. **Toast XP** 4ADE80 -> `colorScheme.primary`; **coins** FFC444 -> `warn`.
 
 No swap landed below 3:1: all texts are on the dark card, or on a fill with `readableForeground`. Grep: 4ADE80 is left only in `app_theme.dart` (the success token definitions), FFC444 and the profile-dialog F97316 are gone, and 1D4ED8 in friends is only the Coach Max pairs. analyze clean, 973 tests pass.
+
+# Part 4: unified workout colours
+
+## Step 0: callers of the two old maps
+- `scheduleTypeColors`: `schedule_workout_sheet.dart` and `quick_schedule_sheet.dart` (type chips; used `color[400]` and `withValues`).
+- `historyTypeColors` / `historyTypeDefault`: `completed_workouts_section.dart` (`_typeColor`, used by the compact card and the expanded row) and `workout_history_sheet.dart` (`_getWorkoutColor`).
+- No other place picks a workout colour. `workout_calendar.dart` and `workout_history_list.dart` show `workoutCategory` only as text (subtle or orange); they do not colour by type, so there was nothing to repoint there. I added no new colour use (no UI without a mockup).
+
+## Does anything have workout_category?
+- All four callers read the **`workouts`** table (`select('*')` in the history sheet, `getCompletedWorkouts` in `WorkoutService`). That table has no `workout_category`; its `workout_type` is one of the 8 schedule-sheet strings (plus legacy Buddy Workout, Check-in, Weights).
+- `workout_category` exists only on `WorkoutLog` (`workout_logs`, the Choose Workout log). The calendar and the log list already select it but do not colour rows by it.
+- So **every screen that picks a colour uses type only.** Getting category there would need a schema or RPC change, which is out of scope. The Choose Workout log (Swimming, Cycling, BJJ) has no coloured element today, so those categories will not appear in colour anywhere until a screen colours `WorkoutLog` rows; the lookup is ready (`workoutColor(category: log.workoutCategory)`).
+
+## Changes
+- `keeper_colors.dart`: removed `scheduleTypeColors`, `historyTypeColors`, `historyTypeDefault`. Added `workoutCategoryColors` (the 10 approved hexes), a private alias map (strength, leg day, legs, lower body, upper body, full body, weights, buddy workout -> strength; cardio; hiit; yoga and yoga / stretch -> yoga; other and check-in -> recovery) and `workoutColor({category, type})`: known category wins, else trimmed lower-case type alias, else recovery. Never null, no bang on the result.
+- The four callers now call `workoutColor(type: ...)`. The schedule sheets use the plain `Color` (the `[400]` shade is gone). Resulting colours there: Strength, Leg Day, Upper Body and Full Body all share the strength blue; Cardio, HIIT, Yoga as palette; Other is the neutral recovery grey-green.
+- Behaviour changes: Running, BJJ and other template names on the `workouts` table do not occur, and an unknown type (for example "Workout") is now the recovery neutral instead of green.
+- New `test/workout_color_test.dart`: 10 categories, every alias, case and whitespace variants, unknown/null input -> recovery, unknown category with valid type -> type match, known category beats type.
+- analyze clean, 978 tests pass.

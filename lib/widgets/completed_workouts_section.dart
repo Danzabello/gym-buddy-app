@@ -54,7 +54,7 @@ class _CompletedWorkoutsSectionState extends State<CompletedWorkoutsSection> {
   /// kind of session it was, the same way achievements' _categoryAccent encodes
   /// category.
   Color _typeColor(String? type) =>
-      historyTypeColors[type?.toLowerCase()] ?? historyTypeDefault;
+      workoutColor(type: type);
 
   IconData _typeIcon(String? type) {
     switch (type?.toLowerCase()) {

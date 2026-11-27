@@ -72,7 +72,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it is, the same way achievements' _categoryAccent encodes
   /// category.
-  /// Colours live in keeper_colors.dart (scheduleTypeColors).
+  /// Colours live in keeper_colors.dart (workoutColor).
   final List<Map<String, dynamic>> _workoutTypes = [
     {'name': 'Strength',   'icon': Icons.fitness_center,},
     {'name': 'Cardio',     'icon': Icons.directions_run,},
@@ -312,7 +312,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
       itemBuilder: (context, index) {
         final type = _workoutTypes[index];
         final isSelected = _selectedType == type['name'];
-        final color = scheduleTypeColors[type['name']]!;
+        final color = workoutColor(type: type['name'] as String);
         return GestureDetector(
           onTap: () {
             HapticFeedback.selectionClick();
@@ -326,7 +326,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
                   : appColors.sectionBackground,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isSelected ? color[400]! : appColors.cardBorder,
+                color: isSelected ? color : appColors.cardBorder,
                 width: isSelected ? 2 : 1,
               ),
             ),
@@ -334,14 +334,14 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(type['icon'] as IconData,
-                    color: isSelected ? color[400] : appColors.subtleText,
+                    color: isSelected ? color : appColors.subtleText,
                     size: 24),
                 const SizedBox(height: 4),
                 Text(type['name'] as String,
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                      color: isSelected ? color[400] : appColors.subtleText,
+                      color: isSelected ? color : appColors.subtleText,
                     ),
                     textAlign: TextAlign.center,
                     maxLines: 1,

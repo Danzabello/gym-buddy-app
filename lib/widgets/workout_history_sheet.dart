@@ -397,7 +397,7 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
   /// kind of session it was, the same way achievements' _categoryAccent encodes
   /// category.
   Color _getWorkoutColor(String type) =>
-      historyTypeColors[type.toLowerCase()] ?? historyTypeDefault;
+      workoutColor(type: type);
 
   IconData _getWorkoutIcon(String type) {
     switch (type.toLowerCase()) {
