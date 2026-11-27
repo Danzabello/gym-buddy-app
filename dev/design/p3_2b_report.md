@@ -1,0 +1,146 @@
+# Step 3.2b part 1: raw colours to tokens
+
+Branch `p2b-colours` off `p2-profile`. Eight local commits, nothing pushed. `flutter analyze` clean, `flutter test` 973 pass.
+
+Line numbers in the prompt were 10 to 22 lines stale in several files (friends, profile_view_dialog, achievements, all_streaks). Everything below is matched on content, with the current line.
+
+Token words used: card = `cardBackground`, text = `colorScheme.onSurface`, subtle = `subtleText`, secondary = `AppColors.secondaryAccent`, CTA = `streakOrange`, accent = `colorScheme.primary`, clay surface = `claySurface`. All exist on all three skins. No token was added.
+
+## Step 0, part 1: raw literals in the listed files (before any edit)
+
+### streak_complete_sheet.dart
+| Line | Literal | Use |
+|---|---|---|
+| 14 | Colors.transparent | sheet route background |
+| 57 | Colors.white | sheet card fill |
+| 61 | Colors.black @ 0.12 | shadow |
+| 77 | Colors.grey[300] | drag handle |
+| 91 | 10B981 to 059669 | icon gradient (the "green gradient") |
+| 117 | 111827 | title text |
+| 125 | Colors.grey[600] | subtitle text |
+| 134 | FFFBEB | bonus pill fill (the "cream card") |
+| 137 | F59E0B @ 0.4 | bonus pill border |
+| 153 | 92400E | "+5 Bonus Coins" text |
+| 160 | Colors.amber[700] | "Partner bonus awarded" text |
+| 177 | Colors.white | button label |
+
+### achievement_toast.dart
+The rarity hexes are not in this file. Lines 88 to 89 read them from `achievementToastRarityColors` in `keeper_colors.dart`: uncommon 2E7ABF, rare 7C3FC1, epic C1263F, legendary C8941A, default 6B8C6B. Raw literals in the toast itself: 104 transparent, 110 1A1A2E (card), 162 white (name), 174 4ADE80 (XP), 185 FFC444 (coins).
+
+### friends_page_modern.dart (current lines)
+- Purple 7C3AED at 576 and 577 (View profile row; prompt said 587).
+- Gold FBBF24 at 1318 (BEST BUDDIES label) and 1371 (top-friend border); prompt said 1340 and 1393.
+- 1D4ED8 to 7C3AED Coach Max gradient at 1092 and 1132, left alone.
+- 1D4ED8 at 1822 (prompt said 1844) is the solid fill of the search-result "Add" button (person_add icon, white label). It is **not** a Coach Max badge. Left alone as instructed; it is a plain blue button that still needs a decision.
+- Also present, not listed, untouched: Colors.white on buttons and icons throughout.
+
+### profile_view_dialog.dart
+- Prompt said 167; the grey is at **157**: `Color(0xFF6B7280)` at 0.4 alpha, the fallback avatar-border colour in `_borderColor`.
+- Not listed, untouched: 1D4ED8 to 7C3AED Coach Max gradients at 195 and 354; F97316 at 456, 460 and 494 (workout streak chip).
+
+### shop_page.dart (current lines)
+| Line | Literal | Use |
+|---|---|---|
+| 295 | FFFBEB | coin pill fill in purchase dialog |
+| 297 | FDE68A | its border |
+| 308 | D97706 | its price text |
+| 332 | 3B82F6 to 8B5CF6 | Buy! button gradient |
+| 346 | Colors.white | Buy! label |
+| 395 | 3B82F6 | "Got it!" button fill in the not-enough-coins dialog |
+| 402 | Colors.white | its label |
+| 447 | D97706 | balance pill tint role |
+| 661 | D97706 | item price text when affordable |
+
+Line 395 is the only button on the not-enough-coins dialog and it only dismisses. It is not Shop's main action (Buy! at 332 is). I swapped it to the CTA token anyway, matching `notice_screens.dart`'s "Got it". **Say so if you want it back as a non-orange dismiss.**
+
+## Step 0, part 2: workout type strings and the two 3.2a colour maps
+
+What the app writes:
+
+- **Scheduling** (`workouts.workout_type`, both schedule sheets): 8 strings, enforced by the `_enforce_workout_type_catalog` trigger: Strength, Cardio, HIIT, Leg Day, Upper Body, Full Body, Yoga, Other.
+- **Choose Workout** (10 categories: Strength, Cardio, HIIT, Yoga / stretch, Outside, Sports, Swimming, Cycling, Martial arts, Recovery): the check-in session stores the **template name** as `workout_type` (live `workout_templates`: Running, Cycling, HIIT Circuit, Tabata Training, BJJ, Boxing, Kickboxing, MMA, Basketball, Hiking, Soccer, Volleyball, Foam Rolling, Sauna, Walking, Golf, Padel, Squash, Tennis, Full Body Strength, Lower Body Strength, Upper Body Strength, Swimming, Restorative Yoga, Stretching, Vinyasa Flow). The category key (strength, cardio, hiit, yoga, outside, sports, swimming, cycling, martial_arts, recovery) goes separately into `workout_category`.
+- Legacy rows on live `workouts`: Strength 40, Buddy Workout 12, Upper Body 5, Cardio 3, Check-in 3, Leg Day 2, Yoga 2, Weights 1. The last three odd ones are legacy (Oct to Dec 2025), none written by current code.
+
+Coverage of the 10 Choose Workout categories:
+
+| Category | `scheduleTypeColors` (exact case: Strength, Cardio, HIIT, Leg Day, Upper Body, Full Body, Yoga, Other) | `historyTypeColors` (lowercase: cardio, strength, weights, legs, leg day, lower body, upper body, full body, hiit, yoga) |
+|---|---|---|
+| Strength | covered (blue) | covered |
+| Cardio | covered (red) | covered |
+| HIIT | covered (orange) | covered |
+| Yoga / stretch | no (key is `Yoga`) | no (key is `yoga`; lowercase of the label is `yoga / stretch`) |
+| Outside | default | default (green) |
+| Sports | default | default |
+| Swimming | default | default |
+| Cycling | default | default |
+| Martial arts | default | default |
+| Recovery | default | default |
+
+Caveats: `scheduleTypeColors` is only read by the two schedule sheets, which never offer the 10 categories, and it uses `!`, so it has no default at all. The history lookups use `workout_type`, which on the Choose Workout path is the template name, so nearly everything from that path (Running, BJJ, Vinyasa Flow, even Swimming and Cycling) falls to the default green; only a template literally named Strength, Cardio, HIIT or Yoga would match. Maps not changed.
+
+## Step 1: swaps, before and after
+
+All "after" values are Emerald Ink (other skins resolve their own).
+
+### streak_complete_sheet.dart (commit f45def3)
+- 91: 10B981 to 059669 gradient -> `colorScheme.primary` (50C878) to `AppColors.success` (10B981). Done.
+- **Held:** 117 (111827 title -> text token), 134 (FFFBEB pill -> card), 153 (92400E -> subtle). The sheet itself is `Colors.white` at line 57, which was not on the list. The text token in Emerald Ink is cream F8E7C9; on the white sheet that is about 1.3:1, unreadable. Swapping only the pill leaves a dark pill on a white sheet. Question: should line 57 (and the grey and amber literals at 77, 125, 137, 160) become tokens too?
+
+### shop_page.dart (commit 560c696)
+- 295: FFFBEB -> `cardBackground` (123328). Same colour as the dialog, so the pill now reads through its border.
+- 297: FDE68A -> `claySurface`.
+- 308: D97706 -> `warn` (FBBF24).
+- 395: 3B82F6 -> `streakOrange` (EA580C); white label goes 3.68:1 to 3.56:1.
+- 447 (balance pill tint): D97706 -> `warn`. 661 (price): D97706 -> `warn`. Dropped the two "gold stays fixed" comments.
+- **Held:** 332 Buy! gradient -> info + secondary, with a white label. White on info 5FA396 is 2.93:1 and on secondary A78BFA 2.72:1; it was 3.68:1 and 4.23:1.
+
+### dashboard_page.dart (commit 7cc03a2)
+- Removed `_kDangerBarStart` (FFB199) and `_kDangerBarEnd` (FF3B30). Fill is now the existing `danger` local. Track is `c.tint(danger, surface: surface)`, passed through a new optional `track:` on `_thinTrack`; the other caller (line 2629) keeps its default.
+- **Behaviour change:** the bar no longer deepens from salmon to red as the deadline nears; it is one danger colour that only fills up. Eyeball this card.
+
+### all_streaks_dialog.dart (commit ee20ea8)
+- 41 rename icon: 3B82F6 -> `info`.
+- 340, 345 Coach Max row tint and border: F97316 -> `warn` (alpha kept).
+- 369 avatar ring gradient first stop: F97316 -> `warn` (sits behind the avatar, only the ring shows).
+- 432 streak number colour: F97316 -> `warn`.
+- **Held:** 88 Save button fill 3B82F6 -> info (white label, 2.93:1 vs 3.68:1); 206 header gradient first stop F97316 -> warn (white title and count on warn is 1.67:1, versus 2.8:1 today).
+- 307 to 308 and 365 to 366 are Coach Max, untouched.
+
+### custom_streak_selector.dart (commit ee20ea8)
+- 302: F97316 -> `warn` on the "Assigned" count.
+
+### notice_screens.dart (commit 6364e42)
+- Removed `_kOrange` (F97316). Label (400) and button (421) now use `streakOrange`. Label style lost its `const`. White button label 2.8:1 to 3.56:1.
+
+### Legendary gold, toast, achievements (commit 7e56d74)
+- achievements_page.dart legendary D97706 -> `appColors.warn`. 770 (light-mode title) 6D28D9 -> `appColors.secondaryAccent`; the dark-mode branch is unchanged.
+- achievement_toast.dart: background 1A1A2E -> `cardBackground`. `_rarityColor` now maps rare -> `info`, epic -> `secondaryAccent`, legendary -> `warn`, common and anything else -> `subtleText`. **`uncommon` has no token in your list**, so it still reads its `keeper_colors.dart` entry (2E7ABF). Please assign one.
+- `keeper_colors.dart` was not touched. Its `achievementToastRarityColors` entries for rare, epic, legendary and `achievementToastRarityDefault` are now unused by the toast.
+- Toast white name text sits on the card token (dark in Emerald Ink). XP 4ADE80 and coins FFC444 were not on the list and remain.
+- Tests: `tint_contrast_test.dart` mirror of the legendary hue now reads `statusWarning`, and the toast test's `MaterialApp` now carries the `AppColors` extension (the toast reads it now). Both still pass.
+
+### friends_page_modern.dart and profile_view_dialog.dart (commit 696605c)
+- 576, 577 purple 7C3AED -> `secondaryAccent`.
+- 1318, 1371 gold FBBF24 -> `warn`. Avatar-border maps untouched.
+- profile_view_dialog 157 grey 6B7280 -> `subtleText` at 0.4.
+
+### Stale comments (commit 0cc0c30)
+Removed "Ruled a keeper alongside workout_card._getWorkoutColor" from the four files that carried it (there is no such function).
+
+## Skipped: onboarding_theme.dart (whole file)
+`kObBlue` (3B82F6) and `kObPurple` (8B5CF6) are consts that feed the `const` gradients `kGradient` and `kGradientDiag`. Those gradients sit behind white text and a white progress bar on the onboarding header band and the gradient button. Info and secondary would put white on 2.9:1 and 2.7:1. Nothing outside the file uses the names, so the blast radius is only this file, but it needs your call on the foreground. Not edited.
+
+## Contrast summary (white label on token, Emerald Ink)
+| Fill | White contrast | Dark ink 111827 |
+|---|---|---|
+| warn FBBF24 | 1.67 | 10.63 |
+| info 5FA396 | 2.93 | 6.05 |
+| secondary A78BFA | 2.72 | 6.52 |
+| streakOrange EA580C | 3.56 | 4.98 |
+
+`AppColors.readableForeground(fill)` would pick dark ink on the first three. It is the established helper but it changes unlisted label lines, so I did not apply it. It would unblock Shop 332, All Streaks 88 and 206, and onboarding.
+
+## Verification
+- `flutter analyze`: no issues. `flutter test`: 973 pass.
+- Grep of the listed hexes: gone from dashboard, notice_screens, achievements_page, achievement_toast, custom_streak_selector, friends (only Coach Max 1D4ED8/7C3AED pairs remain), profile_view_dialog (only Coach Max and the unlisted F97316). Remaining, all held on purpose: streak_complete_sheet 120, 137, 156; shop_page 330; all_streaks_dialog 88 and 206; onboarding_theme 6 and 7.
+- Not checked on device by me. Screens to eyeball are in the recap.
