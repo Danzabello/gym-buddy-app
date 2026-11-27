@@ -215,8 +215,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                     top: Radius.circular(20)),
               ),
               child: Row(children: [
-                const Text('🔥',
-                    style: TextStyle(fontSize: 20)),
+                Icon(Icons.local_fire_department_rounded,
+                    size: 22, color: headerFg),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text('All Your Streaks',
@@ -253,8 +253,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                 ),
               ),
               child: Row(children: [
-                const Text('✏️',
-                    style: TextStyle(fontSize: 12)),
+                Icon(Icons.edit_rounded,
+                    size: 13, color: appColors.subtleText),
                 const SizedBox(width: 7),
                 Text('Tap the edit icon to rename any team',
                     style: TextStyle(
@@ -297,30 +297,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
             // ── Close ─────────────────────────────────────
             Padding(
               padding: const EdgeInsets.all(12),
-              child: GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 13),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [
-                        Color(0xFF1D4ED8),
-                        Color(0xFF7C3AED)
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Center(
-                    child: Text('Close',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white)),
-                  ),
-                ),
-              ),
+              child: const QuietCloseButton(),
             ),
           ],
         ),

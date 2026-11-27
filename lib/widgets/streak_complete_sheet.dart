@@ -90,8 +90,8 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        Theme.of(context).colorScheme.primary,
-                        AppColors.of(context).success,
+                        colors.success,
+                        Color.lerp(colors.success, Colors.black, 0.2)!,
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -105,8 +105,9 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                       ),
                     ],
                   ),
-                  child: const Center(
-                    child: Text('🔥', style: TextStyle(fontSize: 32)),
+                  child: Center(
+                    child: Icon(Icons.local_fire_department_rounded,
+                        size: 40, color: colors.readableForeground(colors.success)),
                   ),
                 ),
               ),

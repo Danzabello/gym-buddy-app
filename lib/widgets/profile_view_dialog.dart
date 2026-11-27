@@ -5,6 +5,7 @@ import '../services/checkin_history_service.dart';
 import '../services/friend_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/keeper_colors.dart';
+import 'quiet_close_button.dart';
 import 'user_avatar.dart';
 
 class ProfileViewDialog extends StatefulWidget {
@@ -186,20 +187,24 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // ── Gradient header ──────────────────────────
-              Container(
+              // A non-uniform border cannot take a borderRadius, so the header
+              // is clipped to the dialog's corners instead.
+              ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
+                child: Container(
                 padding:
                     const EdgeInsets.fromLTRB(16, 20, 16, 16),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [
-                      Color(0xFF1D4ED8),
-                      Color(0xFF7C3AED)
-                    ],
+                    colors: [appColors.claySurfaceLight, appColors.claySurface],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(20)),
+                  border: Border(
+                    bottom: BorderSide(
+                        color: cs.primary.withValues(alpha: 0.5), width: 1.5),
+                  ),
                 ),
                 child: Stack(
                   children: [
@@ -227,10 +232,10 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                           const SizedBox(height: 10),
                           Text(
                             displayName,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
-                                color: Colors.white,
+                                color: cs.onSurface,
                                 letterSpacing: -0.3),
                           ),
                           if (username.isNotEmpty) ...[
@@ -238,8 +243,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                             Text('@$username',
                                 style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.white
-                                        .withValues(alpha: 0.65))),
+                                    color: appColors.subtleText)),
                           ],
                         ],
                       ),
@@ -254,17 +258,17 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(
-                            color:
-                                Colors.white.withValues(alpha: 0.15),
+                            color: cs.onSurface.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.close,
-                              size: 14, color: Colors.white),
+                          child: Icon(Icons.close,
+                              size: 14, color: cs.onSurface),
                         ),
                       ),
                     ),
                   ],
                 ),
+              ),
               ),
 
               // ── Stats grid ───────────────────────────────
@@ -342,30 +346,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
               // ── Close button ─────────────────────────────
               Padding(
                 padding: const EdgeInsets.all(14),
-                child: GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 14),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFF1D4ED8),
-                          Color(0xFF7C3AED)
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Center(
-                      child: Text('Close',
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white)),
-                    ),
-                  ),
-                ),
+                child: const QuietCloseButton(verticalPadding: 14),
               ),
             ],
           ),
