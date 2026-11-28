@@ -113,6 +113,48 @@ void main() {
     await t.pump();
   });
 
+  group('Google dark button', () {
+    OutlinedButton button(WidgetTester t) =>
+        t.widget<OutlinedButton>(find.byType(OutlinedButton));
+
+    testWidgets('shows the G asset, the exact label and the 131314 fill',
+        (t) async {
+      await t.pumpWidget(_app(GoogleSignInSection(
+          show: true,
+          signIn: () async => GoogleSignInResult.cancelled,
+          onSignedIn: () async => true)));
+      final img = t.widget<Image>(find.byType(Image));
+      expect((img.image as AssetImage).assetName,
+          'assets/animations/branding/google_g.png');
+      expect((img.width, img.height), (28, 28));
+      expect(img.color, isNull, reason: 'the G is never tinted');
+      expect(find.text('Continue with Google'), findsOneWidget);
+      final style = button(t).style!;
+      expect(style.backgroundColor!.resolve({}), const Color(0xFF131314));
+      expect(style.side!.resolve({})!.color, const Color(0xFF8E918F));
+      expect(t.getSize(find.byType(OutlinedButton)).height, 56);
+    });
+
+    testWidgets('disabled while busy, spinner in E3E3E3', (t) async {
+      final gate = Completer<GoogleSignInResult>();
+      await t.pumpWidget(_app(GoogleSignInSection(
+          show: true,
+          signIn: () => gate.future,
+          onSignedIn: () async => true)));
+      expect(button(t).onPressed, isNotNull);
+      await _tap(t);
+      expect(button(t).onPressed, isNull);
+      expect(
+          t
+              .widget<CircularProgressIndicator>(
+                  find.byType(CircularProgressIndicator))
+              .color,
+          const Color(0xFFE3E3E3));
+      gate.complete(GoogleSignInResult.cancelled);
+      await t.pump();
+    });
+  });
+
   group('routeGoogleSignUp', () {
     Future<(GoogleSignUpNext, int)> run(OnboardingState s,
         {bool signOutThrows = false}) async {
