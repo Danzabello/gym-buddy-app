@@ -90,6 +90,12 @@ SavedDashboard dashboardFromSaved(Object d) {
 }
 
 
+/// Coach Max's face in a buddy-wheel slot: animated only while focused, like
+/// the friends' avatars beside him (AnimatedCoachMax already stays still with
+/// remove-animations on).
+Widget coachMaxWheelFace(double size, bool focused) =>
+    ClipOval(child: AnimatedCoachMax(size: size, animate: focused));
+
 // Dashboard/Home Page with Real Streak Data
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.clock = DateTime.now});
@@ -1891,8 +1897,7 @@ class _DashboardPageState extends State<DashboardPage>
                         : null,
                     child: Center(
                       child: streak.isCoachMaxTeam
-                          ? ClipOval(
-                              child: AnimatedCoachMax(size: size, animate: false))
+                          ? coachMaxWheelFace(size, focused)
                           : ClipOval(
                               child: UserAvatar(
                                 avatarId: friendMember?.avatarId ?? 'avatar_1',
