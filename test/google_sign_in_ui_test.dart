@@ -126,7 +126,7 @@ void main() {
       final img = t.widget<Image>(find.byType(Image));
       expect((img.image as AssetImage).assetName,
           'assets/animations/branding/google_g.png');
-      expect((img.width, img.height), (28, 28));
+      expect((img.width, img.height), (30.8, 30.8));
       expect(img.color, isNull, reason: 'the G is never tinted');
       expect(find.text('Continue with Google'), findsOneWidget);
       final style = button(t).style!;

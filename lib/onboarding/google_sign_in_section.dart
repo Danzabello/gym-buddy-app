@@ -86,7 +86,7 @@ class _GoogleSignInSectionState extends State<GoogleSignInSection> {
           onPressed: _busy ? null : _tap,
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(56),
-            padding: const EdgeInsets.symmetric(horizontal: 17),
+            padding: const EdgeInsets.fromLTRB(15.6, 0, 17, 0),
             backgroundColor: _googleFill,
             disabledBackgroundColor: _googleFill,
             foregroundColor: _googleText,
@@ -98,14 +98,15 @@ class _GoogleSignInSectionState extends State<GoogleSignInSection> {
                 borderRadius: BorderRadius.circular(18)),
           ),
           child: Row(children: [
-            // The official G, pixel-exact and never tinted.
+            // The official G, pixel-exact and never tinted. The asset is a 4x crop with
+            // a 4 px margin per side, so 30.8 px draws the G itself at 28.
             Image.asset('assets/animations/branding/google_g.png',
-                width: 28,
-                height: 28,
+                width: 30.8,
+                height: 30.8,
                 fit: BoxFit.contain,
                 filterQuality: FilterQuality.high,
                 excludeFromSemantics: true),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12.6),
             Expanded(
               child: Center(
                 child: _busy
