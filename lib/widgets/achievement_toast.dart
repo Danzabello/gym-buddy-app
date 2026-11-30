@@ -164,10 +164,10 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                           const SizedBox(height: 2),
                           Text(
                             a.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onSurface,
                             ),
                           ),
                           const SizedBox(height: 2),

@@ -54,6 +54,26 @@ void main() {
     expect(HeaderHold.instance.active, isFalse);
   });
 
+  testWidgets('the title follows onSurface and reads on Signal Blue', (t) async {
+    final theme = AppTheme.fromAccent(AccentPalette.signalBlue);
+    late BuildContext ctx;
+    await t.pumpWidget(MaterialApp(
+      theme: theme,
+      home: Scaffold(body: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })),
+    ));
+    AchievementToast.show(ctx, [result('a')]);
+    await t.pump();
+    final colour = t.widget<Text>(find.text('Name a')).style!.color!;
+    expect(colour, theme.colorScheme.onSurface);
+    final card = AppColors.fromAccent(AccentPalette.signalBlue).cardBackground;
+    expect(AppColors.contrastRatio(colour, card), greaterThanOrEqualTo(4.5));
+    await t.pump(const Duration(milliseconds: 4000));
+    await t.pump(const Duration(milliseconds: 600));
+  });
+
   testWidgets('several toasts each take their own hold', (t) async {
     final ctx = await host(t);
     AchievementToast.show(ctx, [result('a'), result('b')]);
