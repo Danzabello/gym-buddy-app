@@ -335,7 +335,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                               )
                             : Column(
                                 children: _sharedStreaks
-                                    .map((s) => _streakCard(
+                                    .map((s) => profileStreakCard(
                                         s, appColors, cs))
                                     .toList(),
                               ),
@@ -411,76 +411,6 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
     ]);
   }
 
-  Widget _streakCard(Map<String, dynamic> streak,
-      AppColors appColors, ColorScheme cs) {
-    final current = streak['current_streak'] as int? ?? 0;
-    final longest = streak['longest_streak'] as int? ?? 0;
-    final emoji = streak['team_emoji'] as String? ?? '💪';
-    final name =
-        streak['team_name'] as String? ?? 'Shared streak';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: appColors.sectionBackground,
-        borderRadius: BorderRadius.circular(10),
-        border:
-            Border.all(color: appColors.cardBorder, width: 0.5),
-      ),
-      child: Row(children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: appColors.warn.withValues(alpha: 0.12),
-            shape: BoxShape.circle,
-            border: Border.all(
-                color: appColors.warn.withValues(alpha: 0.2),
-                width: 0.5),
-          ),
-          child: Center(
-              child: Text(emoji,
-                  style: const TextStyle(fontSize: 18))),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name,
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              Text('Best: $longest days',
-                  style: TextStyle(
-                      fontSize: 9,
-                      color: appColors.subtleText)),
-            ],
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text('$current',
-                style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -1,
-                    color: appColors.warn)),
-            Text('day streak',
-                style: TextStyle(
-                    fontSize: 8,
-                    color: appColors.subtleText)),
-          ],
-        ),
-      ]),
-    );
-  }
-
   String _formatLevel(dynamic level) {
     switch (level?.toString().toUpperCase()) {
       case 'BEGINNER':     return 'Beginner';
@@ -491,4 +421,75 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
         return level?.toString() ?? 'Beginner';
     }
   }
+}
+
+/// One shared-streak row. Top level so a test can build it on its own.
+@visibleForTesting
+Widget profileStreakCard(Map<String, dynamic> streak,
+    AppColors appColors, ColorScheme cs) {
+  final current = streak['current_streak'] as int? ?? 0;
+  final longest = streak['longest_streak'] as int? ?? 0;
+  final name =
+      streak['team_name'] as String? ?? 'Shared streak';
+
+  return Container(
+    margin: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: appColors.sectionBackground,
+      borderRadius: BorderRadius.circular(10),
+      border:
+          Border.all(color: appColors.cardBorder, width: 0.5),
+    ),
+    child: Row(children: [
+      Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: appColors.warn.withValues(alpha: 0.12),
+          shape: BoxShape.circle,
+          border: Border.all(
+              color: appColors.warn.withValues(alpha: 0.2),
+              width: 0.5),
+        ),
+        child: Center(
+            child: Icon(Icons.local_fire_department_rounded,
+                size: 18, color: appColors.warn)),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(name,
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+            Text('Best: $longest days',
+                style: TextStyle(
+                    fontSize: 9,
+                    color: appColors.subtleText)),
+          ],
+        ),
+      ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text('$current',
+              style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -1,
+                  color: appColors.warn)),
+          Text('day streak',
+              style: TextStyle(
+                  fontSize: 8,
+                  color: appColors.subtleText)),
+        ],
+      ),
+    ]),
+  );
 }
