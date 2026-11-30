@@ -133,12 +133,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(error),
-              backgroundColor:
-                  context.read<AccentThemeProvider>().palette.statusDanger),
-        );
+        showStatusToast(context, StatusKind.danger, error);
       }
     }
   }

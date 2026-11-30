@@ -266,11 +266,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         ));
         break;
       case NudgeResult.error:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Failed to send nudge'),
-          backgroundColor: palette.statusDanger,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showStatusToast(context, StatusKind.danger, 'Failed to send nudge');
         break;
     }
   }
@@ -424,11 +420,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     if (!mounted || !tabShown) return; // no snackbar or share sheet over another tab
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (link == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('Failed to generate link. Try again!'),
-        backgroundColor: context.read<AccentThemeProvider>().palette.statusDanger,
-        behavior: SnackBarBehavior.floating,
-      ));
+      showStatusToast(
+          context, StatusKind.danger, 'Failed to generate link. Try again!');
       return;
     }
     await SharePlus.instance.share(ShareParams(
@@ -1552,7 +1545,6 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     setState(() => _sendingRequestTo = friendId);
     final result = await _friendService.sendFriendRequest(friendId);
     if (!mounted) return;
-    final palette = context.read<AccentThemeProvider>().palette;
     setState(() => _sendingRequestTo = null);
 
     final neutral = AppColors.of(context).subtleText;
@@ -1606,11 +1598,8 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
       case FriendRequestResult.error:
         // Distinct from the informational cases above: this one means the
         // request did not land and retrying is worthwhile.
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Couldn\'t send request — try again'),
-          backgroundColor: palette.statusDanger,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showStatusToast(
+            context, StatusKind.danger, 'Couldn\'t send request — try again');
         break;
     }
   }

@@ -5,8 +5,6 @@ import '../services/workout_service.dart';
 import '../theme/app_theme.dart';
 import 'status_toast.dart';
 import '../theme/keeper_colors.dart';
-import '../theme/accent_theme_provider.dart';
-import 'package:provider/provider.dart';
 import '../utils/workout_time.dart';
 import 'duration_picker.dart';
 
@@ -108,12 +106,7 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(error),
-              backgroundColor:
-                  context.read<AccentThemeProvider>().palette.statusDanger),
-        );
+        showStatusToast(context, StatusKind.danger, error);
       }
     }
   }

@@ -2776,12 +2776,8 @@ class _DashboardPageState extends State<DashboardPage>
   Future<void> _showTakeBreakDialogBody() async {
     // ✅ NEW: Can't take break if already checked in
     if (_hasCheckedInToday) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You already checked in today! Can\'t use a break day.'),
-          backgroundColor: Colors.orange,
-        ),
-      );
+      showStatusToast(context, StatusKind.warn,
+          'You already checked in today! Can\'t use a break day.');
       return;
     }
 
@@ -2827,12 +2823,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     if (existingBreak != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You already took a break today!'),
-          backgroundColor: Colors.orange,
-        ),
-      );
+      showStatusToast(context, StatusKind.warn, 'You already took a break today!');
       return;
     }
 
@@ -2987,12 +2978,8 @@ class _DashboardPageState extends State<DashboardPage>
             'Break day taken. Your streak is safe.',
             icon: Icons.bedtime);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Couldn\'t take a break day — you may have used this week\'s allowance.'),
-            backgroundColor: Colors.orange,
-          ),
-        );
+        showStatusToast(context, StatusKind.warn,
+            'Couldn\'t take a break day — you may have used this week\'s allowance.');
       }
 
       _loadStreakData();
@@ -3428,13 +3415,8 @@ class _DashboardPageState extends State<DashboardPage>
 
   Future<void> _checkIn() async {
       if (_hasCheckedInToday) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('You already checked in today.'),
-            backgroundColor: Colors.orange,
-            duration: Duration(seconds: 2),
-          ),
-        );
+        showStatusToast(context, StatusKind.warn, 'You already checked in today.',
+            duration: const Duration(seconds: 2));
         return;
       }
 
@@ -4115,17 +4097,13 @@ class _DashboardPageState extends State<DashboardPage>
       
       // Show feedback
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              newFavoriteStatus 
-                  ? '${streak.teamName} added to favorites.' 
-                  : '${streak.teamName} removed from favorites',
-            ),
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: newFavoriteStatus ? Colors.orange[700] : Colors.grey[700],
-          ),
+        showStatusToast(
+          context,
+          newFavoriteStatus ? StatusKind.warn : StatusKind.neutral,
+          newFavoriteStatus
+              ? '${streak.teamName} added to favorites.'
+              : '${streak.teamName} removed from favorites',
+          duration: const Duration(seconds: 2),
         );
       }
       
