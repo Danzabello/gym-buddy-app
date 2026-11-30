@@ -303,7 +303,7 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
         border: Border.all(color: appColors.cardBorder),  // ✅ was Colors.grey[200]
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
+            color: AppColors.of(context).shadowSoft03,
             blurRadius: 8, offset: const Offset(0, 2),
           ),
         ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/workout_celebration.dart';
 
 void main() {
@@ -7,6 +8,7 @@ void main() {
     late BuildContext ctx;
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.dark,
         home: Builder(
           builder: (c) {
             ctx = c;

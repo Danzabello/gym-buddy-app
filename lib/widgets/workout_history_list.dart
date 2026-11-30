@@ -168,7 +168,7 @@ class _WorkoutHistoryListState extends State<WorkoutHistoryList> {
         border: Border.all(color: appColors.cardBorder),  // ✅
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
+            color: AppColors.of(context).shadowSoft05,
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),

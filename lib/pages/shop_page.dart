@@ -541,7 +541,7 @@ class _ShopPageState extends State<ShopPage>
           ),
           boxShadow: [
             BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
+                color: AppColors.of(context).shadowSoft05,
                 blurRadius: 8,
                 offset: const Offset(0, 2)),
           ],
@@ -579,7 +579,7 @@ class _ShopPageState extends State<ShopPage>
                       Positioned.fill(
                         child: Container(
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.05),
+                            color: AppColors.of(context).shadowSoft05,
                             borderRadius: const BorderRadius.vertical(
                                 top: Radius.circular(15)),
                           ),
