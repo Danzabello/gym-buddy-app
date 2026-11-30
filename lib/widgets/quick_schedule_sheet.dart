@@ -3,6 +3,7 @@ import '../utils/run_once.dart';
 import 'package:flutter/services.dart';
 import '../services/workout_service.dart';
 import '../theme/app_theme.dart';
+import 'status_toast.dart';
 import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
@@ -101,20 +102,9 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
       widget.onWorkoutScheduled?.call();
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 12),
-                Expanded(child: Text('Workout invite sent to ${widget.buddyDisplayName}.')),
-              ],
-            ),
-            backgroundColor: AppColors.of(context).successGreen,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        );
+        showStatusToast(context, StatusKind.success,
+            'Workout invite sent to ${widget.buddyDisplayName}.',
+            icon: Icons.check_circle);
       }
     } else {
       if (mounted) {

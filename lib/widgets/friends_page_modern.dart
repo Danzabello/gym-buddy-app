@@ -11,6 +11,7 @@ import '../services/achievement_service.dart';
 import '../services/break_day_service.dart';
 import '../services/checkin_history_service.dart';
 import '../theme/app_theme.dart';
+import 'status_toast.dart';
 import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
@@ -417,19 +418,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   Future<void> _shareInviteLink() async {
     HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Row(children: [
-        SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(
-                strokeWidth: 2, color: Colors.white)),
-        SizedBox(width: 12),
-        Text('Generating invite link...'),
-      ]),
-      duration: Duration(seconds: 10),
-      behavior: SnackBarBehavior.floating,
-    ));
+    showStatusToast(context, StatusKind.neutral, 'Generating invite link...',
+        busy: true, duration: const Duration(seconds: 10));
     final link = await InviteService().createInviteLink();
     if (!mounted || !tabShown) return; // no snackbar or share sheet over another tab
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -1562,7 +1552,6 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     setState(() => _sendingRequestTo = friendId);
     final result = await _friendService.sendFriendRequest(friendId);
     if (!mounted) return;
-    final appColors = AppColors.of(context);
     final palette = context.read<AccentThemeProvider>().palette;
     setState(() => _sendingRequestTo = null);
 
@@ -1571,15 +1560,8 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     switch (result) {
       case FriendRequestResult.sent:
         HapticFeedback.mediumImpact();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Row(children: [
-            Icon(Icons.check_circle, color: Colors.white),
-            SizedBox(width: 12),
-            Text('Friend request sent.'),
-          ]),
-          backgroundColor: appColors.successGreen,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showStatusToast(context, StatusKind.success, 'Friend request sent.',
+            icon: Icons.check_circle);
         _searchController.clear();
         setState(() => _searchResults = []);
         final results =
@@ -1637,20 +1619,12 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     setState(() => _processingRequestId = requestId);
     final success = await _friendService.acceptFriendRequest(requestId);
     if (!mounted) return;
-    final appColors = AppColors.of(context);
     setState(() => _processingRequestId = null);
 
     if (success) {
       HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Row(children: [
-          Icon(Icons.celebration, color: Colors.white),
-          SizedBox(width: 12),
-          Text('Buddy added.'),
-        ]),
-        backgroundColor: appColors.successGreen,
-        behavior: SnackBarBehavior.floating,
-      ));
+      showStatusToast(context, StatusKind.success, 'Buddy added.',
+          icon: Icons.celebration);
       await _loadRequests();
       final results =
           await AchievementService().checkSocialAchievements();

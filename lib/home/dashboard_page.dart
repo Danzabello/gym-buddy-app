@@ -2983,20 +2983,9 @@ class _DashboardPageState extends State<DashboardPage>
       if (!mounted) return;
 
       if (declared) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Row(
-              children: [
-                Icon(Icons.bedtime, color: Colors.white),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text('Break day taken. Your streak is safe.'),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.blue[700],
-          ),
-        );
+        showStatusToast(context, StatusKind.info,
+            'Break day taken. Your streak is safe.',
+            icon: Icons.bedtime);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -4044,24 +4033,8 @@ class _DashboardPageState extends State<DashboardPage>
       
       // Show a subtle notification if teams were synced
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.sync, color: Colors.white, size: 20),
-                const SizedBox(width: 12),
-                Text(result['message'] as String),
-              ],
-            ),
-            backgroundColor: Colors.blue,
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.all(8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        );
+        showStatusToast(context, StatusKind.info, result['message'] as String,
+            icon: Icons.sync, duration: const Duration(seconds: 2));
       }
     }
   }
