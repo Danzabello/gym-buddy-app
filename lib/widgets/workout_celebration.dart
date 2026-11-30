@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:confetti/confetti.dart';
 import '../theme/app_theme.dart';
+import '../theme/confetti_colors.dart';
 
 /// A celebration overlay shown when completing a workout
 /// Usage: WorkoutCelebration.show(context, workoutType: 'Cardio', duration: 45, buddyName: 'John');
@@ -166,14 +167,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                   maxBlastForce: 20,
                   minBlastForce: 10,
                   gravity: 0.2,
-                  colors: const [
-                    Colors.green,
-                    Colors.blue,
-                    Colors.pink,
-                    Colors.orange,
-                    Colors.purple,
-                    Colors.yellow,
-                  ],
+                  colors: confettiMain,
                 ),
               ),
 
@@ -188,14 +182,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                   maxBlastForce: 20,
                   minBlastForce: 10,
                   gravity: 0.2,
-                  colors: const [
-                    Colors.red,
-                    Colors.blue,
-                    Colors.green,
-                    Colors.yellow,
-                    Colors.purple,
-                    Colors.orange,
-                  ],
+                  colors: confettiRight,
                 ),
               ),
 
@@ -210,15 +197,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                   maxBlastForce: 15,
                   minBlastForce: 5,
                   gravity: 0.3,
-                  colors: const [
-                    Colors.green,
-                    Colors.blue,
-                    Colors.pink,
-                    Colors.orange,
-                    Colors.purple,
-                    Colors.red,
-                    Colors.yellow,
-                  ],
+                  colors: confettiTop,
                 ),
               ),
 

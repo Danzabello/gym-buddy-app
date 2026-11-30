@@ -3617,10 +3617,7 @@ class _DashboardPageState extends State<DashboardPage>
             maxBlastForce: 100,
             minBlastForce: 80,
             gravity: 0.3,
-            colors: const [
-              Colors.green, Colors.blue, Colors.pink,
-              Colors.orange, Colors.purple, Colors.yellow,
-            ],
+            colors: confettiMain,
           ),
         ),
         Align(
@@ -3633,10 +3630,7 @@ class _DashboardPageState extends State<DashboardPage>
             maxBlastForce: 100,
             minBlastForce: 80,
             gravity: 0.3,
-            colors: const [
-              Colors.green, Colors.blue, Colors.pink,
-              Colors.orange, Colors.purple, Colors.yellow,
-            ],
+            colors: confettiMain,
           ),
         ),
         if (_bannerBuddy != null)
