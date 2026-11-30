@@ -32,6 +32,12 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Coach Max's ring and AI chip in the onboarding flow.
   final Color aqua;
 
+  /// Deeper CTA orange: white text reads 5.2:1 on it. Same on every skin.
+  final Color actionDeep;
+
+  /// The info toast's blue; dark ink reads 5.7:1 on it. Same on every skin.
+  final Color toastInfo;
+
   /// Plain black at a fixed alpha (03 = 3 %), the same on every skin: the
   /// soft card and sheet shadows that used `Colors.black.withValues`. One token
   /// per alpha the code used, so none of them moved.
@@ -65,6 +71,8 @@ class AppColors extends ThemeExtension<AppColors> {
     this.danger           = const Color(0xFFEF4444),
     this.secondaryAccent  = const Color(0xFFA78BFA),
     this.aqua             = const Color(0xFF67E8F9),
+    this.actionDeep       = const Color(0xFFC2410C),
+    this.toastInfo        = const Color(0xFF2196F3),
     this.shadowSoft03 = const Color.fromRGBO(0, 0, 0, 0.03),
     this.shadowSoft04 = const Color.fromRGBO(0, 0, 0, 0.04),
     this.shadowSoft05 = const Color.fromRGBO(0, 0, 0, 0.05),
@@ -160,6 +168,8 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? danger,
     Color? secondaryAccent,
     Color? aqua,
+    Color? actionDeep,
+    Color? toastInfo,
     Color? shadowSoft03,
     Color? shadowSoft04,
     Color? shadowSoft05,
@@ -188,6 +198,8 @@ class AppColors extends ThemeExtension<AppColors> {
       danger: danger ?? this.danger,
       secondaryAccent: secondaryAccent ?? this.secondaryAccent,
       aqua: aqua ?? this.aqua,
+      actionDeep: actionDeep ?? this.actionDeep,
+      toastInfo: toastInfo ?? this.toastInfo,
       shadowSoft03: shadowSoft03 ?? this.shadowSoft03,
       shadowSoft04: shadowSoft04 ?? this.shadowSoft04,
       shadowSoft05: shadowSoft05 ?? this.shadowSoft05,
@@ -221,6 +233,8 @@ class AppColors extends ThemeExtension<AppColors> {
       danger: Color.lerp(danger, other.danger, t)!,
       secondaryAccent: Color.lerp(secondaryAccent, other.secondaryAccent, t)!,
       aqua: Color.lerp(aqua, other.aqua, t)!,
+      actionDeep: Color.lerp(actionDeep, other.actionDeep, t)!,
+      toastInfo: Color.lerp(toastInfo, other.toastInfo, t)!,
       shadowSoft03: Color.lerp(shadowSoft03, other.shadowSoft03, t)!,
       shadowSoft04: Color.lerp(shadowSoft04, other.shadowSoft04, t)!,
       shadowSoft05: Color.lerp(shadowSoft05, other.shadowSoft05, t)!,
