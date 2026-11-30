@@ -443,7 +443,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     }
     await SharePlus.instance.share(ShareParams(
       text:
-          '💪 Join me on Gym Buddy! We\'ll keep each other accountable and build streaks together.\n\n$link',
+          'Join me on Gym Buddy! We\'ll keep each other accountable and build streaks together.\n\n$link',
       subject: 'Join me on Gym Buddy!',
     ));
   }
