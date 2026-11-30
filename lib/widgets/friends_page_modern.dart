@@ -375,10 +375,10 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                     color: palette.statusDanger,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Center(
+                  child: Center(
                       child: Text('Remove',
                           style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.of(context).readableForeground(palette.statusDanger),
                               fontWeight: FontWeight.w800))),
                 ),
               ),
@@ -736,8 +736,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                             ),
                             child: Center(
                               child: Text('${_pendingRequests.length}',
-                                  style: const TextStyle(
-                                      color: Colors.white,
+                                  style: TextStyle(
+                                      color: AppColors.of(context).readableForeground(palette.statusDanger),
                                       fontSize: 9,
                                       fontWeight: FontWeight.w800)),
                             ),
@@ -1795,8 +1795,8 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
               color: appColors.streakOrange,
               borderRadius: BorderRadius.circular(10)),
           child: Text('${_pendingRequests.length}',
-              style: const TextStyle(
-                  color: Colors.white,
+              style: TextStyle(
+                  color: AppColors.of(context).readableForeground(appColors.streakOrange),
                   fontSize: 11,
                   fontWeight: FontWeight.w800)),
         ),
@@ -1926,14 +1926,14 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
                       color: appColors.successGreen,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.check, size: 15, color: Colors.white),
+                        Icon(Icons.check, size: 15, color: AppColors.of(context).readableForeground(appColors.successGreen)),
                         SizedBox(width: 5),
                         Text('Accept',
                             style: TextStyle(
-                                color: Colors.white,
+                                color: AppColors.of(context).readableForeground(appColors.successGreen),
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13)),
                       ],

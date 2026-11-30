@@ -262,17 +262,17 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
                       onPressed: _isCreating ? null : () => _once.run(_scheduleWorkout),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: appColors.successGreen,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppColors.of(context).readableForeground(appColors.successGreen),
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16)),
                         elevation: 2,
                       ),
                       child: _isCreating
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 24, height: 24,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
+                                  strokeWidth: 2, color: AppColors.of(context).readableForeground(appColors.successGreen)))
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -881,7 +881,7 @@ class _BuddyPickerSheetState extends State<_BuddyPickerSheet> {
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                     color: appColors.successGreen, shape: BoxShape.circle),
-                child: const Icon(Icons.check, color: Colors.white, size: 16),
+                child: Icon(Icons.check, color: AppColors.of(context).readableForeground(appColors.successGreen), size: 16),
               ),
           ],
         ),

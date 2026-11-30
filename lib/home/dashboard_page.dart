@@ -4007,14 +4007,14 @@ class _DashboardPageState extends State<DashboardPage>
                         child: InkWell(
                         borderRadius: BorderRadius.circular(18),
                         onTap: () => Navigator.pop(context),
-                        child: const SizedBox(
+                        child: SizedBox(
                           width: double.infinity,
                           height: 52,
                           child: Center(
                             child: Text(
                               'Awesome!',
                               style: TextStyle(
-                                color: Colors.white,
+                                color: AppColors.of(context).readableForeground(c.streakOrange),
                                 fontSize: 19,
                                 fontWeight: FontWeight.w800,
                               ),

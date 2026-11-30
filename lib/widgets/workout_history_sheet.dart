@@ -276,7 +276,7 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
               label: const Text('Schedule Workout'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: palette.secondaryAccent,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.of(context).readableForeground(palette.secondaryAccent),
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),

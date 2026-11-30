@@ -571,8 +571,8 @@ class _ShopPageState extends State<ShopPage>
                             color: colors.successGreen,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.check,
-                              color: Colors.white, size: 12),
+                          child: Icon(Icons.check,
+                              color: AppColors.of(context).readableForeground(colors.successGreen), size: 12),
                         ),
                       ),
                     if (!item.isOwned && (isLocked || !canAfford))
@@ -611,9 +611,9 @@ class _ShopPageState extends State<ShopPage>
                         color: colors.successGreen,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text('Equip',
+                      child: Text('Equip',
                           style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.of(context).readableForeground(colors.successGreen),
                               fontSize: 12,
                               fontWeight: FontWeight.w600)),
                     )

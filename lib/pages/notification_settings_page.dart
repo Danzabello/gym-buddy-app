@@ -454,17 +454,17 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage>
                     ),
                     child: Center(
                       child: _isSaving
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white))
-                          : const Text('Save Settings',
+                                  color: AppColors.of(context).readableForeground(appColors.streakOrange)))
+                          : Text('Save Settings',
                               style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w800,
-                                  color: Colors.white)),
+                                  color: AppColors.of(context).readableForeground(appColors.streakOrange))),
                     ),
                   ),
                 ),

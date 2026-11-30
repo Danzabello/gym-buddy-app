@@ -315,7 +315,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal> {
                 }),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: colors.streakOrange,
-                  foregroundColor: Colors.white,
+                  foregroundColor: colors.readableForeground(colors.streakOrange),
                   padding: const EdgeInsets.symmetric(
                       horizontal: 24, vertical: 12),
                   shape: RoundedRectangleBorder(
@@ -431,7 +431,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal> {
         padding:
             const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         decoration: BoxDecoration(
-          color: accentPalette.action,
+          color: AppColors.of(context).actionDeep,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
@@ -460,7 +460,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal> {
                   Text(
                     'Tap to randomise your workout',
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
+                      color: Colors.white.withValues(alpha: 0.9),
                       fontSize: 12,
                     ),
                   ),
@@ -677,18 +677,18 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal> {
                           ),
                         ],
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(Icons.fitness_center_rounded,
-                              size: 18, color: Colors.white),
+                              size: 18, color: AppColors.of(context).readableForeground(accentPalette.action)),
                           SizedBox(width: 6),
                           Text(
                             "Let's Go!",
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                              color: AppColors.of(context).readableForeground(accentPalette.action),
                             ),
                           ),
                         ],

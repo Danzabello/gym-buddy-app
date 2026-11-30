@@ -469,10 +469,10 @@ class _AchievementsPageState extends State<AchievementsPage>
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text('Lv ${li.level}',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: Colors.white)),
+                            color: AppColors.of(context).readableForeground(accentPalette.statusInfo))),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -787,7 +787,7 @@ class _AchievementsPageState extends State<AchievementsPage>
                 GestureDetector(
                   onTap: () => _once.run(() => _showXpSheet(context)),
                   child: _heroBadge('Lv $level',
-                      bg: accentPalette.statusInfo, fg: Colors.white),
+                      bg: accentPalette.statusInfo, fg: AppColors.of(context).readableForeground(accentPalette.statusInfo)),
                 ),
                 const SizedBox(width: 8),
                 Expanded(

@@ -416,7 +416,7 @@ class _NoticeDialogState extends State<NoticeDialog> {
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.of(context).streakOrange,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.of(context).readableForeground(AppColors.of(context).streakOrange),
                       elevation: 0,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),

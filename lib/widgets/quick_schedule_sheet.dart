@@ -227,14 +227,14 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
                       onPressed: _isCreating ? null : () => _once.run(_scheduleWorkout),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: appColors.successGreen,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppColors.of(context).readableForeground(appColors.successGreen),
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         elevation: 2,
                       ),
                       child: _isCreating
-                          ? const SizedBox(width: 24, height: 24,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          ? SizedBox(width: 24, height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.of(context).readableForeground(appColors.successGreen)))
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
