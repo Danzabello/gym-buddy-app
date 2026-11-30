@@ -151,7 +151,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
       child: GestureDetector(
         onTap: widget.onDismiss,
         child: Container(
-          color: Colors.black54,
+          color: Theme.of(context).colorScheme.scrim.withAlpha(0x8A), // black54
           child: Stack(
             children: [
               // Left confetti
