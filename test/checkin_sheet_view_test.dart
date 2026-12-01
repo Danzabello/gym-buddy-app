@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_buddy_app/services/coin_service.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/workout_checkin_sheet.dart';
 
@@ -14,6 +18,9 @@ void main() {
     required Duration? elapsed,
     bool reduce = false,
     int seed = 0,
+    Future<CoinPreview?> Function()? loadCoins,
+    bool coinsReady = true,
+    DateTime Function()? now,
   }) async {
     t.view.physicalSize = const Size(412 * 3, 915 * 3);
     t.view.devicePixelRatio = 3;
@@ -38,6 +45,9 @@ void main() {
                   streakAtGoal: 5,
                   onFinish: () {},
                   onCancel: () {},
+                  loadCoins: loadCoins,
+                  coinsReady: coinsReady,
+                  now: now ?? DateTime.now,
                 ),
               ),
             ),
@@ -236,5 +246,263 @@ void main() {
     }
     expect(t.getSemantics(note).label, kCoachMaxAiNote);
     semantics.dispose();
+  });
+
+  group('coin preview', () {
+    Future<void> pumpTile(WidgetTester t, CoinPreview? p,
+        {double scale = 1, bool reduce = false, bool settle = true}) async {
+      await t.pumpWidget(MaterialApp(
+        theme: skin,
+        home: Material(
+          child: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Center(
+              child: SizedBox(
+                width: 148,
+                child: CheckInCoinTile(preview: p, reduceMotion: reduce),
+              ),
+            ),
+          ),
+        ),
+      ));
+      if (settle) {
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump();
+      }
+    }
+
+    Color? colorOf(WidgetTester t, String text) =>
+        t.widget<Text>(find.text(text)).style!.color;
+
+    const counted =
+        CoinPreview(total: 0, reason: CoinPreviewReason.alreadyCheckedIn);
+    const limit = CoinPreview(
+        total: 0, reason: CoinPreviewReason.dailyLimit, capped: true);
+    const waiting =
+        CoinPreview(total: 0, reason: CoinPreviewReason.dayNotClosed);
+    const fifteen =
+        CoinPreview(total: 15, reason: CoinPreviewReason.ok, base: 10, coop: 5);
+
+    testWidgets('unknown, no session and no teams show today\'s tile',
+        (t) async {
+      for (final p in <CoinPreview?>[
+        null,
+        const CoinPreview(total: 0, reason: CoinPreviewReason.notEligible),
+        const CoinPreview(total: 0, reason: CoinPreviewReason.noTeams),
+      ]) {
+        await pumpTile(t, p);
+        expect(find.text('Coins'), findsOneWidget);
+        expect(find.text('on finish'), findsOneWidget);
+        expect(find.textContaining('+'), findsNothing);
+      }
+    });
+
+    testWidgets('a known number: "+N" over "on finish" in the streak style',
+        (t) async {
+      await pumpTile(t, fifteen);
+      expect(find.text('+15'), findsOneWidget);
+      expect(find.text('on finish'), findsOneWidget);
+      final style = t.widget<Text>(find.text('+15')).style!;
+      expect(style.fontSize, 15);
+      expect(style.fontWeight, FontWeight.w900);
+      expect(style.color, skin.colorScheme.onSurface);
+      expect(t.widget<Icon>(find.byIcon(Icons.toll_rounded)).color, c.warn);
+    });
+
+    testWidgets('limit and already counted are dimmed and never "+0"',
+        (t) async {
+      await pumpTile(t, limit);
+      expect(find.text('Limit reached'), findsOneWidget);
+      expect(find.text('today'), findsOneWidget);
+      expect(colorOf(t, 'Limit reached'), c.subtleText);
+      expect(
+          t.widget<Icon>(find.byIcon(Icons.toll_rounded)).color, c.subtleText);
+      expect(find.text('+0'), findsNothing);
+
+      await pumpTile(t, counted);
+      expect(find.text('Already counted'), findsOneWidget);
+      expect(find.text('today'), findsOneWidget);
+      expect(colorOf(t, 'Already counted'), c.subtleText);
+      expect(find.text('+0'), findsNothing);
+    });
+
+    testWidgets('a day only the buddy can close says when the coins come',
+        (t) async {
+      await pumpTile(t, waiting);
+      expect(find.text('Coins'), findsOneWidget);
+      expect(find.text('when buddy is in'), findsOneWidget);
+    });
+
+    testWidgets('the number cross-fades in over about 200 ms', (t) async {
+      await pumpTile(t, null);
+      await pumpTile(t, fifteen, settle: false);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('Coins'), findsOneWidget); // fading out
+      expect(find.text('+15'), findsOneWidget); // fading in
+      await t.pump(const Duration(milliseconds: 150));
+      await t.pump();
+      expect(find.text('Coins'), findsNothing);
+      expect(find.text('+15'), findsOneWidget);
+    });
+
+    testWidgets('reduced motion swaps at once', (t) async {
+      await pumpTile(t, null, reduce: true);
+      await pumpTile(t, fifteen, reduce: true, settle: false);
+      await t.pump();
+      expect(find.text('+15'), findsOneWidget);
+      expect(find.text('Coins'), findsNothing);
+    });
+
+    testWidgets(
+        'every line stays on one line at 1.0x, 1.3x and 2.0x in a 148 px tile',
+        (t) async {
+      for (final p in [
+        counted,
+        limit,
+        waiting,
+        const CoinPreview(total: 325, reason: CoinPreviewReason.ok),
+      ]) {
+        for (final scale in [1.0, 1.3, 2.0]) {
+          await pumpTile(t, p, scale: scale);
+          expect(t.takeException(), isNull);
+          for (final para in t.renderObjectList<RenderParagraph>(
+              find.descendant(
+                  of: find.byType(CheckInCoinTile),
+                  matching: find.byType(RichText)))) {
+            expect(para.didExceedMaxLines, isFalse,
+                reason: '${para.text.toPlainText()} at $scale');
+          }
+          for (final box in t.renderObjectList<RenderBox>(find.descendant(
+              of: find.byType(CheckInCoinTile),
+              matching: find.byType(FittedBox)))) {
+            expect(box.size.width, lessThanOrEqualTo(148 - 24 - 22 - 10 + 0.01));
+          }
+        }
+      }
+    });
+
+    testWidgets('opening the sheet does not wait for the preview', (t) async {
+      var calls = 0;
+      final never = Completer<CoinPreview?>();
+      await pumpSheet(t,
+          elapsed: const Duration(minutes: 5),
+          loadCoins: () {
+            calls++;
+            return never.future;
+          });
+      expect(find.text('Finish workout'), findsOneWidget);
+      expect(find.text('of 30 min goal'), findsOneWidget);
+      expect(find.text('Coins'), findsOneWidget);
+      expect(find.text('on finish'), findsOneWidget);
+      expect(calls, 1);
+    });
+
+    testWidgets('nothing is asked before the session row exists', (t) async {
+      var calls = 0;
+      await pumpSheet(t,
+          elapsed: const Duration(minutes: 5),
+          coinsReady: false,
+          loadCoins: () async {
+            calls++;
+            return fifteen;
+          });
+      expect(calls, 0);
+      expect(find.text('Coins'), findsOneWidget);
+    });
+
+    testWidgets(
+        'the answer shows; the goal refreshes once; ticks never; 20 s apart at most',
+        (t) async {
+      var calls = 0;
+      var clock = DateTime(2026, 12, 1, 12);
+      var answer = const CoinPreview(total: 10, reason: CoinPreviewReason.ok);
+      final e = await pumpSheet(t,
+          elapsed: const Duration(minutes: 29),
+          now: () => clock,
+          loadCoins: () async {
+            calls++;
+            return answer;
+          });
+      await t.pump(const Duration(milliseconds: 300));
+      expect(calls, 1);
+      expect(find.text('+10'), findsOneWidget);
+
+      // Timer ticks do not ask.
+      for (var i = 1; i <= 30; i++) {
+        e.value = Duration(minutes: 29, seconds: i);
+        clock = clock.add(const Duration(seconds: 1));
+        await t.pump();
+      }
+      expect(calls, 1);
+
+      // The goal asks once (30 s after the last ask); a buddy checked in: +15.
+      answer = fifteen;
+      e.value = const Duration(minutes: 30);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump();
+      expect(calls, 2);
+      expect(find.text('+15'), findsOneWidget);
+      for (var i = 1; i <= 30; i++) {
+        e.value = Duration(minutes: 30, seconds: i);
+        clock = clock.add(const Duration(seconds: 1));
+        await t.pump();
+      }
+      expect(calls, 2);
+
+      // Back from the background: once, and not again within 20 s.
+      void bounce() {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      }
+
+      bounce();
+      expect(calls, 3);
+      clock = clock.add(const Duration(seconds: 19));
+      bounce();
+      expect(calls, 3);
+      clock = clock.add(const Duration(seconds: 2));
+      bounce();
+      expect(calls, 4);
+      await t.pump(const Duration(milliseconds: 300));
+    });
+
+    testWidgets('a goal within 20 s of the last ask does not ask again',
+        (t) async {
+      var calls = 0;
+      var clock = DateTime(2026, 12, 1, 12);
+      final e = await pumpSheet(t,
+          elapsed: const Duration(minutes: 29, seconds: 50),
+          now: () => clock,
+          loadCoins: () async {
+            calls++;
+            return fifteen;
+          });
+      clock = clock.add(const Duration(seconds: 10));
+      e.value = const Duration(minutes: 30);
+      await t.pump();
+      expect(calls, 1);
+      await t.pump(const Duration(milliseconds: 300));
+    });
+
+    testWidgets('a failed refresh falls back to unknown, never 0', (t) async {
+      var clock = DateTime(2026, 12, 1, 12);
+      CoinPreview? answer = fifteen;
+      final e = await pumpSheet(t,
+          elapsed: const Duration(minutes: 29),
+          now: () => clock,
+          loadCoins: () async => answer);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('+15'), findsOneWidget);
+      answer = null;
+      clock = clock.add(const Duration(minutes: 1));
+      e.value = const Duration(minutes: 30);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump();
+      expect(find.text('+15'), findsNothing);
+      expect(find.text('Coins'), findsOneWidget);
+      expect(find.text('on finish'), findsOneWidget);
+    });
   });
 }
