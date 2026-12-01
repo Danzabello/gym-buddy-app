@@ -31,6 +31,7 @@ class _WorkoutPageState extends State<WorkoutPage> with WidgetsBindingObserver {
   bool _gone = false; // closed, deleted, or not mine
   Person _me = const Person();
   int _streak = 0;
+  Map<String, PairStreak> _pairs = const {};
   bool _busy = false;
   final _menuOnce = RunOnce();
   final _actOnce = RunOnce();
@@ -49,6 +50,7 @@ class _WorkoutPageState extends State<WorkoutPage> with WidgetsBindingObserver {
     _refresh();
     _deps.loadMe().then((p) => mounted ? setState(() => _me = p) : null).catchError((_) {});
     _deps.loadStreak().then((n) => mounted ? setState(() => _streak = n) : null).catchError((_) {});
+    _deps.loadPairStreaks?.call().then((m) => _pairs = m).catchError((_) => _pairs);
     _unlisten = _deps.listen(_refresh);
     _poll = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted && TickerMode.valuesOf(context).enabled) _refresh();
@@ -99,8 +101,12 @@ class _WorkoutPageState extends State<WorkoutPage> with WidgetsBindingObserver {
       if (a == CardAction.finish) {
         final started = DateTime.parse(_w['workout_started_at'] as String);
         final minutes = _clock.now().difference(started).inMinutes;
+        final partner = buddyWorkoutPartner(_w);
         final r = await finishWorkout(context, _deps.svc,
             id: widget.workoutId, minutes: minutes, type: _type, name: _name,
+            buddy: partner == null
+                ? null
+                : (id: partner, me: _me, buddy: otherPerson(_w), pair: _pairs[partner]),
             hooks: _deps.finishHooks);
         if (r != FinishResult.failed && mounted) Navigator.of(context).maybePop();
         return;

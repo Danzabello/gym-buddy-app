@@ -44,7 +44,7 @@ void main() {
   FinishHooks hooks(List<String> log) => FinishHooks(
         apply: (_) async => {'teams_updated': 1, 'partner_bonus_earned': true},
         achievements: (_, __) {},
-        celebrate: (_, __, ___, ____) async => log.add('celebrate held=${held()}'),
+        celebrate: (_, __, ___, ____, _____) async => log.add('celebrate held=${held()}'),
         streakSheet: (_) async => log.add('sheet held=${held()}'),
       );
 
@@ -91,7 +91,7 @@ void main() {
     final bad = FinishHooks(
       apply: (_) async => throw Exception('apply'),
       achievements: (_, __) {},
-      celebrate: (_, __, ___, ____) async {},
+      celebrate: (_, __, ___, ____, _____) async {},
       streakSheet: (_) async {},
     );
     final r = await run(t, svc, bad);

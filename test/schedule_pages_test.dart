@@ -418,7 +418,7 @@ void main() {
       final hooks = FinishHooks(
         apply: (_) async => {'teams_updated': 1, 'partner_bonus_earned': true},
         achievements: (_, __) {},
-        celebrate: (_, __, ___, ____) { steps.add('celebration'); return celebration.future; },
+        celebrate: (_, __, ___, ____, _____) { steps.add('celebration'); return celebration.future; },
         streakSheet: (_) { steps.add('streak sheet'); return sheet.future; },
       );
       await t.pumpWidget(const SizedBox());
@@ -464,7 +464,7 @@ void main() {
         final hooks = FinishHooks(
           apply: (_) async { steps.add('apply'); return {}; },
           achievements: (_, __) => steps.add('achievements'),
-          celebrate: (_, __, ___, ____) async => steps.add('celebration'),
+          celebrate: (_, __, ___, ____, _____) async => steps.add('celebration'),
           streakSheet: (_) async => steps.add('streak sheet'),
         );
         await t.pumpWidget(const SizedBox());
@@ -648,7 +648,7 @@ void main() {
       final hooks = FinishHooks(
         apply: (_) async => {},
         achievements: (_, __) {},
-        celebrate: (_, __, ___, ____) async {},
+        celebrate: (_, __, ___, ____, _____) async {},
         streakSheet: (_) async {},
       );
       int finishes() => f.calls.where((c) => c == 'finish_checkin_session').length;

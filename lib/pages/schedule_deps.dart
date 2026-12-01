@@ -50,6 +50,10 @@ class ScheduleDeps {
   final Future<Person> Function() loadMe;
   final Future<int> Function() loadStreak;
 
+  /// My streak with each buddy, by their user id (Coach Max and group teams
+  /// left out). Read when the workout page opens, before any finish.
+  final Future<Map<String, PairStreak>> Function()? loadPairStreaks;
+
   /// Ids of my open workouts (scheduled or running), earliest first.
   final Future<List<String>> Function() listIds;
 
@@ -64,6 +68,7 @@ class ScheduleDeps {
     required this.listen,
     required this.loadMe,
     required this.loadStreak,
+    this.loadPairStreaks,
     required this.listIds,
     required this.completed,
     this.finishHooks,
@@ -71,6 +76,11 @@ class ScheduleDeps {
 
   factory ScheduleDeps.live() {
     final client = Supabase.instance.client;
+    // ponytail: one streak read per deps object (per page), shared by the
+    // two loaders below; a page that needs a fresh one builds new deps.
+    Future<List<TeamStreak>>? streaks;
+    Future<List<TeamStreak>> allStreaks() =>
+        streaks ??= TeamStreakService().getAllUserStreaks();
     return ScheduleDeps(
       svc: HandshakeService(),
       listen: WorkoutsFeed.listen,
@@ -85,8 +95,17 @@ class ScheduleDeps {
             avatarId: row['avatar_id'] as String?,
             ring: ringFromHex(hex));
       },
-      loadStreak: () async => (await TeamStreakService().getAllUserStreaks())
+      loadStreak: () async => (await allStreaks())
           .fold<int>(0, (m, s) => s.currentStreak > m ? s.currentStreak : m),
+      loadPairStreaks: () async {
+        final me = client.auth.currentUser!.id;
+        return {
+          for (final s in await allStreaks())
+            if (!s.isCoachMaxTeam && s.members.length == 2)
+              for (final m in s.members)
+                if (m.userId != me) m.userId: (streakId: s.id, streak: s.currentStreak),
+        };
+      },
       listIds: () => WorkoutService().listOpenWorkoutIds(),
     );
   }
