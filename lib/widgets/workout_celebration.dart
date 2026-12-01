@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:confetti/confetti.dart';
@@ -92,7 +93,7 @@ class _CelebrationOverlay extends StatefulWidget {
 }
 
 class _CelebrationOverlayState extends State<_CelebrationOverlay>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late AnimationController _animationController;
   late Animation<double> _scaleAnimation;
   late Animation<double> _fadeAnimation;
@@ -106,7 +107,25 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
   final _rippleCenter = ValueNotifier<Offset?>(null);
   final _glint = ValueNotifier<Color?>(null);
 
+  // Speaker party, one controller per effect. The sway runs each way in
+  // 0.6 s, so one full sway takes 1.2 s.
+  late final _sway = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
+  late final _swayCurve = CurvedAnimation(parent: _sway, curve: Curves.easeInOut);
+  late final _arcs = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+  late final _eq = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+
   bool _disposed = false;
+  bool _started = false;
+  bool _reduce = false;
 
   @override
   void initState() {
@@ -150,12 +169,24 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _glint.value = AppColors.of(context).success.withValues(alpha: 0.14);
+    // ponytail: reduced motion is read once; the card is up for 8 s.
+    if (_started) return;
+    _started = true;
+    _reduce = MediaQuery.disableAnimationsOf(context);
+    if (!_reduce) {
+      _sway.repeat(reverse: true);
+      _arcs.repeat();
+      _eq.repeat();
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
     _animationController.dispose();
+    _sway.dispose();
+    _arcs.dispose();
+    _eq.dispose();
     // Dispose confetti controllers properly
     _confettiLeft.dispose();
     _confettiRight.dispose();
@@ -270,7 +301,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const AnimatedCoachMax(size: 130, mood: CoachMaxMood.happy),
+        _hero(c),
         const SizedBox(height: 14),
         Text.rich(
           TextSpan(
@@ -323,6 +354,73 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
         const SizedBox(height: 12),
         // Last in the card, so screen readers reach it last.
         _aiNote(c),
+      ],
+    );
+  }
+
+  /// Coach Max, 130 px, swaying with sound arcs off his ear plates, and the
+  /// equaliser under him. Under reduced motion only Coach Max, as everywhere.
+  Widget _hero(AppColors c) {
+    if (_reduce) {
+      return const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedCoachMax(size: 130, mood: CoachMaxMood.happy),
+          SizedBox(height: 6 + _EqualiserPainter.height),
+        ],
+      );
+    }
+    final accent = Theme.of(context).colorScheme.primary;
+    final max = SizedBox.square(
+      dimension: 130,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const AnimatedCoachMax(
+            size: 130,
+            mood: CoachMaxMood.happy,
+            speakerPulse: true,
+          ),
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                key: const ValueKey('celebration-arcs'),
+                painter: _ArcsPainter(t: _arcs, color: accent),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedBuilder(
+          animation: _swayCurve,
+          child: max,
+          builder: (context, child) {
+            final v = _swayCurve.value * 2 - 1;
+            return Transform.translate(
+              offset: Offset(7 * v, 0),
+              child: Transform.rotate(
+                angle: 6 * v * math.pi / 180,
+                alignment: Alignment.bottomCenter,
+                child: child,
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 6),
+        RepaintBoundary(
+          child: CustomPaint(
+            key: const ValueKey('celebration-equaliser'),
+            size: const Size(_EqualiserPainter.width, _EqualiserPainter.height),
+            painter: _EqualiserPainter(
+              t: _eq,
+              colors: [accent, c.success, c.warn],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -454,4 +552,75 @@ class _ContinueButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Three sound arcs per side off Coach Max's ear plates, in a 130 px frame:
+/// each a 100 degree stroke facing outward, growing from 0.5x to 2.4x of 15 px
+/// while it fades from 0.95 to 0, staggered by a third of the cycle.
+class _ArcsPainter extends CustomPainter {
+  _ArcsPainter({required this.t, required this.color}) : super(repaint: t);
+
+  final Animation<double> t;
+  final Color color;
+
+  static const _left = Offset(17, 82);
+  static const _right = Offset(113, 82);
+  static const _sweep = 100 * math.pi / 180;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 130;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 3; i++) {
+      final p = Curves.easeOut.transform((t.value + i / 3) % 1.0);
+      final r = 15 * (0.5 + 1.9 * p) * k;
+      paint.color = color.withValues(alpha: color.a * 0.95 * (1 - p));
+      canvas.drawArc(Rect.fromCircle(center: _left * k, radius: r),
+          math.pi - _sweep / 2, _sweep, false, paint);
+      canvas.drawArc(Rect.fromCircle(center: _right * k, radius: r),
+          -_sweep / 2, _sweep, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArcsPainter old) => old.t != t || old.color != color;
+}
+
+/// Eleven bottom-aligned bars bouncing between 8 and 32 px, each 0.11 s
+/// behind the last in a 0.7 s cycle, colours cycling through [colors].
+class _EqualiserPainter extends CustomPainter {
+  _EqualiserPainter({required this.t, required this.colors}) : super(repaint: t);
+
+  final Animation<double> t;
+  final List<Color> colors;
+
+  static const _bars = 11;
+  static const _bar = 6.0;
+  static const _gap = 5.0;
+  static const width = _bars * _bar + (_bars - 1) * _gap;
+  static const height = 32.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    for (var i = 0; i < _bars; i++) {
+      final p = (t.value - i * 0.11 / 0.7) % 1.0;
+      final up = p < 0.5 ? p * 2 : 2 - p * 2;
+      final h = 8 + 24 * Curves.easeInOut.transform(up);
+      paint.color = colors[i % colors.length];
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(i * (_bar + _gap), height - h, _bar, h),
+          const Radius.circular(3),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_EqualiserPainter old) => old.t != t || old.colors != colors;
 }

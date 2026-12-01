@@ -49,12 +49,18 @@ class AnimatedCoachMax extends StatefulWidget {
   /// canvas.
   final bool faceOnly;
 
+  /// The ear plates pulse like speakers (scale 1.0 to 1.14 and back every
+  /// 0.6 s about each plate's LED) instead of flapping or flicking. For the
+  /// workout celebration.
+  final bool speakerPulse;
+
   const AnimatedCoachMax({
     super.key,
     this.size = 80,
     this.mood = CoachMaxMood.idle,
     this.animate = true,
     this.faceOnly = false,
+    this.speakerPulse = false,
   });
 
   @override
@@ -117,6 +123,7 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
                   t: _running ? _c!.value * _periodSeconds : 0,
                   mood: widget.mood,
                   faceOnly: widget.faceOnly,
+                  speakerPulse: widget.speakerPulse,
                 ),
                 size: Size.square(widget.size),
               ),
@@ -151,11 +158,17 @@ class _Ink {
 }
 
 class _CoachMaxPainter extends CustomPainter {
-  _CoachMaxPainter({required this.t, required this.mood, this.faceOnly = false});
+  _CoachMaxPainter({
+    required this.t,
+    required this.mood,
+    this.faceOnly = false,
+    this.speakerPulse = false,
+  });
 
   final double t; // seconds
   final CoachMaxMood mood;
   final bool faceOnly;
+  final bool speakerPulse;
 
   static const _deg = math.pi / 180;
 
@@ -280,8 +293,10 @@ class _CoachMaxPainter extends CustomPainter {
     _antenna(canvas);
 
     // ---- ear plates ----
-    var leftEar = 0.0, rightEar = 0.0, ledL = 1.0, ledR = 1.0;
-    if (happy) {
+    var leftEar = 0.0, rightEar = 0.0, ledL = 1.0, ledR = 1.0, plate = 1.0;
+    if (speakerPulse) {
+      plate = 1 + 0.14 * _wave(0.6);
+    } else if (happy) {
       final k = _wave(0.45);
       leftEar = -12 * k;
       rightEar = 12 * k;
@@ -305,8 +320,8 @@ class _CoachMaxPainter extends CustomPainter {
       ledL = 0.65 + 0.35 * _wave(2.4);
       ledR = 0.65 + 0.35 * _waveAt(t + 1.2, 2.4);
     }
-    _plate(canvas, 31, 152, 42, 128, leftEar, ledL);
-    _plate(canvas, 209, 152, 198, 128, rightEar, ledR);
+    _plate(canvas, 31, 152, 42, 128, leftEar, ledL, plate);
+    _plate(canvas, 209, 152, 198, 128, rightEar, ledR, plate);
 
     // ---- head shell ----
     final head = _rr(38, 84, 164, 132, 50);
@@ -577,11 +592,17 @@ class _CoachMaxPainter extends CustomPainter {
     double oy,
     double deg,
     double led,
+    double scale,
   ) {
     canvas.save();
     canvas.translate(ox, oy);
     canvas.rotate(deg * _deg);
     canvas.translate(-ox, -oy);
+    if (scale != 1) {
+      canvas.translate(cx, cy + 9);
+      canvas.scale(scale);
+      canvas.translate(-cx, -cy - 9);
+    }
     final r = _rr(cx - 12, cy - 25, 24, 50, 11);
     canvas.drawRRect(
       r,
@@ -686,5 +707,8 @@ class _CoachMaxPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CoachMaxPainter old) =>
-      old.t != t || old.mood != mood || old.faceOnly != faceOnly;
+      old.t != t ||
+      old.mood != mood ||
+      old.faceOnly != faceOnly ||
+      old.speakerPulse != speakerPulse;
 }
