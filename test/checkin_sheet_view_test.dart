@@ -326,6 +326,21 @@ void main() {
       expect(find.text('+0'), findsNothing);
     });
 
+    testWidgets('screen readers hear one phrase that says coins', (t) async {
+      final semantics = t.ensureSemantics();
+      for (final (p, spoken) in <(CoinPreview?, String)>[
+        (null, 'Coins on finish'),
+        (fifteen, '15 coins on finish'),
+        (limit, 'Coin limit reached today'),
+        (counted, 'Coins already counted today'),
+        (waiting, 'Coins when buddy is in'),
+      ]) {
+        await pumpTile(t, p);
+        expect(find.bySemanticsLabel(spoken), findsOneWidget, reason: spoken);
+      }
+      semantics.dispose();
+    });
+
     testWidgets('a day only the buddy can close says when the coins come',
         (t) async {
       await pumpTile(t, waiting);

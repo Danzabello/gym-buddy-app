@@ -1161,12 +1161,25 @@ class CheckInCoinTile extends StatelessWidget {
         ('Coins', 'when buddy is in', false),
       _ => ('Coins', 'on finish', false),
     };
+    // Read as one phrase that always says "coins", also once "+N" shows.
+    final spoken = switch (p) {
+      CoinPreview(:final total) when total > 0 => '$total coins on finish',
+      CoinPreview(reason: CoinPreviewReason.dailyLimit) =>
+        'Coin limit reached today',
+      CoinPreview(reason: CoinPreviewReason.alreadyCheckedIn) =>
+        'Coins already counted today',
+      _ => '$top $caption',
+    };
     Widget line(String text, TextStyle style) => FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(text, maxLines: 1, softWrap: false, style: style),
         );
-    return _tileBox(
+    return Semantics(
+      container: true,
+      label: spoken,
+      child: ExcludeSemantics(
+        child: _tileBox(
       c,
       Icon(Icons.toll_rounded, size: 22, color: dim ? c.subtleText : c.warn),
       AnimatedSwitcher(
@@ -1191,6 +1204,8 @@ class CheckInCoinTile extends StatelessWidget {
             ),
             line(caption, TextStyle(fontSize: 11, color: c.subtleText)),
           ],
+        ),
+      ),
         ),
       ),
     );
