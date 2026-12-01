@@ -194,7 +194,7 @@ The check-in sheet header emoji (line 412) is the same kind: `widget.workoutEmoj
 ## 6. Mockup first versus pure swap
 
 Needs a mockup (visible change, owner approval before any UI code, per CLAUDE.md):
-1. Workout check-in sheet (G5, G6, G7). The biggest one: goal-reached versus in-progress states on every skin.
+1. Workout check-in sheet (G5, G6, G7). The biggest one: goal-reached versus in-progress states on every skin. Done 2026-12-01 by the redesign on `p2e-checkin-redesign` (tokens only, new `shadowSoft24`; see `p3_2e_checkin_redesign.md`).
 2. Workout celebration overlay (G13, G14, G16, plus the emoji in 4a). White card, confetti, gradient button and tip box all change.
 3. Buddy profile sheet (G8 to G11), including the orange header gradient against the CTA-only rule.
 4. Snackbars and toasts (G1 to G3, G4 on toasts): one shared status-toast mockup covers dashboard, buddy sheet, friends page, schedule sheets and notification settings.
