@@ -133,6 +133,47 @@ CREATE FUNCTION pg_temp.capfx(p_u uuid, p_ref text, p_coins integer, p_xp intege
   INSERT INTO xp_transactions (user_id, amount, transaction_type, description, reference_id)
   SELECT p_u, p_xp, 'xp_award', 'daily_checkin', p_ref WHERE p_xp > 0 $$;
 
+-- G17 coin preview fixtures. solo: the account alone, with nothing on its credit day: no team memberships, no rows,
+-- breaks or payouts from three days back, no session, and a 0-coin invite_bonus row so no welcome bonus is due
+-- (a direct insert, so the balance is untouched). Rolled back with each case.
+CREATE FUNCTION pg_temp.solo(p_u uuid) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE d date := pg_temp.day(p_u);
+BEGIN
+  DELETE FROM team_members WHERE user_id = p_u;
+  DELETE FROM daily_team_checkins WHERE user_id = p_u AND check_in_date >= d - 3;
+  DELETE FROM break_day_usage WHERE user_id = p_u AND break_date >= d - 3;
+  DELETE FROM active_checkin_sessions WHERE user_id = p_u;
+  DELETE FROM coin_transactions WHERE user_id = p_u AND substring(reference_id from '[^:]*$') = d::text;
+  DELETE FROM xp_transactions WHERE user_id = p_u AND substring(reference_id from '[^:]*$') = d::text;
+  INSERT INTO coin_transactions (user_id, amount, transaction_type, description, reference_id)
+  VALUES (p_u, 0, 'invite_bonus', 'probe fixture', 'fx');
+END $f$;
+-- A Coach Max team for p_u at streak p_streak, last counted day p_last; returns the streak id.
+CREATE FUNCTION pg_temp.cmt(p_u uuid, p_streak integer, p_last date) RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE t uuid; s uuid;
+BEGIN
+  INSERT INTO buddy_teams (team_name, team_emoji, is_coach_max_team, max_members, created_by)
+  VALUES ('probe cm', 'x', true, 2, p_u) RETURNING id INTO t;
+  INSERT INTO team_members (team_id, user_id, role) VALUES (t, p_u, 'member'), (t, pg_temp.cmx(), 'member');
+  INSERT INTO team_streaks (team_id, current_streak, longest_streak, best_streak, is_active, last_workout_date)
+  VALUES (t, p_streak, p_streak, p_streak, true, p_last) RETURNING id INTO s;
+  RETURN s;
+END $f$;
+-- The preview as p_u, then (p_finish) a real Finish as p_u:
+-- 'total/base/coop/milestone/invite_bonus/capped/reason = coins the Finish paid' ('-' without a Finish).
+CREATE FUNCTION pg_temp.pv(p_u uuid, p_finish boolean DEFAULT true) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE p jsonb; c0 integer := pg_temp.coins(p_u); paid text := '-';
+BEGIN
+  p := pg_temp.js(pg_temp.u(p_u, 'SELECT public.preview_checkin_coins()::text'));
+  IF jsonb_typeof(p) <> 'object' THEN RETURN p::text; END IF;
+  IF p_finish THEN
+    PERFORM pg_temp.fin(p_u);
+    paid := (pg_temp.coins(p_u) - c0)::text;
+  END IF;
+  RETURN concat_ws('/', p->>'total', p->>'base', p->>'coop', p->>'milestone', p->>'invite_bonus', p->>'capped', p->>'reason')
+         || ' = ' || paid;
+END $f$;
+
 -- Stable labels so fixture teams created in different phases compare equal.
 CREATE FUNCTION pg_temp.nm(p uuid) RETURNS text LANGUAGE sql AS $$
   SELECT coalesce((SELECT note FROM pg_temp.acct WHERE id = p), (SELECT username FROM user_profiles WHERE id = p), left(p::text, 8)) $$;
@@ -414,10 +455,10 @@ BEGIN
     '_auto_credit', 'process_stale_sessions', 'check_in_coach_max', 'reconcile_stale_streaks', '_apply_checkin_rewards',
     'submit_checkin', 'create_invite_team', '_fulfil_invite_reward', 'purchase_shop_item', 'verify_achievement_progress');
   r := r || pg_temp.ok('G0.1 ACL, SECURITY DEFINER and search_path of every credit-path function', ok AND n LIKE '%_lock_credit%', n);
-  r := r || pg_temp.is('G0.2 bodies pinned: _apply_checkin_rewards (20261117110000), process_stale_sessions (re-pinned by 20261105120000), submit_checkin, purchase_shop_item',
+  r := r || pg_temp.is('G0.2 bodies pinned: _apply_checkin_rewards (re-pinned by 20261201120000), process_stale_sessions (re-pinned by 20261105120000), submit_checkin, purchase_shop_item',
                        md5(pg_temp.def('public._apply_checkin_rewards(uuid,uuid,date)')) || ' ' || md5(pg_temp.def('public.process_stale_sessions(timestamptz)'))
                        || ' ' || md5(pg_temp.def('public.submit_checkin()')) || ' ' || md5(pg_temp.def('public.purchase_shop_item(uuid)')),
-                       '0dc2d55695f6e98cc0fa7f9026f9dd30 8471f6ae8be34f5232c9f64eb7ef9f7f acc63cafafd56afa8a0ebd7503510739 0f67d03bef591fd4c107bb2bb8d05ef2');
+                       '0faeb0d7aa5fd48c179df4098506b19a 8471f6ae8be34f5232c9f64eb7ef9f7f acc63cafafd56afa8a0ebd7503510739 0f67d03bef591fd4c107bb2bb8d05ef2');
   r := r || pg_temp.ok('G0.3 process_stale_sessions COMMENT points at _credit_day',
                        obj_description('public.process_stale_sessions(timestamptz)'::regprocedure, 'pg_proc') LIKE '%_credit_day%');
   body := pg_temp.def('public._lock_credit(uuid[],boolean,uuid)');
@@ -1450,6 +1491,227 @@ session_reminder2|1|Final reminder|This is the final reminder. Open the app and 
   END;
   r := r || pg_temp.is('G16.10 comeback_king description matches the 7-or-more rule',
                        (SELECT description FROM achievements WHERE id = 'comeback_king'), 'Start a new streak after losing one of 7 days or more');
+
+
+  -- ── G17 preview_checkin_coins (20261201120000): the preview, then a real Finish in the same state; total = paid ──
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.1 no teams: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '0/0/0/0/0/false/no_teams = 0');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.1 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 3, t - 1);
+    r := r || pg_temp.is('G17.2 no session: nothing to finish: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '0/0/0/0/0/false/not_eligible = 0');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.2 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 3, t - 1); PERFORM pg_temp.sess(a, interval '211 minutes');
+    r := r || pg_temp.is('G17.3 session older than 3h30: nothing to finish: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '0/0/0/0/0/false/not_eligible = 0');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.3 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 3, t - 1); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.4 Coach Max team only: base, no co-op (the bot is never the partner): total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '10/10/0/0/0/false/ok = 10');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.4 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      s := pg_temp.team(a, b); UPDATE team_streaks SET current_streak = 3, last_workout_date = t - 1 WHERE id = s;
+      INSERT INTO daily_team_checkins (team_streak_id, user_id, check_in_date, check_in_time) VALUES (s, b, t, now());
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.5 buddy already checked in: base plus co-op: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '15/10/5/0/0/false/ok = 15');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.5 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      s := pg_temp.cmt(a, 3, t - 1);
+      INSERT INTO daily_team_checkins (team_streak_id, user_id, check_in_date, check_in_time) VALUES (s, a, t, now());
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.6 already checked in today: nothing more: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '0/0/0/0/0/false/already_checked_in = 0');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.6 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 6, t - 1); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.7 milestone 7: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '60/10/0/50/0/false/ok = 60');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.7 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 29, t - 1); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.8 milestone 30: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '110/10/0/100/0/false/ok = 110');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.8 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 99, t - 1);
+      INSERT INTO coin_transactions (user_id, amount, transaction_type, description, reference_id) VALUES (a, 200, 'streak_milestone', 'probe fixture', 'fx:' || t);
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.9 milestone 100 with 200 of the 300 ceiling already paid today: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '110/10/0/100/0/true/ok = 110');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.9 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 99, t - 1); s := pg_temp.team(a, b);
+      UPDATE team_streaks SET current_streak = 99, last_workout_date = t - 1 WHERE id = s;
+      INSERT INTO daily_team_checkins (team_streak_id, user_id, check_in_date, check_in_time) VALUES (s, b, t, now());
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.10 two streaks reach 100 on one day: 250 + 50 under the ceiling, both bases: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '325/20/5/300/0/true/ok = 325');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.10 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 3, t - 1); PERFORM pg_temp.capfx(a, 'fx:' || t, 95, 0); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.11 daily cap partly used (95): total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '5/5/0/0/0/true/ok = 5');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.11 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 3, t - 1); PERFORM pg_temp.capfx(a, 'fx:' || t, 100, 0); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.12 daily cap fully used (100): total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '0/0/0/0/0/true/daily_limit = 0');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.12 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 6, t - 1); PERFORM pg_temp.capfx(a, 'fx:' || t, 100, 0); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.13 daily cap full but a milestone day: milestone still pays: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '50/0/0/50/0/true/ok = 50');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.13 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      s := pg_temp.team(a, b); UPDATE team_streaks SET current_streak = 3, last_workout_date = t - 1 WHERE id = s;
+      INSERT INTO break_day_usage (user_id, break_date) VALUES (b, t);
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.14 buddy on a break day: my check-in closes the day, no co-op: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '10/10/0/0/0/false/ok = 10');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.14 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 3, t - 1); INSERT INTO break_day_usage (user_id, break_date) VALUES (a, t); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.15 my own break day today: the check-in cancels it and counts: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '10/10/0/0/0/false/ok = 10');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.15 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      s := pg_temp.team(a, b); UPDATE team_streaks SET current_streak = 3, last_workout_date = t - 1 WHERE id = s;
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.16 buddy not in: my check-in does not close the day: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '0/0/0/0/0/false/day_not_closed = 0');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.16 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 6, t - 2); INSERT INTO break_day_usage (user_id, break_date) VALUES (a, t - 1); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.17 a gap covered by my break keeps the streak: 6 to 7, milestone: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '60/10/0/50/0/false/ok = 60');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.17 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 6, t - 3); PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.18 an uncovered gap restarts at 1: no milestone: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '10/10/0/0/0/false/ok = 10');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.18 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      PERFORM pg_temp.cmt(a, 3, t - 1); s := pg_temp.team(a, b);
+      UPDATE team_streaks SET current_streak = 3, last_workout_date = t - 1 WHERE id = s;
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.19 one team closes, another waits for its buddy: total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '10/10/0/0/0/false/ok = 10');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.19 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    e := pg_temp.o1(); c := pg_temp.uc(); t := pg_temp.day(e);
+    PERFORM pg_temp.solo(e);
+    DELETE FROM coin_transactions WHERE user_id = e AND transaction_type = 'invite_bonus';
+    INSERT INTO invites (inviter_id, status, created_at, accepted_at, accepted_by)
+    VALUES (c, 'accepted', (SELECT created_at FROM auth.users WHERE id = e) - interval '1 minute', now(), e);
+    PERFORM pg_temp.cmt(e, 3, t - 1); PERFORM pg_temp.sess(e);
+    r := r || pg_temp.is('G17.20 welcome bonus on the first credited row, listed apart: total/base/coop/milestone/invite/capped/reason = paid',
+                         pg_temp.pv(e), '30/10/0/0/20/false/ok = 30');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.20 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+    s := pg_temp.team(a, b); UPDATE team_streaks SET current_streak = 3, last_workout_date = t - 1 WHERE id = s;
+    PERFORM pg_temp.sess(a);
+    n := pg_temp.pv(a);
+    ca := pg_temp.coins(a);
+    PERFORM pg_temp.sess(b); PERFORM pg_temp.fin(b);
+    r := r || pg_temp.is('G17.21 state 5: my check-in left the day open; the buddy closes it later and I am paid base + co-op: mine/later',
+                         n || ' / ' || (pg_temp.coins(a) - ca), '0/0/0/0/0/false/day_not_closed = 0 / 15');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.21 crashed: ' || SQLERRM);
+  END;
+  BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+    s := pg_temp.cmt(a, 6, t - 1); PERFORM pg_temp.sess(a);
+    n := (SELECT count(*) FROM daily_team_checkins) || ':' || (SELECT count(*) FROM coin_transactions) || ':' || (SELECT count(*) FROM xp_transactions)
+         || ':' || pg_temp.coins(a) || ':' || (SELECT current_streak || '/' || last_workout_date FROM team_streaks WHERE id = s)
+         || ':' || (SELECT count(*) FROM active_checkin_sessions WHERE user_id = a);
+    j := pg_temp.js(pg_temp.u(a, 'SELECT public.preview_checkin_coins()::text'));
+    j2 := pg_temp.js(pg_temp.u(a, 'SELECT public.preview_checkin_coins()::text'));
+    r := r || pg_temp.ok('G17.22 the preview writes nothing and answers the same twice',
+                         n = (SELECT count(*) FROM daily_team_checkins) || ':' || (SELECT count(*) FROM coin_transactions) || ':' || (SELECT count(*) FROM xp_transactions)
+                             || ':' || pg_temp.coins(a) || ':' || (SELECT current_streak || '/' || last_workout_date FROM team_streaks WHERE id = s)
+                             || ':' || (SELECT count(*) FROM active_checkin_sessions WHERE user_id = a)
+                         AND j = j2 AND (j->>'total') = '60', j::text);
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.22 crashed: ' || SQLERRM);
+  END;
+  r := r || pg_temp.ok('G17.23 the copies point at each other: COMMENTs on _recompute_team_streak and _fulfil_invite_reward, the preview names both',
+                       obj_description('public._recompute_team_streak(uuid,date)'::regprocedure, 'pg_proc') LIKE '%preview_checkin_coins%'
+                       AND obj_description('public._fulfil_invite_reward()'::regprocedure, 'pg_proc') LIKE '%preview_checkin_coins%'
+                       AND pg_temp.def('public.preview_checkin_coins()') LIKE '%_recompute_team_streak%'
+                       AND pg_temp.def('public.preview_checkin_coins()') LIKE '%_fulfil_invite_reward%');
+  r := r || pg_temp.ok('G17.24 one place for the money rules: both payers call _checkin_reward_rules, neither holds the amounts',
+                       pg_temp.def('public._apply_checkin_rewards(uuid,uuid,date)') LIKE '%public._checkin_reward_rules(%'
+                       AND pg_temp.def('public.preview_checkin_coins()') LIKE '%public._checkin_reward_rules(%'
+                       AND pg_temp.def('public._apply_checkin_rewards(uuid,uuid,date)') NOT LIKE '%:= 250%'
+                       AND pg_temp.def('public.preview_checkin_coins()') NOT LIKE '%:= 250%');
 
   RAISE EXCEPTION E'SUITE_RESULTS\n%', array_to_string(r, E'\n');
 END
