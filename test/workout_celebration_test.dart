@@ -1,8 +1,14 @@
 import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_buddy_app/pages/finish_flow.dart';
+import 'package:gym_buddy_app/services/coach_max_service.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
+import 'package:gym_buddy_app/widgets/avatars/animated_bear.dart';
 import 'package:gym_buddy_app/widgets/avatars/animated_coach_max.dart';
+import 'package:gym_buddy_app/widgets/avatars/avatar_rig.dart';
+import 'package:gym_buddy_app/widgets/streak_badge.dart';
+import 'package:gym_buddy_app/widgets/workout_schedule_card.dart' show Person;
 import 'package:gym_buddy_app/widgets/workout_celebration.dart';
 import 'package:gym_buddy_app/widgets/workout_checkin_sheet.dart'
     show kCoachMaxAiNote;
@@ -44,12 +50,14 @@ Future<({Future<void> done})> _show(
   String type = 'Cardio',
   int? duration = 45,
   String? buddy,
+  CelebrationBuddy? pair,
 }) async {
   final done = WorkoutCelebration.show(
     ctx,
     workoutType: type,
     duration: duration,
     buddyName: buddy,
+    buddy: pair,
   );
   await t.pump();
   return (done: done);
@@ -68,6 +76,46 @@ Future<void> _fadeOut(WidgetTester t) async {
 }
 
 final _note = find.text(kCoachMaxAiNote);
+final _flame = find.byKey(const ValueKey('celebration-flame'));
+final _sparks = find.byKey(const ValueKey('celebration-sparks'));
+Finder _frame(String who) => find.byKey(ValueKey('celebration-frame-$who'));
+Finder _head(String who) => find.byKey(ValueKey('celebration-head-$who'));
+
+/// The visible count inside the flame badge, or null when it shows none.
+String? _count(WidgetTester t) {
+  final texts = find.descendant(of: _flame, matching: find.byType(Text));
+  // The AnimatedSwitcher keeps the outgoing count while it fades; only its
+  // fades count here, not the card's or the badge's entrance.
+  final shown = [
+    for (final e in texts.evaluate())
+      if (t
+          .widgetList<FadeTransition>(
+            find.descendant(
+              of: _flame,
+              matching: find.ancestor(
+                of: find.byWidget(e.widget),
+                matching: find.byType(FadeTransition),
+              ),
+            ),
+          )
+          .every((f) => f.opacity.value > 0.99))
+        (e.widget as Text).data,
+  ];
+  return shown.isEmpty ? null : shown.single;
+}
+
+BoxDecoration _decoration(WidgetTester t, String who) =>
+    t.widget<Container>(_frame(who)).decoration! as BoxDecoration;
+
+const _blue = Color(0xFF60A5FA);
+const _pair = CelebrationBuddy(
+  id: 'u2',
+  avatarId: 'wolf', // no rig yet: the bear
+  colour: _blue,
+  myAvatarId: 'bear',
+  streak: 13,
+  streakBefore: 12,
+);
 final _arcs = find.byKey(const ValueKey('celebration-arcs'));
 final _equaliser = find.byKey(const ValueKey('celebration-equaliser'));
 
@@ -337,5 +385,272 @@ void main() {
     final drain = tester.getRect(find.byKey(const ValueKey('celebration-drain')));
     expect(note.bottom, lessThan(drain.top));
     await _close(tester);
+  });
+
+  group('buddy variant', () {
+    testWidgets(
+      'two frames in each colour, a null colour falls back, an unknown avatar is the bear',
+      (tester) async {
+        final ctx = await _app(tester);
+        await _show(tester, ctx, pair: _pair);
+        await tester.pump(const Duration(seconds: 3));
+        final fallback = AppColors.of(ctx).claySurfaceLight;
+
+        final mine = _decoration(tester, 'me');
+        expect((mine.border! as Border).top.color, fallback);
+        expect(mine.boxShadow, isNull);
+        final theirs = _decoration(tester, 'buddy');
+        expect((theirs.border! as Border).top.color, _blue);
+        expect((theirs.border! as Border).top.width, 3);
+        expect(theirs.boxShadow!.single.color, _blue.withValues(alpha: 0.35));
+        expect(theirs.boxShadow!.single.blurRadius, 14);
+        expect(theirs.color, const BearRig().tint);
+
+        final bear = const BearRig().painter(AvatarMood.happy, const RigPose());
+        for (final who in ['me', 'buddy']) {
+          final paint = tester.widget<CustomPaint>(_head(who));
+          expect(paint.painter.runtimeType, bear.runtimeType, reason: who);
+        }
+        expect(find.byType(AnimatedCoachMax), findsNothing);
+        await _close(tester);
+      },
+    );
+
+    test(
+      'the rig registry: Coach Max has his own, anything else is the bear',
+      () {
+        expect(rigFor('coach_max'), isA<CoachMaxRig>());
+        for (final id in ['bear', 'wolf', 'avatar_1', null]) {
+          expect(rigFor(id), isA<BearRig>(), reason: '$id');
+        }
+      },
+    );
+
+    testWidgets(
+      'the badge shows the previous count, then the new one at 1.6 s',
+      (tester) async {
+        final ctx = await _app(tester);
+        await _show(tester, ctx, pair: _pair);
+        await tester.pump(const Duration(milliseconds: 1500));
+        expect(_count(tester), '12');
+        // The tick at 1.6 s, then its 250 ms cross-fade.
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(_count(tester), '13');
+        expect(tester.widget<StreakBadge>(_flame).celebrate, isFalse);
+        await _close(tester);
+      },
+    );
+
+    testWidgets('equal counts do not tick; a milestone keeps the burst', (
+      tester,
+    ) async {
+      final ctx = await _app(tester);
+      await _show(
+        tester,
+        ctx,
+        pair: const CelebrationBuddy(id: 'u2', streak: 13, streakBefore: 13),
+      );
+      expect(tester.widget<StreakBadge>(_flame).tickFrom, isNull);
+      for (final at in [Duration.zero, const Duration(seconds: 2)]) {
+        await tester.pump(at);
+        expect(_count(tester), '13');
+      }
+      await _close(tester);
+
+      await _show(
+        tester,
+        ctx,
+        pair: const CelebrationBuddy(id: 'u2', streak: 7, streakBefore: 6),
+      );
+      final badge = tester.widget<StreakBadge>(_flame);
+      expect((badge.tickFrom, badge.celebrate), (6, true));
+      await tester.pump(const Duration(seconds: 3));
+      await _close(tester);
+    });
+
+    testWidgets('missing streak data hides the number', (tester) async {
+      final ctx = await _app(tester);
+      await _show(tester, ctx, pair: const CelebrationBuddy(id: 'u2'));
+      await tester.pump(const Duration(seconds: 3));
+      expect(_flame, findsOneWidget);
+      expect(_count(tester), isNull);
+      final label = tester.widget<Semantics>(
+        find.descendant(of: _flame, matching: find.byType(Semantics)).first,
+      );
+      expect(label.properties.label, 'Streak');
+      await _close(tester);
+    });
+
+    testWidgets(
+      'a Coach Max partner or no buddy is the solo card with the AI note; the buddy card has none',
+      (tester) async {
+        final ctx = await _app(tester);
+        for (final pair in [
+          null,
+          const CelebrationBuddy(id: CoachMaxService.coachMaxId, streak: 4),
+        ]) {
+          await _show(tester, ctx, buddy: 'Sam', pair: pair);
+          await tester.pump(const Duration(seconds: 3));
+          expect(find.byType(AnimatedCoachMax), findsOneWidget);
+          expect(_note, findsOneWidget);
+          expect(_flame, findsNothing);
+          expect(
+            find.text('Great workout with Sam. The streak keeps growing.'),
+            findsOneWidget,
+          );
+          await _close(tester);
+        }
+
+        await _show(tester, ctx, buddy: 'Sam', pair: _pair);
+        await tester.pump(const Duration(seconds: 3));
+        expect(_note, findsNothing);
+        expect(
+          find.text('You and your buddy kept the streak going.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Great workout with'), findsNothing);
+        // Continue is still the last text, after the buddy line.
+        expect(
+          tester.widgetList<Text>(find.byType(Text)).last.data,
+          'Continue',
+        );
+        await _close(tester);
+      },
+    );
+
+    testWidgets(
+      'reduced motion: the final count at once, painted once, no sparks or confetti',
+      (tester) async {
+        final ctx = await _app(tester, reduce: true);
+        await _show(tester, ctx, pair: _pair);
+        expect(_count(tester), '13');
+        final badge = tester.widget<StreakBadge>(_flame);
+        expect(badge.tickFrom, isNull);
+        expect(badge.breathe, isNull);
+        expect(_sparks, findsNothing);
+        expect(find.byType(ConfettiWidget), findsNothing);
+        final first = {
+          for (final who in ['me', 'buddy'])
+            who: tester.widget<CustomPaint>(_head(who)).painter,
+        };
+        // Through the badge's beat and the hop: nothing rebuilds the heads.
+        for (final at in [
+          const Duration(milliseconds: 1700),
+          const Duration(seconds: 1),
+        ]) {
+          await tester.pump(at);
+          expect(_count(tester), '13');
+          for (final who in first.keys) {
+            expect(
+              identical(
+                tester.widget<CustomPaint>(_head(who)).painter,
+                first[who],
+              ),
+              isTrue,
+              reason: who,
+            );
+          }
+        }
+        expect(find.byKey(const ValueKey('celebration-drain')), findsOneWidget);
+        await _close(tester);
+      },
+    );
+
+    testWidgets(
+      'at 1.3x text on a 412x915 screen Continue clears the drain bar',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final ctx = await _app(tester, textScale: 1.3);
+        await _show(tester, ctx, type: 'Upper Body', duration: 95, pair: _pair);
+        await tester.pump(const Duration(seconds: 3));
+        expect(tester.takeException(), isNull);
+        final button = tester.getRect(find.text('Continue'));
+        final drain = tester.getRect(
+          find.byKey(const ValueKey('celebration-drain')),
+        );
+        expect(button.bottom, lessThan(drain.top));
+        await _close(tester);
+      },
+    );
+  });
+
+  group('buddy data at finish', () {
+    Map<String, dynamic> card({
+      String? other = 'u2',
+      bool creator = true,
+      bool ready = true,
+      bool cancelled = false,
+    }) => {
+      'i_am_creator': creator,
+      'other_person': other == null ? null : {'id': other},
+      if (creator) ...{
+        'buddy_ready': ready,
+        'buddy_cancelled': cancelled,
+      } else ...{
+        'creator_ready': ready,
+        'creator_cancelled': cancelled,
+      },
+    };
+
+    test(
+      'a buddy workout is a ready partner who has not left and is not Coach Max',
+      () {
+        expect(buddyWorkoutPartner(card()), 'u2');
+        expect(buddyWorkoutPartner(card(creator: false)), 'u2');
+        expect(buddyWorkoutPartner(card(other: null)), isNull);
+        expect(
+          buddyWorkoutPartner(card(other: CoachMaxService.coachMaxId)),
+          isNull,
+        );
+        expect(buddyWorkoutPartner(card(ready: false)), isNull);
+        expect(buddyWorkoutPartner(card(cancelled: true)), isNull);
+        // My own flags never count for the partner.
+        expect(
+          buddyWorkoutPartner({
+            'i_am_creator': true,
+            'other_person': {'id': 'u2'},
+            'creator_ready': true,
+          }),
+          isNull,
+        );
+      },
+    );
+
+    test(
+      'the streak comes from the finish result by streak id and ticks only when it moved up',
+      () {
+        const me = Person(avatarId: 'bear', ring: Color(0xFFFF6F61));
+        const buddy = Person(avatarId: 'bear', ring: _blue);
+        FinishBuddy b([PairStreak? pair = (streakId: 's1', streak: 12)]) =>
+            (id: 'u2', me: me, buddy: buddy, pair: pair);
+        Map<String, dynamic> res(
+          int n, {
+          bool updated = true,
+          String id = 's1',
+        }) => {
+          'teams': [
+            {'streak_id': 'other', 'updated': true, 'new_streak': 99},
+            {'streak_id': id, 'updated': updated, 'new_streak': n},
+          ],
+        };
+        (int?, int?) streak(FinishBuddy f, Map<String, dynamic> r) {
+          final c = celebrationBuddy(f, r);
+          return (c.streak, c.streakBefore);
+        }
+
+        expect(streak(b(), res(13)), (13, 12));
+        expect(streak(b(), res(13, updated: false)), (13, null));
+        expect(streak(b(), res(1)), (1, null)); // a reset never ticks down
+        expect(streak(b(), res(13, id: 'gone')), (null, null));
+        expect(streak(b(null), res(13)), (null, null));
+        expect(streak(b(), const {}), (null, null));
+
+        final c = celebrationBuddy(b(), res(13));
+        expect((c.id, c.myColour, c.colour), ('u2', me.ring, buddy.ring));
+      },
+    );
   });
 }
