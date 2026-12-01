@@ -53,8 +53,11 @@ const coachLineInterval = Duration(minutes: 7);
 /// from the goal on it switches to the after-goal lines at once and counts
 /// from the goal. Consecutive buckets step to the next line in the pool, so
 /// the same line never shows twice in a row.
-String coachLineAt(Duration elapsed,
-    {required int goalMinutes, required int seed}) {
+String coachLineAt(
+  Duration elapsed, {
+  required int goalMinutes,
+  required int seed,
+}) {
   final goal = Duration(minutes: goalMinutes);
   final reached = elapsed.inMinutes >= goalMinutes;
   final pool = reached ? kCoachLinesAfter : kCoachLinesBefore;
@@ -543,8 +546,11 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     final e = widget.elapsed.value;
     if (e == null) return false;
     final reached = e.inMinutes >= widget.goalMinutes;
-    final line =
-        coachLineAt(e, goalMinutes: widget.goalMinutes, seed: widget.seed);
+    final line = coachLineAt(
+      e,
+      goalMinutes: widget.goalMinutes,
+      seed: widget.seed,
+    );
     if (_ready && reached == _reached && line == _line) return false;
     if (!_ready) {
       _ready = true;
@@ -600,6 +606,10 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     final c = AppColors.of(context);
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final type = widget.workoutType?.trim() ?? '';
+    // Rotation or a text-size change moves the ring: depend on both, so the
+    // sheet rebuilds and the ripples are re-centred after layout.
+    MediaQuery.sizeOf(context);
+    MediaQuery.textScalerOf(context);
     WidgetsBinding.instance.addPostFrameCallback(_measureRing);
 
     return Container(
@@ -976,7 +986,9 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                               opacity: anim.value,
                               child: Transform.translate(
                                 offset: Offset(
-                                    0, (incoming ? 8 : -6) * (1 - anim.value)),
+                                  0,
+                                  (incoming ? 8 : -6) * (1 - anim.value),
+                                ),
                                 child: child,
                               ),
                             ),
@@ -1158,40 +1170,45 @@ class _FinishButtonState extends State<_FinishButton> {
               ),
             ],
           ),
-          child: Material(
-            color: fill,
-            borderRadius: radius,
-            child: InkWell(
+          child: Semantics(
+            container: true,
+            button: true,
+            enabled: widget.enabled,
+            child: Material(
+              color: fill,
               borderRadius: radius,
-              onTap: widget.enabled ? widget.onPressed : null,
-              onHighlightChanged: (v) => setState(() => _pressed = v),
-              child: SizedBox(
-                height: 54,
-                width: double.infinity,
-                child: Center(
-                  child: widget.busy
-                      ? SizedBox.square(
-                          dimension: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: ink,
-                          ),
-                        )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.flag_rounded, size: 20, color: ink),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Finish workout',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: ink,
-                              ),
+              child: InkWell(
+                borderRadius: radius,
+                onTap: widget.enabled ? widget.onPressed : null,
+                onHighlightChanged: (v) => setState(() => _pressed = v),
+                child: SizedBox(
+                  height: 54,
+                  width: double.infinity,
+                  child: Center(
+                    child: widget.busy
+                        ? SizedBox.square(
+                            dimension: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: ink,
                             ),
-                          ],
-                        ),
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.flag_rounded, size: 20, color: ink),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Finish workout',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             ),

@@ -9,7 +9,9 @@ Branch `p2e-checkin-redesign` from `p2e-palette`, local commits only. Approved b
 - every other human member has a check-in or an uncancelled break today (Coach Max never counts, so a Coach Max team moves on my check-in alone),
 - and the last complete day was yesterday, or the streak is 0 (it then starts at 1).
 
-Anything else counts as unchanged. One known under-count: a gap fully covered by break days is valid on the server (+1) but shows unchanged here, because the client does not hold the break history for every member. It never over-counts.
+Anything else counts as unchanged. Checked against the code paths: the user's check-in goes through `_credit_checkin`, which first cancels the user's own break for that day ("working out cancels today's break"), inserts the check-in and runs `_recompute_team_streak`. On a Coach Max team that alone closes the day, and the bot's later `_finish_coach_max_checkin` just gets `already_today`. Two known limits, neither of which shows a +1 the server will not give:
+- A gap fully covered by break days is valid on the server (+1) but shows unchanged here, because the client does not hold every member's break history.
+- A streak that is already broken but not yet reset by the hourly `reconcile_stale_streaks` still shows its old number (the dashboard shows the same number) until the job runs.
 
 **b) Coins.** Not knowable on the client. `_apply_checkin_rewards` pays 10 base plus 5 co-op per team only if a partner already checked in, adds milestone coins at 7/30/100 under their own 300 cap, and clamps everything to a 100-coin daily cap counted from the server's transaction history for that credit day, across all teams. The tile shows the toll icon with "Coins" over "on finish" and no number. There is also no post-finish state in the sheet: `_completeCheckIn` pops the sheet before `onCheckInComplete` runs, so the real number never reaches it (the dashboard's confirmation is where results show).
 
@@ -63,6 +65,8 @@ If the 7a shows jank, name the moment (opening, breathing, goal moment); `dumpsy
 4. `bbd3f8a` Add the check-in sheet motion, goal moment, ripple background and reduced-motion rules
 5. `8ab5d7f` Rotate Coach Max check-in lines every 7 minutes of session time
 6. `d0bc6ac` Test the check-in sheet states, goal moment, reduced motion, line rotation and streak preview
+7. `f88222b` Add the check-in sheet redesign report and mark the audit item done
+8. (this commit) Finish button semantics, ripple re-centring on rotation or text size, report corrections
 
 ## Build and install (owner)
 
@@ -72,6 +76,17 @@ flutter build apk --release --target-platform android-arm64 --obfuscate --split-
 ```bash
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
+
+`build/symbols` was overwritten by this build. If an earlier shipped build's symbols live only there, they are gone; per `dev/release_build.md` they should already be archived elsewhere. This APK is a test build, not one to ship.
+
+## Owner eyeball list (Emerald Ink, Pixel 7a)
+
+1. Open the sheet with a fresh workout: the ring draws in, the timer fades in, the colon blinks, Coach Max floats, the ripples breathe.
+2. Reopen during a session past the goal: goal state at once, no burst.
+3. Stay open across the goal minute: colour shift, pulse, sparks, hop, tile pop, Finish glow starts.
+4. Lock the phone for several minutes with the sheet open, then unlock: the ripples still draw (cached textures) and the timer catches up.
+5. Settings, Accessibility, Remove animations on: no ring draw-in, pulse, sparks, glow, flame or colon blink, and the ripples are still. Coach Max floats; his face is still, as on the dashboard.
+6. Rotate the phone with the sheet open: the ripples stay centred on the ring.
 
 ## Owner questions
 
