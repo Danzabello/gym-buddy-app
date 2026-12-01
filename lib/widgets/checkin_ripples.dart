@@ -29,8 +29,9 @@ class CheckInRipples extends StatefulWidget {
   /// Shadow band colour (black at 24%).
   final Color shadow;
 
-  /// Glint colour, alpha included. Repaints when it changes.
-  final ValueListenable<Color> glint;
+  /// Glint colour, alpha included; none drawn while null. Repaints when it
+  /// changes.
+  final ValueListenable<Color?> glint;
 
   /// 0 to 1, drawn as scale 1.0 to 1.05 about [center].
   final Animation<double> breathe;
@@ -137,7 +138,7 @@ class _RipplePainter extends CustomPainter {
   final double ratio;
   final Color shadow;
   final ValueListenable<Offset?> center;
-  final ValueListenable<Color> glint;
+  final ValueListenable<Color?> glint;
   final Animation<double> breathe;
 
   @override
@@ -158,11 +159,14 @@ class _RipplePainter extends CustomPainter {
         dst,
         paint);
     draw(cache.shadowImage!, Paint()..filterQuality = FilterQuality.low);
-    draw(
-        cache.glintImage!,
-        Paint()
-          ..filterQuality = FilterQuality.low
-          ..colorFilter = ColorFilter.mode(glint.value, BlendMode.srcIn));
+    final tint = glint.value;
+    if (tint != null) {
+      draw(
+          cache.glintImage!,
+          Paint()
+            ..filterQuality = FilterQuality.low
+            ..colorFilter = ColorFilter.mode(tint, BlendMode.srcIn));
+    }
     canvas.restore();
   }
 
