@@ -1,6 +1,6 @@
 # Check-in coin preview (2026-12-01)
 
-Branch `p2e-checkin-redesign`, local commits only. Route B (owner decision 2026-12-01). Migration `supabase/migrations/20261201120000_checkin_coin_preview.sql`, NOT applied. Rollback `dev/rollback_20261201120000.sql`.
+Branch `p2e-checkin-redesign`, local commits only. Route B (owner decision 2026-12-01). Migration `supabase/migrations/20261201120000_checkin_coin_preview.sql`, applied to live 2026-12-01 (see Applied below). Rollback `dev/rollback_20261201120000.sql`.
 
 ## Rules implemented (one place: `_checkin_reward_rules`)
 1. Credit day: the caller's local date at the session start (`_credit_day`); only a session started at most 3h30 ago, not tied to a workout the caller left, is credited (FIN-1). The 15-minute floor is not in the preview: the sheet locks Finish until its goal.
@@ -29,6 +29,9 @@ Security: lint 0029 already lists 35 SECURITY DEFINER functions callable by `aut
 4. Verify: `dev/hygiene/suite/run.sh` (expect 301 PASS), `supabase migration list` (version on both sides), advisors as above.
 5. Merge the branch (or at least 2b67224 and 752f2c1) into main soon after, so main's `supabase/migrations/` and suite match live history.
 6. If anything is wrong: `supabase db query --linked -f dev/rollback_20261201120000.sql`; do not run `migration repair --status reverted` (CLAUDE.md), decide how history records it.
+
+## Applied (2026-12-01)
+On the owner's go-ahead the dry run already said "Remote database is up to date": the version was in live history with 11 recorded statements and no `created_by`, the shape a `supabase db push` writes, pushed between the earlier dry run (which listed it as pending) and the go-ahead. Nothing was applied twice and history was not touched. Verified on live: `dev/hygiene/suite/run.sh` 301 PASS, 0 FAIL; the bodies of `_apply_checkin_rewards`, `_checkin_reward_rules` and `preview_checkin_coins` are identical to the migration file; `supabase migration list` shows 20261201120000 on both sides; advisors show only `preview_checkin_coins` added under lint 0029 (35 to 36), performance unchanged. Until this branch is merged, main has neither the file nor the G0.2 re-pin, so the suite on main fails G0.2.
 
 ## Coin tile (approved board "Check-in sheet: coin tile states")
 Unknown, loading, failed, no session, no teams: "Coins" / "on finish". Known > 0: "+N" / "on finish" in the streak style. Daily limit: "Limit reached" / "today", dimmed (subtleText text and icon). Already counted: "Already counted" / "today", dimmed. Day not closed: "Coins" / "when buddy is in". 200 ms cross-fade, instant under reduced motion. Screen readers hear one phrase ("15 coins on finish").
