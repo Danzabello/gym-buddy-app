@@ -42,6 +42,27 @@ const List<String> kCoachLinesAfter = [
   'Superstar! Goal smashed!',
 ];
 
+/// Coach Max says a new line every this much session time.
+const coachLineInterval = Duration(minutes: 7);
+
+/// The line Coach Max says [elapsed] into a session with [seed] (fixed per
+/// session). A pure function of session time, like `pickCoachTip`: pausing or
+/// reopening the sheet can neither repeat nor skip a line.
+///
+/// Before the goal it counts [coachLineInterval]s from the session start;
+/// from the goal on it switches to the after-goal lines at once and counts
+/// from the goal. Consecutive buckets step to the next line in the pool, so
+/// the same line never shows twice in a row.
+String coachLineAt(Duration elapsed,
+    {required int goalMinutes, required int seed}) {
+  final goal = Duration(minutes: goalMinutes);
+  final reached = elapsed.inMinutes >= goalMinutes;
+  final pool = reached ? kCoachLinesAfter : kCoachLinesBefore;
+  final since = reached ? elapsed - goal : elapsed;
+  final bucket = since.inSeconds ~/ coachLineInterval.inSeconds;
+  return pool[(seed + bucket) % pool.length];
+}
+
 /// The session goal in minutes. Never below 15: the server rejects
 /// completions under 15 minutes (B-1).
 int checkInGoalMinutes(int? planned) => max(planned ?? 30, 15);
@@ -522,8 +543,8 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     final e = widget.elapsed.value;
     if (e == null) return false;
     final reached = e.inMinutes >= widget.goalMinutes;
-    final pool = reached ? kCoachLinesAfter : kCoachLinesBefore;
-    final line = pool[(e.inSeconds ~/ 300) % pool.length];
+    final line =
+        coachLineAt(e, goalMinutes: widget.goalMinutes, seed: widget.seed);
     if (_ready && reached == _reached && line == _line) return false;
     if (!_ready) {
       _ready = true;
@@ -938,10 +959,32 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                   const SizedBox(height: 1),
                   Expanded(
                     child: ClipRect(
-                      child: Align(
-                        alignment: Alignment.topLeft,
+                      // The old line rises 6 px and fades out while the new
+                      // one comes up from 8 px below, 250 ms in all.
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        layoutBuilder: (current, previous) => Stack(
+                          alignment: Alignment.topLeft,
+                          children: [...previous, ?current],
+                        ),
+                        transitionBuilder: (child, anim) {
+                          final incoming = child.key == ValueKey(_line);
+                          return AnimatedBuilder(
+                            animation: anim,
+                            child: child,
+                            builder: (context, child) => Opacity(
+                              opacity: anim.value,
+                              child: Transform.translate(
+                                offset: Offset(
+                                    0, (incoming ? 8 : -6) * (1 - anim.value)),
+                                child: child,
+                              ),
+                            ),
+                          );
+                        },
                         child: Text(
                           _line ?? '',
+                          key: ValueKey(_line),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
