@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -5,14 +6,44 @@ import '../pages/schedule_deps.dart';
 import '../services/handshake_service.dart';
 import 'dart:async';
 import 'dart:math';
+import 'avatars/animated_coach_max.dart';
+import 'avatars/coach_max_circle.dart';
 import 'confirm_slide_sheet.dart';
 import 'schedule_rows.dart' show otherPerson;
 import 'header_motion.dart';
 import '../theme/app_theme.dart';
+import 'workout_history_sheet.dart' show workoutTypeIcon;
 import 'workout_schedule_card.dart' show CardAction, Person;
 import 'package:gym_buddy_app/utils/debug_logger.dart';
 import 'package:gym_buddy_app/utils/run_once.dart';
 
+/// Coach Max's lines before the goal.
+const List<String> kCoachLinesBefore = [
+  'Keep pushing! Every minute counts towards your streak.',
+  'You\'re on fire! Stay strong and keep moving.',
+  'Energy flows where focus goes. You got this!',
+  'Champions are made when no one is watching.',
+  'Give it 100%! Your future self will thank you.',
+  'Launch yourself towards your goals!',
+  'Stay focused. Every rep counts.',
+  'Punch through! Strength awaits.',
+  'You\'re a star in the making!',
+  'Unleash the beast!',
+];
+
+/// Coach Max's lines once the goal is reached.
+const List<String> kCoachLinesAfter = [
+  'Goal reached! Amazing work!',
+  'You crushed your goal!',
+  'Royalty! Goal completed!',
+  'Medal-worthy performance!',
+  'Beast mode complete!',
+  'Superstar! Goal smashed!',
+];
+
+/// The session goal in minutes. Never below 15: the server rejects
+/// completions under 15 minutes (B-1).
+int checkInGoalMinutes(int? planned) => max(planned ?? 30, 15);
 
 /// Workout timer sheet for check-ins
 /// Tracks workout duration based on user's selected goal
@@ -77,55 +108,25 @@ class WorkoutCheckInSheet extends StatefulWidget {
   State<WorkoutCheckInSheet> createState() => _WorkoutCheckInSheetState();
 }
 
+/// The session side of the sheet: finds or starts the session row, keeps the
+/// elapsed time, finishes and cancels. The look lives in [CheckInSheetView].
 class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     with WidgetsBindingObserver {
   DateTime? _workoutStartTime;
   Timer? _timer;
-  Duration _elapsed = Duration.zero;
   bool _isCompleting = false;
   final _once = RunOnce();
 
-  // For background tracking
+  /// Session time; null until the session's start time is known. Only the
+  /// parts of the view that show time listen, so a tick rebuilds no more.
+  final _elapsed = ValueNotifier<Duration?>(null);
 
-  // Motivational messages that rotate
-  int _currentMessageIndex = 0;
-
-  static const List<(IconData, String)> _motivationalMessages = [
-    (Icons.fitness_center_rounded, 'Keep pushing! Every minute counts towards your streak.'),
-    (Icons.local_fire_department_rounded, 'You\'re on fire! Stay strong and keep moving.'),
-    (Icons.bolt_rounded, 'Energy flows where focus goes. You got this!'),
-    (Icons.sports_gymnastics_rounded, 'Champions are made when no one is watching.'),
-    (Icons.speed_rounded, 'Give it 100%! Your future self will thank you.'),
-    (Icons.rocket_launch_rounded, 'Launch yourself towards your goals!'),
-    (Icons.gps_fixed_rounded, 'Stay focused. Every rep counts.'),
-    (Icons.sports_mma_rounded, 'Punch through! Strength awaits.'),
-    (Icons.star_rounded, 'You\'re a star in the making!'),
-    (Icons.pets_rounded, 'Unleash the beast!'),
-  ];
-
-  static const List<(IconData, String)> _completedMessages = [
-    (Icons.local_fire_department_rounded, 'Goal reached! Amazing work!'),
-    (Icons.celebration_rounded, 'You crushed your goal!'),
-    (Icons.workspace_premium_rounded, 'Royalty! Goal completed!'),
-    (Icons.military_tech_rounded, 'Medal-worthy performance!'),
-    (Icons.fitness_center_rounded, 'Beast mode complete!'),
-    (Icons.star_rounded, 'Superstar! Goal smashed!'),
-  ];
-
-  (IconData, String) get _message => _hasReachedGoal
-      ? _completedMessages[_currentMessageIndex % _completedMessages.length]
-      : _motivationalMessages[_currentMessageIndex];
-
-  // Never below 15: the server rejects completions under 15 minutes (B-1).
-  int get _goalMinutes => max(widget.plannedDuration ?? 30, 15);
-  bool get _hasReachedGoal => _elapsed.inMinutes >= _goalMinutes;
+  int get _goalMinutes => checkInGoalMinutes(widget.plannedDuration);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _currentMessageIndex =
-        DateTime.now().millisecondsSinceEpoch % _motivationalMessages.length;
     _checkExistingWorkout();
   }
 
@@ -134,6 +135,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     _once.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _elapsed.dispose();
     super.dispose();
   }
 
@@ -149,6 +151,12 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     }
   }
 
+  void _setStart(DateTime start) {
+    _workoutStartTime = start;
+    if (mounted) setState(() {}); // the view's line seed is the start time
+    _updateElapsedTime();
+  }
+
   Future<void> _checkExistingWorkout() async {
     final userId = Supabase.instance.client.auth.currentUser?.id;
     if (userId == null) return;
@@ -161,8 +169,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
           .maybeSingle();
 
       if (existing != null && existing['started_at'] != null) {
-        _workoutStartTime = DateTime.parse(existing['started_at']);
-        _updateElapsedTime();
+        _setStart(DateTime.parse(existing['started_at']));
         _startTimer();
       } else {
         _startNewWorkout();
@@ -187,8 +194,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
           .maybeSingle();
 
       if (existing != null && existing['started_at'] != null) {
-        _workoutStartTime = DateTime.parse(existing['started_at']);
-        _updateElapsedTime();
+        _setStart(DateTime.parse(existing['started_at']));
         _startTimer();
         return;
       }
@@ -196,7 +202,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
       debugLog('⚠️ Race-guard check failed, starting fresh: $e');
     }
 
-    _workoutStartTime = DateTime.now();
+    _setStart(DateTime.now());
 
     try {
       // Save workout session WITH workout details for resume functionality
@@ -222,18 +228,8 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
   }
 
   void _updateElapsedTime() {
-    if (_workoutStartTime == null) return;
-
-    final newElapsed = DateTime.now().difference(_workoutStartTime!);
-    final newMessageIndex =
-        (newElapsed.inSeconds ~/ 300) % _motivationalMessages.length;
-
-    setState(() {
-      _elapsed = newElapsed;
-      if (newMessageIndex != _currentMessageIndex) {
-        _currentMessageIndex = newMessageIndex;
-      }
-    });
+    if (_workoutStartTime == null || !mounted) return;
+    _elapsed.value = DateTime.now().difference(_workoutStartTime!);
   }
 
   Future<void> _completeCheckIn() async {
@@ -285,14 +281,14 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     // ✅ FIRST: Check if this is a buddy workout by looking for workout_id
     String? workoutId;
     bool isBuddyWorkout = false;
-    
+
     try {
       final session = await Supabase.instance.client
           .from('active_checkin_sessions')
           .select('workout_id')
           .eq('user_id', userId)
           .maybeSingle();
-      
+
       workoutId = session?['workout_id'];
       isBuddyWorkout = workoutId != null;
     } catch (e) {
@@ -318,13 +314,14 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     }
     if (!mounted) return;
 
+    final elapsed = _elapsed.value ?? Duration.zero;
     final ran = await showConfirmSlideSheet(
       context,
       action: isBuddyWorkout ? CardAction.leave : CardAction.abandon,
       workout: workout,
       me: me,
       buddy: buddy,
-      progress: (_elapsed.inSeconds / Duration(minutes: _goalMinutes).inSeconds).clamp(0.0, 1.0),
+      progress: (elapsed.inSeconds / Duration(minutes: _goalMinutes).inSeconds).clamp(0.0, 1.0),
       run: () async {
         if (workoutId != null) {
           // Buddy workout: the server marks my side as left.
@@ -340,307 +337,185 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     if (ran && mounted) Navigator.pop(context, false);
   }
 
-  String _formatDuration(Duration duration) {
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds % 60;
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+  @override
+  Widget build(BuildContext context) {
+    return CheckInSheetView(
+      elapsed: _elapsed,
+      goalMinutes: _goalMinutes,
+      seed: (_workoutStartTime?.millisecondsSinceEpoch ?? 0) ~/ 1000,
+      workoutType: widget.workoutType,
+      completing: _isCompleting,
+      onFinish: _completeCheckIn,
+      onCancel: () => _once.run(_cancelWorkout),
+    );
+  }
+}
+
+/// The check-in sheet's look: Coach Max with his line, the workout, the timer,
+/// Finish. Holds no session state, so a test can drive it with a fake clock
+/// through [elapsed].
+class CheckInSheetView extends StatefulWidget {
+  const CheckInSheetView({
+    super.key,
+    required this.elapsed,
+    required this.goalMinutes,
+    required this.seed,
+    required this.onFinish,
+    required this.onCancel,
+    this.workoutType,
+    this.completing = false,
+  });
+
+  /// Session time; null while the session is still loading.
+  final ValueListenable<Duration?> elapsed;
+  final int goalMinutes;
+
+  /// Fixed per session (its start time), so a reopened sheet shows the same
+  /// line it showed before.
+  final int seed;
+  final String? workoutType;
+  final bool completing;
+  final VoidCallback onFinish;
+  final VoidCallback onCancel;
+
+  @override
+  State<CheckInSheetView> createState() => _CheckInSheetViewState();
+}
+
+class _CheckInSheetViewState extends State<CheckInSheetView> {
+  bool _reached = false;
+  String? _line;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.elapsed.addListener(_onTick);
+    _absorb();
   }
 
-  String _formatRemainingTime() {
-    final remaining = Duration(minutes: _goalMinutes) - _elapsed;
-    if (remaining.isNegative) return '0:00';
+  @override
+  void didUpdateWidget(CheckInSheetView old) {
+    super.didUpdateWidget(old);
+    if (old.elapsed != widget.elapsed) {
+      old.elapsed.removeListener(_onTick);
+      widget.elapsed.addListener(_onTick);
+    }
+    _absorb();
+  }
 
-    final minutes = remaining.inMinutes;
-    final seconds = remaining.inSeconds % 60;
-    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  @override
+  void dispose() {
+    widget.elapsed.removeListener(_onTick);
+    super.dispose();
+  }
+
+  /// Takes the latest elapsed time into the state the sheet shows; true when
+  /// that changed. A second tick alone changes nothing here.
+  bool _absorb() {
+    final e = widget.elapsed.value;
+    if (e == null) return false;
+    final reached = e.inMinutes >= widget.goalMinutes;
+    final pool = reached ? kCoachLinesAfter : kCoachLinesBefore;
+    final line = pool[(e.inSeconds ~/ 300) % pool.length];
+    if (reached == _reached && line == _line) return false;
+    _reached = reached;
+    _line = line;
+    return true;
+  }
+
+  void _onTick() {
+    if (_absorb()) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
-    final progress =
-        (_elapsed.inSeconds / (Duration(minutes: _goalMinutes).inSeconds))
-            .clamp(0.0, 1.0);
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final c = AppColors.of(context);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final type = widget.workoutType?.trim() ?? '';
 
-    // FIX: Use intrinsic height - only as tall as content needs
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: c.cardBackground,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, bottomPadding > 0 ? bottomPadding : 16),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
           child: Column(
-            mainAxisSize: MainAxisSize.min, // KEY: Only as tall as needed
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Handle bar
               Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 16),
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
+                  color: c.claySurfaceLight,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-
-              // Header with workout type
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: _hasReachedGoal
-                        ? [Colors.green[400]!, Colors.green[600]!]
-                        : [Colors.orange[400]!, Colors.orange[600]!],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (_hasReachedGoal ? Colors.green : Colors.orange)
-                          .withValues(alpha: 0.3),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.workoutEmoji ?? '💪',
-                      style: const TextStyle(fontSize: 28),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.workoutType ?? 'Workout',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        Text(
-                          _hasReachedGoal
-                              ? '✓ Goal reached!'
-                              : 'Goal: $_goalMinutes min',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.white.withValues(alpha: 0.9),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Timer display
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 32),
-                decoration: BoxDecoration(
-                  color: Colors.grey[50],
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: _hasReachedGoal
-                        ? Colors.green.withValues(alpha: 0.3)
-                        : Colors.grey.withValues(alpha: 0.2),
-                    width: 2,
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      _formatDuration(_elapsed),
-                      style: TextStyle(
-                        fontSize: 56, // Slightly smaller
-                        fontWeight: FontWeight.w700,
-                        color: _hasReachedGoal ? Colors.green[700] : Colors.grey[800],
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        letterSpacing: 2,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Progress bar
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 8,
-                        backgroundColor: Colors.grey[200],
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          _hasReachedGoal ? Colors.green[500]! : Colors.orange[500]!,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _hasReachedGoal
-                          ? 'Goal reached. Ready to check in.'
-                          : '${_formatRemainingTime()} until goal',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: _hasReachedGoal ? Colors.green[700] : Colors.grey[600],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
+              const SizedBox(height: 14),
+              _coachRow(c, onSurface),
               const SizedBox(height: 16),
-
-              // Motivational message
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 500),
-                child: Container(
-                  key: ValueKey<int>(_hasReachedGoal ? -1 : _currentMessageIndex),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: _hasReachedGoal ? Colors.green[50] : Colors.blue[50],
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: _hasReachedGoal
-                          ? Colors.green.withValues(alpha: 0.2)
-                          : Colors.blue.withValues(alpha: 0.2),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [
-                              AppColors.of(context).claySurfaceLight,
-                              AppColors.of(context).claySurface,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                        ),
-                        child: Icon(
-                          _message.$1,
-                          size: 24,
-                          color: _hasReachedGoal
-                              ? AppColors.of(context).warn
-                              : Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          _message.$2,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: _hasReachedGoal
-                                ? Colors.green[900]
-                                : Colors.blue[900],
-                            height: 1.3,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // Info message - more compact
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.info_outline, color: Colors.grey[500], size: 16),
-                  const SizedBox(width: 8),
+                  Icon(workoutTypeIcon(type), size: 16, color: c.subtleText),
+                  const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'Timer runs in background. Close this and continue using the app!',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey[600],
-                      ),
+                      type.isEmpty ? 'WORKOUT' : type.toUpperCase(),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      maxLines: 2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1,
+                        color: c.subtleText,
+                      ),
                     ),
                   ),
                 ],
               ),
-
-              const SizedBox(height: 20),
-
-              // Complete button - LOCKED until goal reached!
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: (_hasReachedGoal && !_isCompleting) ? _completeCheckIn : null,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _hasReachedGoal ? Colors.green[600] : Colors.grey[400],
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+              const SizedBox(height: 10),
+              ValueListenableBuilder<Duration?>(
+                valueListenable: widget.elapsed,
+                builder: (context, e, _) {
+                  final d = e ?? Duration.zero;
+                  return Text(
+                    '${d.inMinutes.toString().padLeft(2, '0')}:'
+                    '${(d.inSeconds % 60).toString().padLeft(2, '0')}',
+                    style: TextStyle(
+                      fontSize: 42,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -1,
+                      color: onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    elevation: _hasReachedGoal ? 2 : 0,
-                    shadowColor: Colors.green.withValues(alpha: 0.4),
-                    disabledBackgroundColor: Colors.grey[300],
-                    disabledForegroundColor: Colors.grey[600],
-                  ),
-                  child: _isCompleting
-                      ? const SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              _hasReachedGoal ? Icons.check_circle : Icons.lock,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              _hasReachedGoal 
-                                  ? 'Complete Check-In' 
-                                  : 'Complete Goal to Check In',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
+                  );
+                },
               ),
-
-              const SizedBox(height: 4),
-
-              // Cancel button - tighter spacing
+              Text(
+                _reached ? 'goal reached' : 'of ${widget.goalMinutes} min goal',
+                style: TextStyle(fontSize: 12, color: c.subtleText),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed:
+                    (_reached && !widget.completing) ? widget.onFinish : null,
+                child: const Text('Finish workout'),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Timer runs in background. Close this and continue using the app!',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: c.subtleText),
+              ),
               TextButton(
-                onPressed: () => _once.run(_cancelWorkout),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                ),
+                onPressed: widget.onCancel,
                 child: Text(
                   'Cancel Workout',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[500],
-                  ),
+                  style: TextStyle(fontSize: 13, color: c.subtleText),
                 ),
               ),
             ],
@@ -649,5 +524,79 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
       ),
     );
   }
-}
 
+  /// Coach Max (56 px, warn ring in progress, success at the goal) and his
+  /// speech bubble. The bubble's height is fixed, so a new line never moves
+  /// the layout.
+  Widget _coachRow(AppColors c, Color onSurface) {
+    return SizedBox(
+      height: 62,
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: coachMaxCircleDecoration(context),
+            foregroundDecoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border:
+                  Border.all(color: _reached ? c.success : c.warn, width: 2),
+            ),
+            child: const ClipOval(child: AnimatedCoachMax(size: 56)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Container(
+              height: 62,
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+              decoration: BoxDecoration(
+                color: c.claySurface,
+                border: Border.all(color: c.claySurfaceLight),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(16),
+                  topRight: Radius.circular(16),
+                  bottomRight: Radius.circular(16),
+                  bottomLeft: Radius.circular(4),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'COACH MAX',
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.0,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: c.subtleText,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Expanded(
+                    child: ClipRect(
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: Text(
+                          _line ?? '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                            color: onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

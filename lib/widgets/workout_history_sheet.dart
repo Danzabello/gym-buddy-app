@@ -316,7 +316,7 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
               color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(_getWorkoutIcon(workoutType), color: color, size: 24),
+            child: Icon(workoutTypeIcon(workoutType), color: color, size: 24),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -398,20 +398,21 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
   /// category.
   Color _getWorkoutColor(String type) =>
       workoutColor(type: type);
+}
 
-  IconData _getWorkoutIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'cardio':      return Icons.directions_run;
-      case 'strength':
-      case 'weights':     return Icons.fitness_center;
-      case 'upper body':  return Icons.accessibility_new;
-      case 'lower body':
-      case 'legs':
-      case 'leg day':     return Icons.directions_walk;
-      case 'full body':   return Icons.sports_gymnastics;
-      case 'hiit':        return Icons.flash_on;
-      case 'yoga':        return Icons.self_improvement;
-      default:            return Icons.sports;
-    }
+/// The Material icon for a workout type name; unknown names get a generic one.
+IconData workoutTypeIcon(String type) {
+  switch (type.toLowerCase()) {
+    case 'cardio':      return Icons.directions_run;
+    case 'strength':
+    case 'weights':     return Icons.fitness_center;
+    case 'upper body':  return Icons.accessibility_new;
+    case 'lower body':
+    case 'legs':
+    case 'leg day':     return Icons.directions_walk;
+    case 'full body':   return Icons.sports_gymnastics;
+    case 'hiit':        return Icons.flash_on;
+    case 'yoga':        return Icons.self_improvement;
+    default:            return Icons.sports;
   }
 }
