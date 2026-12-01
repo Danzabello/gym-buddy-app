@@ -715,22 +715,26 @@ class _ContinueButton extends StatelessWidget {
             ),
         ],
       ),
-      child: Material(
-        color: fill,
-        borderRadius: radius,
-        child: InkWell(
-          onTap: onPressed,
+      child: Semantics(
+        container: true,
+        button: true,
+        child: Material(
+          color: fill,
           borderRadius: radius,
-          child: SizedBox(
-            height: 50,
-            width: double.infinity,
-            child: Center(
-              child: Text(
-                'Continue',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: c.readableForeground(fill),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: radius,
+            child: SizedBox(
+              height: 50,
+              width: double.infinity,
+              child: Center(
+                child: Text(
+                  'Continue',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: c.readableForeground(fill),
+                  ),
                 ),
               ),
             ),

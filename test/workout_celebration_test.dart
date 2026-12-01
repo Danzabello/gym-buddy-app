@@ -157,6 +157,38 @@ void main() {
     expect(find.text('Continue'), findsNothing);
   });
 
+  testWidgets('Continue is announced as a button', (tester) async {
+    final ctx = await _app(tester);
+    final handle = tester.ensureSemantics();
+    await _show(tester, ctx);
+    await tester.pump(const Duration(seconds: 3));
+    expect(
+      tester.getSemantics(find.text('Continue')),
+      matchesSemantics(
+        label: 'Continue',
+        isButton: true,
+        hasTapAction: true,
+        hasFocusAction: true,
+        isFocusable: true,
+      ),
+    );
+    await _close(tester);
+    handle.dispose();
+  });
+
+  testWidgets('a teardown without hide releases isShowing and the future',
+      (tester) async {
+    final ctx = await _app(tester);
+    var finished = false;
+    final (:done) = await _show(tester, ctx);
+    done.then((_) => finished = true);
+    await tester.pumpWidget(const SizedBox());
+    expect(WorkoutCelebration.isShowing, isFalse);
+    expect(finished, isTrue);
+    // The stay timer was cancelled with it.
+    await tester.pump(kCelebrationStay);
+  });
+
   testWidgets('no emoji in any tier, with or without a buddy', (tester) async {
     final ctx = await _app(tester);
     final emoji = RegExp(
