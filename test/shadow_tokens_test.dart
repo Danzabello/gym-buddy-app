@@ -21,6 +21,7 @@ void main() {
       expect(c.shadowSoft04.toARGB32(), black(0.04).toARGB32());
       expect(c.shadowSoft05.toARGB32(), black(0.05).toARGB32());
       expect(c.shadowSoft12.toARGB32(), black(0.12).toARGB32());
+      expect(c.shadowSoft24.toARGB32(), black(0.24).toARGB32());
       expect(c.shadowSoft30.toARGB32(), black(0.3).toARGB32());
     });
   }
@@ -28,6 +29,7 @@ void main() {
   test('copyWith and lerp keep the shadow tokens', () {
     final a = skins['emeraldInk']!, b = skins['signalBlue']!;
     expect(a.copyWith().shadowSoft12, a.shadowSoft12);
+    expect(a.copyWith().shadowSoft24, a.shadowSoft24);
     expect(a.lerp(b, 0.5).shadowSoft30, a.shadowSoft30);
   });
 

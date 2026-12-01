@@ -45,6 +45,7 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color shadowSoft04;
   final Color shadowSoft05;
   final Color shadowSoft12;
+  final Color shadowSoft24;
   final Color shadowSoft30;
 
   const AppColors({
@@ -77,6 +78,7 @@ class AppColors extends ThemeExtension<AppColors> {
     this.shadowSoft04 = const Color.fromRGBO(0, 0, 0, 0.04),
     this.shadowSoft05 = const Color.fromRGBO(0, 0, 0, 0.05),
     this.shadowSoft12 = const Color.fromRGBO(0, 0, 0, 0.12),
+    this.shadowSoft24 = const Color.fromRGBO(0, 0, 0, 0.24),
     this.shadowSoft30 = const Color.fromRGBO(0, 0, 0, 0.3),
   });
 
@@ -174,6 +176,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? shadowSoft04,
     Color? shadowSoft05,
     Color? shadowSoft12,
+    Color? shadowSoft24,
     Color? shadowSoft30,
   }) {
     return AppColors(
@@ -204,6 +207,7 @@ class AppColors extends ThemeExtension<AppColors> {
       shadowSoft04: shadowSoft04 ?? this.shadowSoft04,
       shadowSoft05: shadowSoft05 ?? this.shadowSoft05,
       shadowSoft12: shadowSoft12 ?? this.shadowSoft12,
+      shadowSoft24: shadowSoft24 ?? this.shadowSoft24,
       shadowSoft30: shadowSoft30 ?? this.shadowSoft30,
     );
   }
@@ -239,6 +243,7 @@ class AppColors extends ThemeExtension<AppColors> {
       shadowSoft04: Color.lerp(shadowSoft04, other.shadowSoft04, t)!,
       shadowSoft05: Color.lerp(shadowSoft05, other.shadowSoft05, t)!,
       shadowSoft12: Color.lerp(shadowSoft12, other.shadowSoft12, t)!,
+      shadowSoft24: Color.lerp(shadowSoft24, other.shadowSoft24, t)!,
       shadowSoft30: Color.lerp(shadowSoft30, other.shadowSoft30, t)!,
     );
   }
