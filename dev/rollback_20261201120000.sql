@@ -6,7 +6,6 @@
 -- 2. preview_checkin_coins and _checkin_reward_rules dropped (in that order: nothing else calls them once 1 has run).
 -- 3. The two COMMENTs cleared (neither function had one before).
 -- The app treats a missing preview_checkin_coins as unknown and shows the plain coin tile.
-BEGIN;
 CREATE OR REPLACE FUNCTION public._apply_checkin_rewards(p_user_id uuid, p_streak_id uuid, p_check_in_date date)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -246,4 +245,3 @@ DROP FUNCTION IF EXISTS public._checkin_reward_rules(integer, boolean, integer, 
 
 COMMENT ON FUNCTION public._recompute_team_streak(uuid, date) IS NULL;
 COMMENT ON FUNCTION public._fulfil_invite_reward() IS NULL;
-COMMIT;

@@ -1661,6 +1661,18 @@ session_reminder2|1|Final reminder|This is the final reminder. Open the app and 
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.19 crashed: ' || SQLERRM);
   END;
   BEGIN
+    a := pg_temp.o3(); b := pg_temp.o4(); t := pg_temp.day(a);
+    PERFORM pg_temp.solo(a); PERFORM pg_temp.solo(b);
+      -- I was on a break today and my buddy's check-in closed the day (streak 4, counted today); now I check in.
+      s := pg_temp.team(a, b); UPDATE team_streaks SET current_streak = 4, last_workout_date = t WHERE id = s;
+      INSERT INTO break_day_usage (user_id, break_date) VALUES (a, t);
+      INSERT INTO daily_team_checkins (team_streak_id, user_id, check_in_date, check_in_time) VALUES (s, b, t, now());
+      PERFORM pg_temp.sess(a);
+    r := r || pg_temp.is('G17.25 the day was already counted on my break (already_today): total/base/coop/milestone/invite/capped/reason = paid', pg_temp.pv(a), '0/0/0/0/0/false/already_checked_in = 0');
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G17.25 crashed: ' || SQLERRM);
+  END;
+  BEGIN
     e := pg_temp.o1(); c := pg_temp.uc(); t := pg_temp.day(e);
     PERFORM pg_temp.solo(e);
     DELETE FROM coin_transactions WHERE user_id = e AND transaction_type = 'invite_bonus';
