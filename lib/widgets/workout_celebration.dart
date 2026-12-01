@@ -5,8 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:confetti/confetti.dart';
 import '../theme/app_theme.dart';
 import '../theme/confetti_colors.dart';
+import '../services/coach_max_service.dart';
 import 'avatars/animated_coach_max.dart';
+import 'avatars/avatar_rig.dart';
 import 'checkin_ripples.dart';
+import 'streak_badge.dart';
 import 'workout_checkin_sheet.dart' show kCoachMaxAiNote;
 import 'workout_history_sheet.dart' show workoutTypeIcon;
 
@@ -29,6 +32,32 @@ const kCelebrationStay = Duration(seconds: 8);
 /// empties under the 400 ms exit that starts at [kCelebrationStay].
 const double _kTimeline = 8.3;
 
+/// The buddy variant's data: both players and the shared streak.
+///
+/// A null colour falls back to claySurfaceLight with no glow. A null [streak]
+/// hides the badge number. A null [streakBefore], or one equal to [streak],
+/// shows the count with no tick.
+class CelebrationBuddy {
+  const CelebrationBuddy({
+    required this.id,
+    this.avatarId,
+    this.colour,
+    this.myAvatarId,
+    this.myColour,
+    this.streak,
+    this.streakBefore,
+  });
+
+  /// The buddy's user id. Coach Max's gives the solo card.
+  final String id;
+  final String? avatarId;
+  final Color? colour;
+  final String? myAvatarId;
+  final Color? myColour;
+  final int? streak;
+  final int? streakBefore;
+}
+
 /// A celebration overlay shown when completing a workout
 /// Usage: WorkoutCelebration.show(context, workoutType: 'Cardio', duration: 45, buddyName: 'John');
 class WorkoutCelebration {
@@ -49,6 +78,7 @@ class WorkoutCelebration {
     required String workoutType,
     int? duration,
     String? buddyName,
+    CelebrationBuddy? buddy,
   }) {
     // Don't show if already showing
     if (_isShowing) return _done!.future;
@@ -71,6 +101,8 @@ class WorkoutCelebration {
         workoutType: workoutType,
         duration: duration,
         buddyName: buddyName,
+        // A Coach Max partner keeps the solo card (he is its hero).
+        buddy: buddy?.id == CoachMaxService.coachMaxId ? null : buddy,
         onDismiss: dismiss,
         // Torn down without hide() (the overlay itself went away).
         onDispose: () {
@@ -116,6 +148,10 @@ class _CelebrationOverlay extends StatefulWidget {
 
   /// Null: a solo workout, no buddy line. Blank: a buddy with no name.
   final String? buddyName;
+
+  /// Non-null: the buddy variant (two players and the flame badge, no AI
+  /// note) instead of Coach Max.
+  final CelebrationBuddy? buddy;
   final VoidCallback onDismiss;
   final VoidCallback onDispose;
 
@@ -124,6 +160,7 @@ class _CelebrationOverlay extends StatefulWidget {
     required this.workoutType,
     this.duration,
     this.buddyName,
+    this.buddy,
     required this.onDismiss,
     required this.onDispose,
   });
@@ -181,6 +218,13 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
     for (var i = 0; i < 5; i++) _at(1.7 + 0.06 * i, 2.06 + 0.06 * i),
   ];
   late final _drain = _at(0.3, _kTimeline, Curves.linear);
+  // Buddy variant: the players in, the badge up, then the 1.6 s beat (tilt,
+  // hop, sparks); idle bob, ear flaps and the core's breath after it.
+  late final _playersIn = _at(0.6, 1.2);
+  late final _badgeIn = _at(1.0, 1.6);
+  late final _tiltIn = _at(1.6, 1.9);
+  late final _sparks = _at(1.6, 2.6, Curves.linear);
+  late final _breathe = _t.drive(const _Wave(from: 1.0, period: 0.9));
   late final _exitFade = ReverseAnimation(
     CurvedAnimation(parent: _exit, curve: Curves.easeIn),
   );
@@ -235,9 +279,11 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
     _reduce = MediaQuery.disableAnimationsOf(context);
     _t.forward();
     if (_reduce) return;
-    _sway.repeat(reverse: true);
-    _arcs.repeat();
-    _eq.repeat();
+    if (widget.buddy == null) {
+      _sway.repeat(reverse: true);
+      _arcs.repeat();
+      _eq.repeat();
+    }
     // Delay confetti slightly for better effect
     _confettiDelay = Timer(const Duration(milliseconds: 200), () {
       _confettiLeft.play();
@@ -400,7 +446,13 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
           Positioned.fill(
             child: LayoutBuilder(
               builder: (context, box) {
-                _rippleCenter.value = Offset(box.maxWidth / 2, 26 + 65);
+                // Solo: Coach Max's centre. Buddy: where the frames meet.
+                _rippleCenter.value = Offset(
+                  box.maxWidth / 2,
+                  widget.buddy == null
+                      ? 26 + 65
+                      : 26 + 98 * math.min(1.0, (box.maxWidth - 40) / 288),
+                );
                 return CheckInRipples(
                   center: _rippleCenter,
                   shadow: c.shadowSoft24,
@@ -436,11 +488,18 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
   Widget _content(AppColors c) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final tier = celebrationTier(widget.duration);
-    final buddy = widget.buddyName?.trim();
+    final pair = widget.buddy != null;
+    final name = widget.buddyName?.trim();
+    final buddyLine = pair
+        ? 'You and your buddy kept the streak going.'
+        : name == null
+        ? null
+        : 'Great workout with ${name.isEmpty ? 'your buddy' : name}. '
+              'The streak keeps growing.';
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _hero(c),
+        pair ? _buddyHero(c) : _hero(c),
         const SizedBox(height: 14),
         _rise(
           _headline,
@@ -498,12 +557,9 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
             ],
           ),
         ),
-        if (buddy != null) ...[
+        if (buddyLine != null) ...[
           const SizedBox(height: 12),
-          _rise(
-            _details[2],
-            _buddyLine(c, onSurface, buddy.isEmpty ? 'your buddy' : buddy),
-          ),
+          _rise(_details[2], _buddyLine(c, onSurface, buddyLine)),
         ],
         const SizedBox(height: 18),
         _rise(
@@ -518,10 +574,182 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                   ),
                 ),
         ),
-        const SizedBox(height: 12),
-        // Last in the card, so screen readers reach it last.
-        _rise(_details[4], _aiNote(c), slide: false),
+        // Coach Max is not on the buddy card, so neither is his note.
+        if (!pair) ...[
+          const SizedBox(height: 12),
+          // Last in the card, so screen readers reach it last.
+          _rise(_details[4], _aiNote(c), slide: false),
+        ],
       ],
+    );
+  }
+
+  static const _tilt = 6 * math.pi / 180;
+
+  /// Two players, you on the left and your buddy mirrored on the right, each
+  /// in a frame of their own colour, with the flame badge rising between the
+  /// heads. 288x168 as on the board, scaled down (never clipped) where the
+  /// card is narrower. Under reduced motion it is the final frame: happy,
+  /// tilted, the final count, no sparks.
+  Widget _buddyHero(AppColors c) {
+    final b = widget.buddy!;
+    final from = b.streakBefore;
+    final ticks =
+        !_reduce && b.streak != null && from != null && from != b.streak;
+    final badge = StreakBadge.flame(
+      key: const ValueKey('celebration-flame'),
+      streak: b.streak ?? 0,
+      showCount: b.streak != null,
+      tickFrom: ticks ? from : null,
+      celebrate: ticks && const {7, 30, 100}.contains(b.streak),
+      startDelay: const Duration(milliseconds: 1600),
+      breathe: _reduce ? null : _breathe,
+    );
+    final accent = Theme.of(context).colorScheme.primary;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: SizedBox(
+        width: 288,
+        height: 168,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: 20,
+              top: 42,
+              child: _player(c, b.myAvatarId, b.myColour, left: true),
+            ),
+            Positioned(
+              right: 20,
+              top: 42,
+              child: _player(c, b.avatarId, b.colour, left: false),
+            ),
+            if (!_reduce)
+              Positioned(
+                left: 144,
+                top: 98,
+                child: CustomPaint(
+                  key: const ValueKey('celebration-sparks'),
+                  painter: _SparksPainter(
+                    t: _sparks,
+                    colors: [c.warn, c.success, accent],
+                  ),
+                ),
+              ),
+            Positioned(
+              left: 112,
+              top: 0,
+              child: _reduce
+                  ? badge
+                  : FadeTransition(
+                      opacity: _badgeIn,
+                      child: AnimatedBuilder(
+                        animation: _badgeIn,
+                        child: badge,
+                        builder: (context, child) => Transform.translate(
+                          offset: Offset(0, 12 * (1 - _badgeIn.value)),
+                          child: Transform.scale(
+                            scale: 0.4 + 0.6 * _badgeIn.value,
+                            child: child,
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// One player's 104 px frame with their rig's head in the happy pose. The
+  /// frame colour is [colour] (claySurfaceLight and no glow when null).
+  Widget _player(
+    AppColors c,
+    String? avatarId,
+    Color? colour, {
+    required bool left,
+  }) {
+    final rig = rigFor(avatarId);
+    final who = left ? 'me' : 'buddy';
+    final frame = Container(
+      key: ValueKey('celebration-frame-$who'),
+      width: 104,
+      height: 104,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: rig.tint,
+        border: Border.all(color: colour ?? c.claySurfaceLight, width: 3),
+        boxShadow: colour == null
+            ? null
+            : [
+                BoxShadow(
+                  color: colour.withValues(alpha: 0.35),
+                  blurRadius: 14,
+                ),
+              ],
+      ),
+    );
+    // The buddy is mirrored, so the same clockwise tilt leans both heads in.
+    Widget posed(Widget frame, RigPose pose) => Stack(
+      alignment: Alignment.center,
+      children: [
+        frame,
+        Transform.flip(
+          flipX: !left,
+          child: CustomPaint(
+            key: ValueKey('celebration-head-$who'),
+            size: const Size.square(90),
+            painter: rig.painter(AvatarMood.happy, pose),
+          ),
+        ),
+      ],
+    );
+    if (_reduce) return posed(frame, const RigPose(tilt: _tilt));
+    final toCentre = left ? 1.0 : -1.0;
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _playersIn,
+        child: AnimatedBuilder(
+          animation: _t,
+          child: frame,
+          builder: (context, frame) {
+            final s = _t.value * _kTimeline;
+            final inP = _playersIn.value;
+            // One rig hop from 1.6 s, ears and mouth going once with it.
+            final hp = (s - 1.6) / rig.hopSeconds;
+            final hopping = hp > 0 && hp < 1;
+            final once = hopping ? _Wave.at(hp, 1) : 0.0;
+            // Then idle: a 3 px bob every 2.4 s, an ear flap every 3 s (the
+            // buddy's half a beat later).
+            final idle = s - 1.6 - rig.hopSeconds;
+            final flap = idle > 0
+                ? (idle + (left ? 0 : 1.5)) % 3.0
+                : double.infinity;
+            return Transform.translate(
+              offset: Offset(
+                -toCentre * 24 * (1 - inP),
+                -10 * (hopping ? rig.hop(hp) : 0) -
+                    (idle > 0 ? 3 * _Wave.at(idle, 2.4) : 0),
+              ),
+              child: Transform.scale(
+                scale: 0.6 + 0.4 * inP,
+                child: posed(
+                  frame!,
+                  RigPose(
+                    ear: hopping
+                        ? once
+                        : (flap < 0.45 ? _Wave.at(flap, 0.45) : 0),
+                    mouth: once,
+                    tilt: _tilt * _tiltIn.value,
+                    clock: s,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -633,7 +861,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
         ),
       );
 
-  Widget _buddyLine(AppColors c, Color onSurface, String name) => Container(
+  Widget _buddyLine(AppColors c, Color onSurface, String text) => Container(
     width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     decoration: BoxDecoration(
@@ -655,7 +883,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            'Great workout with $name. The streak keeps growing.',
+            text,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -828,6 +1056,54 @@ class _EqualiserPainter extends CustomPainter {
   @override
   bool shouldRepaint(_EqualiserPainter old) =>
       old.t != t || old.colors != colors;
+}
+
+/// 0 to 1 to 0 smoothly every [period] seconds of the timeline, from [from];
+/// 0 before it.
+class _Wave extends Animatable<double> {
+  const _Wave({required this.from, required this.period});
+
+  final double from;
+  final double period;
+
+  static double at(double s, double period) =>
+      0.5 - 0.5 * math.cos(2 * math.pi * s / period);
+
+  @override
+  double transform(double t) {
+    final s = t * _kTimeline - from;
+    return s <= 0 ? 0 : at(s, period);
+  }
+}
+
+/// Ten sparks from the point where the frames meet: out from 4 to 46 px as
+/// [t] runs 0 to 1, shrinking, in in the first tenth and fading after.
+class _SparksPainter extends CustomPainter {
+  _SparksPainter({required this.t, required this.colors}) : super(repaint: t);
+
+  final Animation<double> t;
+  final List<Color> colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = t.value;
+    if (p <= 0 || p >= 1) return;
+    final out = Curves.easeOut.transform(p);
+    final alpha = p < 0.1 ? p / 0.1 : 1 - (p - 0.1) / 0.9;
+    final paint = Paint();
+    for (var i = 0; i < 10; i++) {
+      final a = i * math.pi / 5;
+      paint.color = colors[i % colors.length].withValues(alpha: alpha);
+      canvas.drawCircle(
+        Offset(math.sin(a), -math.cos(a)) * (4 + 42 * out),
+        4 * (0.5 - 0.4 * out),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SparksPainter old) => old.t != t || old.colors != colors;
 }
 
 /// The auto-dismiss bar: a 3 px track whose fill drains from the left as [t]
