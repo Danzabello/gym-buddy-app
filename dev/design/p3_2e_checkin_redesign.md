@@ -15,6 +15,8 @@ Anything else counts as unchanged. Checked against the code paths: the user's ch
 
 **b) Coins.** Not knowable on the client. `_apply_checkin_rewards` pays 10 base plus 5 co-op per team only if a partner already checked in, adds milestone coins at 7/30/100 under their own 300 cap, and clamps everything to a 100-coin daily cap counted from the server's transaction history for that credit day, across all teams. The tile shows the toll icon with "Coins" over "on finish" and no number. There is also no post-finish state in the sheet: `_completeCheckIn` pops the sheet before `onCheckInComplete` runs, so the real number never reaches it (the dashboard's confirmation is where results show).
 
+*Update 2026-12-01:* the tile now shows the server's own number before Finish, from the read-only `preview_checkin_coins` (migration `20261201120000`, not applied yet; see `p3_2e_coin_preview.md`). Until it is applied the tile keeps the plain "Coins" over "on finish".
+
 **c) Goal.** Same field and rule as before, unchanged: `checkInGoalMinutes(plannedDuration) = max(plannedDuration ?? 30, 15)` and reached when `elapsed.inMinutes >= goal`. The caption uses the real goal minutes.
 
 ## Tokens
