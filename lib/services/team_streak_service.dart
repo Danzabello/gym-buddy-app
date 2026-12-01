@@ -196,6 +196,45 @@ String? finishNoopMessage(Map<String, dynamic> res) => switch (res['result']) {
       _ => null,
     };
 
+/// The streak the check-in sheet shows: the highest current streak across
+/// [streaks] (`now`), and what it becomes once this check-in lands (`atGoal`).
+///
+/// A team moves up only when the server's AND-gate would close the day
+/// (`_recompute_team_streak`): I have not checked in today, every other human
+/// member has a check-in or a break today, and the last complete day was
+/// yesterday (or the streak is 0, which starts at 1). Anything else, including
+/// a gap covered by break days, counts as no change, so the sheet never shows
+/// a number the server will not give. [today] is my local `YYYY-MM-DD`.
+({int now, int atGoal}) checkInStreakPreview(
+  List<TeamStreak> streaks, {
+  required String? myId,
+  required Map<String, bool> onBreak,
+  required bool checkedInToday,
+  required String today,
+}) {
+  final t = DateTime.parse(today);
+  final y = DateTime.utc(t.year, t.month, t.day - 1);
+  var now = 0, atGoal = 0;
+  for (final s in streaks) {
+    final last = s.lastWorkoutDate;
+    final consecutive = s.currentStreak == 0 ||
+        (last != null &&
+            last.year == y.year &&
+            last.month == y.month &&
+            last.day == y.day);
+    final othersIn = s.members
+        .where((m) => !m.isCoachMax && m.userId != myId)
+        .every((m) =>
+            onBreak[m.userId] == true ||
+            s.todayCheckIns.any((c) => c.userId == m.userId));
+    final advances = myId != null && !checkedInToday && consecutive && othersIn;
+    final next = advances ? s.currentStreak + 1 : s.currentStreak;
+    if (s.currentStreak > now) now = s.currentStreak;
+    if (next > atGoal) atGoal = next;
+  }
+  return (now: now, atGoal: atGoal);
+}
+
 class TeamStreakService {
   final SupabaseClient _supabase;
   TeamStreakService({SupabaseClient? client}) : _supabase = client ?? Supabase.instance.client;

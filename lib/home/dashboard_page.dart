@@ -3413,6 +3413,15 @@ class _DashboardPageState extends State<DashboardPage>
 
   
 
+  /// The streak the check-in sheet shows now and once its goal is reached.
+  ({int now, int atGoal}) get _sheetStreak => checkInStreakPreview(
+        _allStreaks,
+        myId: Supabase.instance.client.auth.currentUser?.id,
+        onBreak: _buddyOnBreakToday,
+        checkedInToday: _hasCheckedInToday,
+        today: localTodayString(),
+      );
+
   Future<void> _checkIn() async {
       if (_hasCheckedInToday) {
         showStatusToast(context, StatusKind.warn, 'You already checked in today.',
@@ -3450,6 +3459,8 @@ class _DashboardPageState extends State<DashboardPage>
           workoutType: activeSession['workout_type'] ?? 'Workout',
           workoutEmoji: activeSession['workout_emoji'] ?? '💪',
           plannedDuration: activeSession['planned_duration'] ?? 30,
+          streak: _sheetStreak.now,
+          streakAtGoal: _sheetStreak.atGoal,
           onCheckInComplete: () async {
             final result = await _teamStreakService.checkInAllTeams(
               workoutName: activeSession['workout_type'] ?? 'Workout',
@@ -4177,6 +4188,8 @@ class _DashboardPageState extends State<DashboardPage>
       workoutType: selectedTemplate!.name,
       workoutEmoji: selectedTemplate!.emoji,
       plannedDuration: selectedDuration!,
+      streak: _sheetStreak.now,
+      streakAtGoal: _sheetStreak.atGoal,
       onCheckInComplete: () async {
         final result = await _teamStreakService.checkInAllTeams(
           selectedTemplateId: selectedTemplate!.id,

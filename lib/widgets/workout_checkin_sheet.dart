@@ -53,12 +53,20 @@ class WorkoutCheckInSheet extends StatefulWidget {
   final String? workoutEmoji;
   final int? plannedDuration;
 
+  /// The streak shown now and once the goal is reached (see
+  /// `checkInStreakPreview`); the same number when this check-in will not
+  /// move it.
+  final int streak;
+  final int streakAtGoal;
+
   const WorkoutCheckInSheet({
     super.key,
     required this.onCheckInComplete,
     this.workoutType,
     this.workoutEmoji,
     this.plannedDuration,
+    this.streak = 0,
+    this.streakAtGoal = 0,
   });
 
   /// Show as a bottom sheet
@@ -68,6 +76,8 @@ class WorkoutCheckInSheet extends StatefulWidget {
     String? workoutType,
     String? workoutEmoji,
     int? plannedDuration,
+    int streak = 0,
+    int streakAtGoal = 0,
   }) async {
     return showModalBottomSheet<bool>(
       context: context,
@@ -80,6 +90,8 @@ class WorkoutCheckInSheet extends StatefulWidget {
         workoutType: workoutType,
         workoutEmoji: workoutEmoji,
         plannedDuration: plannedDuration,
+        streak: streak,
+        streakAtGoal: streakAtGoal,
       ),
     );
   }
@@ -344,6 +356,8 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
       goalMinutes: _goalMinutes,
       seed: (_workoutStartTime?.millisecondsSinceEpoch ?? 0) ~/ 1000,
       workoutType: widget.workoutType,
+      streak: widget.streak,
+      streakAtGoal: widget.streakAtGoal,
       completing: _isCompleting,
       onFinish: _completeCheckIn,
       onCancel: () => _once.run(_cancelWorkout),
@@ -363,6 +377,8 @@ class CheckInSheetView extends StatefulWidget {
     required this.onFinish,
     required this.onCancel,
     this.workoutType,
+    this.streak = 0,
+    this.streakAtGoal = 0,
     this.completing = false,
   });
 
@@ -374,6 +390,8 @@ class CheckInSheetView extends StatefulWidget {
   /// line it showed before.
   final int seed;
   final String? workoutType;
+  final int streak;
+  final int streakAtGoal;
   final bool completing;
   final VoidCallback onFinish;
   final VoidCallback onCancel;
@@ -478,32 +496,14 @@ class _CheckInSheetViewState extends State<CheckInSheetView> {
                 ],
               ),
               const SizedBox(height: 10),
-              ValueListenableBuilder<Duration?>(
-                valueListenable: widget.elapsed,
-                builder: (context, e, _) {
-                  final d = e ?? Duration.zero;
-                  return Text(
-                    '${d.inMinutes.toString().padLeft(2, '0')}:'
-                    '${(d.inSeconds % 60).toString().padLeft(2, '0')}',
-                    style: TextStyle(
-                      fontSize: 42,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1,
-                      color: onSurface,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  );
-                },
-              ),
-              Text(
-                _reached ? 'goal reached' : 'of ${widget.goalMinutes} min goal',
-                style: TextStyle(fontSize: 12, color: c.subtleText),
-              ),
+              _ring(c, onSurface),
               const SizedBox(height: 14),
-              FilledButton(
-                onPressed:
-                    (_reached && !widget.completing) ? widget.onFinish : null,
-                child: const Text('Finish workout'),
+              _tiles(c, onSurface),
+              const SizedBox(height: 14),
+              _FinishButton(
+                enabled: _reached && !widget.completing,
+                busy: widget.completing,
+                onPressed: widget.onFinish,
               ),
               const SizedBox(height: 10),
               Text(
@@ -522,6 +522,124 @@ class _CheckInSheetViewState extends State<CheckInSheetView> {
           ),
         ),
       ),
+    );
+  }
+
+  /// The progress ring with the timer and its caption inside.
+  Widget _ring(AppColors c, Color onSurface) {
+    final digits = TextStyle(
+      fontSize: 42,
+      fontWeight: FontWeight.w900,
+      letterSpacing: -1,
+      height: 1.1,
+      color: onSurface,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return SizedBox.square(
+      dimension: 176,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          RepaintBoundary(
+            child: CustomPaint(
+              key: const ValueKey('checkin-ring'),
+              size: const Size.square(176),
+              painter: CheckInRingPainter(
+                elapsed: widget.elapsed,
+                goalMinutes: widget.goalMinutes,
+                draw: kAlwaysCompleteAnimation,
+                tint: AlwaysStoppedAnimation(_reached ? 1.0 : 0.0),
+                track: c.claySurfaceLight,
+                warn: c.warn,
+                success: c.success,
+              ),
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Only the digits listen to the clock; a tick repaints this box.
+              RepaintBoundary(
+                child: ValueListenableBuilder<Duration?>(
+                  valueListenable: widget.elapsed,
+                  builder: (context, e, _) {
+                    final d = e ?? Duration.zero;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(d.inMinutes.toString().padLeft(2, '0'),
+                            style: digits),
+                        Text(':', style: digits),
+                        Text((d.inSeconds % 60).toString().padLeft(2, '0'),
+                            style: digits),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              Text(
+                _reached ? 'goal reached' : 'of ${widget.goalMinutes} min goal',
+                style: TextStyle(fontSize: 12, color: c.subtleText),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Streak and coins. The coin amount is decided on the server at finish
+  /// (per-team base and co-op pay, milestones, the daily cap), so the tile
+  /// names it without a number.
+  Widget _tiles(AppColors c, Color onSurface) {
+    final value = TextStyle(
+        fontSize: 15, fontWeight: FontWeight.w900, color: onSurface);
+    Widget tile(Widget icon, Widget top, String caption) => Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          decoration: BoxDecoration(
+            color: c.claySurface,
+            border: Border.all(color: c.claySurfaceLight),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              icon,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    top,
+                    Text(caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: c.subtleText)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+    final streak = _reached ? widget.streakAtGoal : widget.streak;
+    return Row(
+      children: [
+        Expanded(
+          child: tile(
+            Icon(Icons.local_fire_department_rounded, size: 22, color: c.warn),
+            Text('$streak', key: const ValueKey('checkin-streak'), style: value),
+            'day streak',
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: tile(
+            Icon(Icons.toll_rounded, size: 22, color: c.warn),
+            Text('Coins', style: value),
+            'on finish',
+          ),
+        ),
+      ],
     );
   }
 
@@ -596,6 +714,144 @@ class _CheckInSheetViewState extends State<CheckInSheetView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The check-in progress ring: a full track and the progress arc from twelve
+/// o'clock, round caps. Repaints on its own when the clock ticks.
+class CheckInRingPainter extends CustomPainter {
+  CheckInRingPainter({
+    required this.elapsed,
+    required this.goalMinutes,
+    required this.draw,
+    required this.tint,
+    required this.track,
+    required this.warn,
+    required this.success,
+  }) : super(repaint: Listenable.merge([elapsed, draw, tint]));
+
+  final ValueListenable<Duration?> elapsed;
+  final int goalMinutes;
+
+  /// Opening draw-in, 0 to 1 of the current progress.
+  final Animation<double> draw;
+
+  /// Arc colour, 0 = [warn] (below the goal) to 1 = [success].
+  final Animation<double> tint;
+  final Color track;
+  final Color warn;
+  final Color success;
+
+  static const stroke = 12.0;
+
+  Color get progressColor => Color.lerp(warn, success, tint.value)!;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(stroke / 2);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, 0, 2 * pi, false, p..color = track);
+    final e = elapsed.value ?? Duration.zero;
+    final progress =
+        (e.inSeconds / (goalMinutes * 60)).clamp(0.0, 1.0) * draw.value;
+    if (progress <= 0) return;
+    canvas.drawArc(
+        rect, -pi / 2, 2 * pi * progress, false, p..color = progressColor);
+  }
+
+  @override
+  bool shouldRepaint(CheckInRingPainter old) =>
+      old.elapsed != elapsed ||
+      old.goalMinutes != goalMinutes ||
+      old.draw != draw ||
+      old.tint != tint ||
+      old.track != track ||
+      old.warn != warn ||
+      old.success != success;
+}
+
+/// Finish: the warm CTA, ink picked for the fill, dips to 96% while pressed.
+class _FinishButton extends StatefulWidget {
+  const _FinishButton({
+    required this.enabled,
+    required this.busy,
+    required this.onPressed,
+  });
+
+  final bool enabled;
+  final bool busy;
+  final VoidCallback onPressed;
+
+  @override
+  State<_FinishButton> createState() => _FinishButtonState();
+}
+
+class _FinishButtonState extends State<_FinishButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    final fill = c.streakOrange;
+    final ink = c.readableForeground(fill);
+    final radius = BorderRadius.circular(18);
+    return AnimatedScale(
+      scale: _pressed ? 0.96 : 1,
+      duration: const Duration(milliseconds: 100),
+      child: Opacity(
+        opacity: widget.enabled || widget.busy ? 1 : 0.5,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: [
+              BoxShadow(
+                  color: c.shadowSoft30,
+                  blurRadius: 16,
+                  offset: const Offset(0, 6)),
+            ],
+          ),
+          child: Material(
+            color: fill,
+            borderRadius: radius,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: widget.enabled ? widget.onPressed : null,
+              onHighlightChanged: (v) => setState(() => _pressed = v),
+              child: SizedBox(
+                height: 54,
+                width: double.infinity,
+                child: Center(
+                  child: widget.busy
+                      ? SizedBox.square(
+                          dimension: 22,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2.5, color: ink),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.flag_rounded, size: 20, color: ink),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Finish workout',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
