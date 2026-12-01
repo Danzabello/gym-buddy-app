@@ -2,6 +2,7 @@ import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
+import 'package:gym_buddy_app/widgets/avatars/animated_coach_max.dart';
 import 'package:gym_buddy_app/widgets/workout_celebration.dart';
 import 'package:gym_buddy_app/widgets/workout_checkin_sheet.dart'
     show kCoachMaxAiNote;
@@ -253,6 +254,35 @@ void main() {
     expect(_equaliser, findsNothing);
     // The drain bar is information and stays.
     expect(find.byKey(const ValueKey('celebration-drain')), findsOneWidget);
+    await _close(tester);
+  });
+
+  testWidgets('reduced motion keeps Coach Max still: happy pose, no ticker, no sway or pulse',
+      (tester) async {
+    final ctx = await _app(tester, reduce: true);
+    await _show(tester, ctx);
+    final max = find.byType(AnimatedCoachMax);
+    expect(max, findsOneWidget);
+    final w = tester.widget<AnimatedCoachMax>(max);
+    expect(w.mood, CoachMaxMood.happy);
+    expect(w.speakerPulse, isFalse);
+    expect(w.animate, isTrue); // still because of reduced motion, not a flag
+    for (final at in [Duration.zero, const Duration(milliseconds: 1300)]) {
+      await tester.pump(at);
+      // No controller was created: his painter listens to a stopped animation.
+      final painter = tester.widget<AnimatedBuilder>(
+        find.descendant(of: max, matching: find.byType(AnimatedBuilder)),
+      );
+      expect(painter.listenable, isA<AlwaysStoppedAnimation<double>>());
+      // No sway or pop: every transform above him is the identity.
+      for (final t in tester.widgetList<Transform>(
+        find.ancestor(of: max, matching: find.byType(Transform)),
+      )) {
+        expect(t.transform, Matrix4.identity());
+      }
+    }
+    expect(_arcs, findsNothing);
+    expect(_equaliser, findsNothing);
     await _close(tester);
   });
 

@@ -526,7 +526,9 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
   }
 
   /// Coach Max, 130 px, swaying with sound arcs off his ear plates, and the
-  /// equaliser under him. Under reduced motion only Coach Max, as everywhere.
+  /// equaliser under him. Under reduced motion Coach Max alone, still in his
+  /// happy pose (AnimatedCoachMax runs no ticker then), as on the dashboard
+  /// and the check-in sheet: owner decision 2026-12-01.
   Widget _hero(AppColors c) {
     if (_reduce) {
       return const Column(
