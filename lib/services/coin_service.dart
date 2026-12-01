@@ -232,6 +232,23 @@ class CoinService {
   // One statement on the server (equip_shop_item): the other owned items in
   // the item's category are unequipped and this one equipped together, or
   // nothing changes. False when the caller does not own the item.
+  /// What finishing the check-in now would pay the signed-in user, from the
+  /// server's `preview_checkin_coins` (read-only, the caller from auth.uid()).
+  /// Null means unknown: any error, a timeout or an answer that does not
+  /// parse. Never 0 for a failure.
+  Future<CoinPreview?> previewCheckinCoins({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    try {
+      return CoinPreview.fromJson(
+        await _supabase.rpc('preview_checkin_coins').timeout(timeout),
+      );
+    } catch (e) {
+      if (kDebugMode) debugLog('Coin preview unavailable: $e');
+      return null;
+    }
+  }
+
   Future<bool> equipItem({required String itemId}) async {
     try {
       final ok = await _supabase
@@ -370,6 +387,88 @@ class CoinTransaction {
       transactionType: map['transaction_type'] as String,
       description: map['description'] as String? ?? '',
       createdAt: DateTime.parse(map['created_at'] as String),
+    );
+  }
+}
+
+/// Why a check-in coin preview says what it says (the `reason` field).
+enum CoinPreviewReason {
+  /// Finishing now pays [CoinPreview.total].
+  ok,
+
+  /// I already have today's check-in on every team: nothing more to pay.
+  alreadyCheckedIn,
+
+  /// The 100-coin daily limit is used up (milestone coins may still pay).
+  dailyLimit,
+
+  /// My check-in closes no team's day yet (a buddy is not in), so nothing is
+  /// paid at finish; the coins come when the day closes.
+  dayNotClosed,
+
+  /// No active team.
+  noTeams,
+
+  /// No session the server would credit (none, or past its 3h30 window).
+  notEligible,
+}
+
+/// The server's own number for a check-in finished now, with its parts.
+class CoinPreview {
+  const CoinPreview({
+    required this.total,
+    required this.reason,
+    this.base = 0,
+    this.coop = 0,
+    this.milestone = 0,
+    this.inviteBonus = 0,
+    this.capped = false,
+  });
+
+  final int total;
+  final int base;
+  final int coop;
+  final int milestone;
+  final int inviteBonus;
+
+  /// The daily limit or the milestone ceiling cut something.
+  final bool capped;
+  final CoinPreviewReason reason;
+
+  static const _reasons = {
+    'ok': CoinPreviewReason.ok,
+    'already_checked_in': CoinPreviewReason.alreadyCheckedIn,
+    'daily_limit': CoinPreviewReason.dailyLimit,
+    'day_not_closed': CoinPreviewReason.dayNotClosed,
+    'no_teams': CoinPreviewReason.noTeams,
+    'not_eligible': CoinPreviewReason.notEligible,
+  };
+
+  /// Null unless [json] is a map with a non-negative int `total` and a known
+  /// `reason`; parts that are present must be non-negative ints too.
+  static CoinPreview? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final total = json['total'];
+    final reason = _reasons[json['reason']];
+    if (total is! int || total < 0 || reason == null) return null;
+    int? part(String k) {
+      final v = json[k] ?? 0;
+      return v is int && v >= 0 ? v : null;
+    }
+
+    final base = part('base'), coop = part('coop');
+    final milestone = part('milestone'), invite = part('invite_bonus');
+    if (base == null || coop == null || milestone == null || invite == null) {
+      return null;
+    }
+    return CoinPreview(
+      total: total,
+      reason: reason,
+      base: base,
+      coop: coop,
+      milestone: milestone,
+      inviteBonus: invite,
+      capped: json['capped'] == true,
     );
   }
 }
