@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../pages/schedule_deps.dart';
+import '../services/coin_service.dart';
 import '../services/handshake_service.dart';
 import 'dart:async';
 import 'dart:math';
@@ -69,6 +70,9 @@ String coachLineAt(
   final bucket = since.inSeconds ~/ coachLineInterval.inSeconds;
   return pool[(seed + bucket) % pool.length];
 }
+
+/// The coin preview is asked at most once in this long.
+const kCoinRefreshGap = Duration(seconds: 20);
 
 /// The session goal in minutes. Never below 15: the server rejects
 /// completions under 15 minutes (B-1).
@@ -156,6 +160,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
   DateTime? _workoutStartTime;
   Timer? _timer;
   bool _isCompleting = false;
+  bool _coinsReady = false; // the session row exists on the server
   final _once = RunOnce();
 
   /// Session time; null until the session's start time is known. Only the
@@ -212,6 +217,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
       if (existing != null && existing['started_at'] != null) {
         _setStart(DateTime.parse(existing['started_at']));
         _startTimer();
+        _markCoinsReady();
       } else {
         _startNewWorkout();
       }
@@ -237,6 +243,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
       if (existing != null && existing['started_at'] != null) {
         _setStart(DateTime.parse(existing['started_at']));
         _startTimer();
+        _markCoinsReady();
         return;
       }
     } catch (e) {
@@ -261,6 +268,11 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     }
 
     _startTimer();
+    _markCoinsReady();
+  }
+
+  void _markCoinsReady() {
+    if (mounted && !_coinsReady) setState(() => _coinsReady = true);
   }
 
   void _startTimer() {
@@ -391,6 +403,8 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
       streak: widget.streak,
       streakAtGoal: widget.streakAtGoal,
       completing: _isCompleting,
+      loadCoins: CoinService().previewCheckinCoins,
+      coinsReady: _coinsReady,
       onFinish: _completeCheckIn,
       onCancel: () => _once.run(_cancelWorkout),
     );
@@ -412,6 +426,9 @@ class CheckInSheetView extends StatefulWidget {
     this.streak = 0,
     this.streakAtGoal = 0,
     this.completing = false,
+    this.loadCoins,
+    this.coinsReady = false,
+    this.now = DateTime.now,
   });
 
   /// Session time; null while the session is still loading.
@@ -425,6 +442,18 @@ class CheckInSheetView extends StatefulWidget {
   final int streak;
   final int streakAtGoal;
   final bool completing;
+
+  /// Asks the server what a Finish now would pay (null: unknown). Called once
+  /// [coinsReady] is true, again at the goal moment and when the app comes
+  /// back with the sheet open, never twice within [kCoinRefreshGap], never on
+  /// the timer tick. Null: no preview, the plain coin tile.
+  final Future<CoinPreview?> Function()? loadCoins;
+
+  /// The session row exists on the server, so a preview can see it.
+  final bool coinsReady;
+
+  /// Wall clock for the refresh gap only (injected by tests).
+  final DateTime Function() now;
   final VoidCallback onFinish;
   final VoidCallback onCancel;
 
@@ -433,7 +462,9 @@ class CheckInSheetView extends StatefulWidget {
 }
 
 class _CheckInSheetViewState extends State<CheckInSheetView>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  CoinPreview? _coins;
+  DateTime? _lastCoinAsk;
   bool _ready = false;
   bool _reached = false;
   bool _reduce = false;
@@ -506,6 +537,27 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     super.initState();
     widget.elapsed.addListener(_onTick);
     _float.repeat(reverse: true);
+    WidgetsBinding.instance.addObserver(this);
+    _askCoins();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _askCoins();
+  }
+
+  /// One background preview call, unless one started under
+  /// [kCoinRefreshGap] ago. Never awaited by the sheet; a failure is unknown.
+  void _askCoins() {
+    final load = widget.loadCoins;
+    if (load == null || !widget.coinsReady) return;
+    final now = widget.now();
+    final last = _lastCoinAsk;
+    if (last != null && now.difference(last) < kCoinRefreshGap) return;
+    _lastCoinAsk = now;
+    load().catchError((Object _) => null).then((p) {
+      if (mounted) setState(() => _coins = p);
+    });
   }
 
   @override
@@ -527,12 +579,14 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
       old.elapsed.removeListener(_onTick);
       widget.elapsed.addListener(_onTick);
     }
+    if (widget.coinsReady && !old.coinsReady) _askCoins();
     _absorb();
   }
 
   @override
   void dispose() {
     widget.elapsed.removeListener(_onTick);
+    WidgetsBinding.instance.removeObserver(this);
     for (final c in [_open, _colon, _float, _goal, _glow, _flame, _breathe]) {
       c.dispose();
     }
@@ -562,6 +616,7 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
       _reduce ? _open.value = 1 : _open.forward(from: 0);
     } else if (reached && !_reached) {
       _reduce ? _goal.value = 1 : _goal.forward(from: 0);
+      _askCoins(); // a buddy may have checked in meanwhile (+5)
     }
     _reached = reached;
     _line = line;
@@ -836,43 +891,13 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     );
   }
 
-  /// Streak and coins. The coin amount is decided on the server at finish
-  /// (per-team base and co-op pay, milestones, the daily cap), so the tile
-  /// names it without a number.
+  /// Streak and coins. The coin tile shows the server's own preview for a
+  /// Finish now (see [CheckInCoinTile]).
   Widget _tiles(AppColors c, Color onSurface) {
     final value = TextStyle(
       fontSize: 15,
       fontWeight: FontWeight.w900,
       color: onSurface,
-    );
-    Widget tile(Widget icon, Widget top, String caption) => Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-      decoration: BoxDecoration(
-        color: c.claySurface,
-        border: Border.all(color: c.claySurfaceLight),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          icon,
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                top,
-                Text(
-                  caption,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: c.subtleText),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
     final streak = _reached ? widget.streakAtGoal : widget.streak;
     final flame = AnimatedBuilder(
@@ -893,32 +918,40 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
       child: Row(
         children: [
           Expanded(
-            child: tile(
+            child: _tileBox(
+              c,
               flame,
-              AnimatedSwitcher(
-                duration: _reduce
-                    ? Duration.zero
-                    : const Duration(milliseconds: 250),
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [...previous, ?current],
-                ),
-                child: Text(
-                  '$streak',
-                  key: ValueKey('checkin-streak-$streak'),
-                  style: value,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSwitcher(
+                    duration: _reduce
+                        ? Duration.zero
+                        : const Duration(milliseconds: 250),
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [...previous, ?current],
+                    ),
+                    child: Text(
+                      '$streak',
+                      key: ValueKey('checkin-streak-$streak'),
+                      style: value,
+                    ),
+                  ),
+                  Text(
+                    'day streak',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: c.subtleText),
+                  ),
+                ],
               ),
-              'day streak',
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: tile(
-              Icon(Icons.toll_rounded, size: 22, color: c.warn),
-              Text('Coins', style: value),
-              'on finish',
-            ),
+            child: CheckInCoinTile(preview: _coins, reduceMotion: _reduce),
           ),
         ],
       ),
@@ -1084,6 +1117,84 @@ class _BurstPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BurstPainter old) =>
       old.t != t || !listEquals(old.sparks, sparks) || old.pulse != pulse;
+}
+
+/// A check-in tile: clay fill, lit edge, icon, then [body] (value over
+/// caption).
+Widget _tileBox(AppColors c, Widget icon, Widget body) => Container(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+      decoration: BoxDecoration(
+        color: c.claySurface,
+        border: Border.all(color: c.claySurfaceLight),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [icon, const SizedBox(width: 10), Expanded(child: body)],
+      ),
+    );
+
+/// The coin tile: the server's preview of what a Finish now pays.
+/// Unknown (loading, failed, no session, no teams): "Coins" over "on finish".
+/// Known: "+N" over "on finish"; the daily limit and an already counted day
+/// say so, dimmed, without "+0"; a day only the buddy can close says when the
+/// coins come. Both lines shrink to fit one line each; they never wrap.
+class CheckInCoinTile extends StatelessWidget {
+  const CheckInCoinTile({super.key, this.preview, this.reduceMotion = false});
+
+  final CoinPreview? preview;
+
+  /// Swap at once instead of cross-fading.
+  final bool reduceMotion;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final p = preview;
+    final (top, caption, dim) = switch (p) {
+      CoinPreview(:final total) when total > 0 => ('+$total', 'on finish', false),
+      CoinPreview(reason: CoinPreviewReason.dailyLimit) =>
+        ('Limit reached', 'today', true),
+      CoinPreview(reason: CoinPreviewReason.alreadyCheckedIn) =>
+        ('Already counted', 'today', true),
+      CoinPreview(reason: CoinPreviewReason.dayNotClosed) =>
+        ('Coins', 'when buddy is in', false),
+      _ => ('Coins', 'on finish', false),
+    };
+    Widget line(String text, TextStyle style) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(text, maxLines: 1, softWrap: false, style: style),
+        );
+    return _tileBox(
+      c,
+      Icon(Icons.toll_rounded, size: 22, color: dim ? c.subtleText : c.warn),
+      AnimatedSwitcher(
+        duration:
+            reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.centerLeft,
+          children: [...previous, ?current],
+        ),
+        child: Column(
+          key: ValueKey('checkin-coins-$top|$caption'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            line(
+              top,
+              TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                color: dim ? c.subtleText : onSurface,
+              ),
+            ),
+            line(caption, TextStyle(fontSize: 11, color: c.subtleText)),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// The check-in progress ring: a full track and the progress arc from twelve
