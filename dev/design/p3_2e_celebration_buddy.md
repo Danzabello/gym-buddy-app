@@ -17,7 +17,7 @@ Branch `p2e-celebration-buddy` from `p2e-celebration` (all six celebration commi
 
 `flutter analyze`: no issues. `flutter test`: 1097 passed, 0 failed (1085 before this branch, plus 10 in `workout_celebration_test.dart` and 2 in `schedule_pages_test.dart`). The solo celebration tests are unchanged and pass.
 
-Release build: `flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform android-arm64` built `build/app/outputs/flutter-apk/app-release.apk` (29.0 MB). It ran before the last commit, whose app-code change is the shared streak read in `schedule_deps.dart`; rebuilt below.
+Release build: `flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform android-arm64` built `build/app/outputs/flutter-apk/app-release.apk` (29.0 MB) from the final app code (`76c1388`). Archive `build/symbols` outside the repo if this build ships (`dev/release_build.md`).
 
 ## Step 0 answers
 
