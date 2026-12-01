@@ -10,7 +10,14 @@ Branch `p2e-celebration-buddy` from `p2e-celebration` (all six celebration commi
 4. `8d20dc9` Plumbing: `workout_page.dart` to `finishWorkout` to `show()`, the pair streak in `ScheduleDeps`.
 5. Skipped: the old popup was already gone (Step 0 b).
 6. `0f5cac0` Tests.
-7. This record.
+7. `e029e23` This record.
+8. A test that `WorkoutPage` hands the celebration the card's data for a ready buddy and nothing for one who is not ready; the shared streak read is now dropped once it lands; this record updated.
+
+## Tests
+
+`flutter analyze`: no issues. `flutter test`: 1097 passed, 0 failed (1085 before this branch, plus 10 in `workout_celebration_test.dart` and 2 in `schedule_pages_test.dart`). The solo celebration tests are unchanged and pass.
+
+Release build: `flutter build apk --release --obfuscate --split-debug-info=build/symbols --target-platform android-arm64` built `build/app/outputs/flutter-apk/app-release.apk` (29.0 MB). It ran before the last commit, whose app-code change is the shared streak read in `schedule_deps.dart`; rebuilt below.
 
 ## Step 0 answers
 
@@ -22,11 +29,11 @@ Branch `p2e-celebration-buddy` from `p2e-celebration` (all six celebration commi
 | Buddy ring colour | card JSON `other_person.ring_color`, which `_workout_card_json` computes from the buddy's equipped `ring_color` shop item. It is the same data the workout card's split ring draws. |
 | My avatar id, my ring colour | `_me`, loaded at page open by `ScheduleDeps.loadMe` (`user_profiles.avatar_id`, `CoinService.getEquippedColorHexForUsers`). If it has not loaded, my side gets the fallback border. |
 | Streak after | `finish_checkin_session` returns `teams[]` with `streak_id`, `updated` and `new_streak`, matched by the pair's `streak_id`. |
-| Streak before | Not in the finish result (no previous value, no members). `_streak` on the page is the highest streak across all teams, not this pair's. Smallest fix: `ScheduleDeps.loadPairStreaks`, read at page open from the same `getAllUserStreaks` call `loadStreak` already makes (shared, so no extra request). The map is buddy id to `(streakId, streak)`, leaving out Coach Max teams and teams that are not two people. |
+| Streak before | Not in the finish result (no previous value, no members). `_streak` on the page is the highest streak across all teams, not this pair's. Smallest fix: `ScheduleDeps.loadPairStreaks`, read at page open from the same `getAllUserStreaks` call `loadStreak` already makes. The two loaders share one request, which is dropped once it lands. The map is buddy id to `(streakId, streak)`, leaving out Coach Max teams and teams that are not exactly two members (`get_user_streaks` lists every member, the caller included). |
 
 The count ticks only when the finish result says the team was `updated` and the new count is higher than the one read at open. A reset (new count lower) never ticks down. If the pair map is missing, or no team in the result matches, the number is hidden. No RPC or migration was touched.
 
-I read the "before" value at page open rather than just before the finish, so the credit path gets no extra round trip and no new failure point. Nothing else can move this pair's streak while the page is open: the buddy cannot finish first without closing my page, and a check-in elsewhere today makes `updated` false, which means no tick.
+I read the "before" value at page open rather than just before the finish, so the credit path gets no extra round trip and no new failure point. The buddy cannot finish first without closing my page, and a check-in elsewhere today makes `updated` false, which means no tick. If the server recomputes the streak by more than one step (a late credit filling a gap), the tick shows that real jump, for example 12 to 14; it never shows a fall.
 
 **b) The old popup.** `BuddyCompletedWorkoutPopup` (`lib/widgets/join_workout_popup.dart`) was deleted in `b1629ba` ("Workout Schedule: one server-driven card..."), an ancestor of this branch. There is no file and no call site left, so nothing was removed here. For the record, `complete_workout` closes the shared workout row for both people. The second person's page then shows `closed` ("This workout is over."), so only the first finisher reaches the celebration. The waiting state (I finished, my buddy has not) is not built.
 
@@ -69,6 +76,9 @@ The buddy card fits at 1.3x on both screens. At 2.0x it still cuts off the botto
   - 1.6 s: count ticks. Both heads tilt 6 degrees toward the badge (0.3 s). Each frame hops 10 px on its rig's hop curve (0.9 s), with ears and mouth going once with it. Ten sparks burst from the point where the frames meet (1.6 to 2.6 s).
   - Then idle until dismissal: a 3 px bob every 2.4 s, an ear flap every 3 s (the buddy's half a beat later), and the core keeps breathing.
 - Headline, subtitle, chips, Continue, stay and drain bar are as on the solo card. Buddy line: "You and your buddy kept the streak going." No AI note. The ripples centre where the frames meet. The overlay's timer, `isShowing`, the header gate and teardown are unchanged.
+- With no streak data the flame takes the 0-day tier colour (Spark, `streakOrange`), because the tier comes from the count.
+- On 7, 30 and 100 the existing milestone pop (1.6x for 1.4 s) briefly covers the inner edge of both frames, faces included, before settling.
+- A three-digit count (100 and up) is scaled down by the FittedBox to fit the core, so it reads smaller than two digits.
 - Reduced motion: the card only fades in. Static happy pose with the 6 degree tilt, final count at once, no breathing, hop, flap, sparks or confetti. The drain bar stays. The heads are painted once (tested: the same painter object across frames).
 
 ## Where it differs from the board, and why

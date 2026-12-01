@@ -76,11 +76,11 @@ class ScheduleDeps {
 
   factory ScheduleDeps.live() {
     final client = Supabase.instance.client;
-    // ponytail: one streak read per deps object (per page), shared by the
-    // two loaders below; a page that needs a fresh one builds new deps.
+    // The two loaders below run together at page open: one read for both,
+    // dropped once it lands so a later call reads afresh.
     Future<List<TeamStreak>>? streaks;
-    Future<List<TeamStreak>> allStreaks() =>
-        streaks ??= TeamStreakService().getAllUserStreaks();
+    Future<List<TeamStreak>> allStreaks() => streaks ??=
+        TeamStreakService().getAllUserStreaks().whenComplete(() => streaks = null);
     return ScheduleDeps(
       svc: HandshakeService(),
       listen: WorkoutsFeed.listen,
