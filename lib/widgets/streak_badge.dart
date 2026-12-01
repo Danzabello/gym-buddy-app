@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -25,6 +26,9 @@ import '../theme/app_theme.dart';
 /// count) and/or [celebrate]; [startDelay] lets a dialog finish opening first.
 ///
 /// Reduced motion: no animation, just the final state.
+///
+/// [StreakBadge.flame] is the flame-shaped badge of the buddy celebration:
+/// the count sits in a lighter flame core that breathes on [breathe].
 class StreakBadge extends StatefulWidget {
   final int streak;
   final double size;
@@ -34,6 +38,15 @@ class StreakBadge extends StatefulWidget {
   final bool showBuddyDot;
   final bool buddyCheckedIn;
   final Duration startDelay;
+
+  /// The flame shape ([StreakBadge.flame]) instead of the circle.
+  final bool flame;
+
+  /// Flame only: 0 to 1, the core's breath (null: still).
+  final Animation<double>? breathe;
+
+  /// Flame only: false hides the number (streak data unavailable).
+  final bool showCount;
 
   const StreakBadge({
     super.key,
@@ -45,7 +58,25 @@ class StreakBadge extends StatefulWidget {
     this.showBuddyDot = false,
     this.buddyCheckedIn = false,
     this.startDelay = Duration.zero,
-  });
+  }) : flame = false,
+       breathe = null,
+       showCount = true;
+
+  /// The flame badge, [size] wide and size * 42 / 34 tall. The count ticks
+  /// from [tickFrom] at [startDelay] with a cross-fade and a 250 ms pop.
+  const StreakBadge.flame({
+    super.key,
+    required this.streak,
+    this.size = 64,
+    this.tickFrom,
+    this.celebrate = false,
+    this.startDelay = Duration.zero,
+    this.breathe,
+    this.showCount = true,
+  }) : flame = true,
+       broken = false,
+       showBuddyDot = false,
+       buddyCheckedIn = false;
 
   static const tierNames = ['Spark', 'Ember', 'Blaze', 'Inferno'];
 
@@ -70,6 +101,16 @@ class _StreakBadgeState extends State<StreakBadge>
         weight: 30),
     TweenSequenceItem(tween: Tween(begin: 1.28, end: 0.96), weight: 30),
     TweenSequenceItem(tween: Tween(begin: 0.96, end: 1.0), weight: 40),
+  ]);
+  static final _flamePop = TweenSequence<double>([
+    TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 1.18)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 50),
+    TweenSequenceItem(
+        tween: Tween(begin: 1.18, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeIn)),
+        weight: 50),
   ]);
   static final _bigScale = TweenSequence<double>([
     TweenSequenceItem(
@@ -155,6 +196,7 @@ class _StreakBadgeState extends State<StreakBadge>
     _c.duration = switch (fx) {
       _Fx.big => const Duration(milliseconds: 1400),
       _Fx.shake => const Duration(milliseconds: 900),
+      _ when widget.flame => const Duration(milliseconds: 250),
       _ => const Duration(milliseconds: 700),
     };
     _c.forward(from: 0);
@@ -186,8 +228,9 @@ class _StreakBadgeState extends State<StreakBadge>
         : (widget.showBuddyDot && !widget.buddyCheckedIn ? 0.5 : 0.95);
     final digits = '$_shown'.length;
     final numberSize = s * (digits <= 2 ? 0.38 : (digits == 3 ? 0.30 : 0.24));
+    final h = widget.flame ? s * 42 / 34 : s;
 
-    final face = Container(
+    final face = widget.flame ? _flameFace(c, base, s, h) : Container(
       width: s,
       height: s,
       decoration: BoxDecoration(
@@ -266,11 +309,13 @@ class _StreakBadgeState extends State<StreakBadge>
     );
 
     return Semantics(
-      label: widget.broken ? 'Streak ended' : '${widget.streak} day streak',
+      label: widget.broken
+          ? 'Streak ended'
+          : (widget.showCount ? '${widget.streak} day streak' : 'Streak'),
       child: ExcludeSemantics(
         child: SizedBox(
           width: s,
-          height: s,
+          height: h,
           child: AnimatedBuilder(
             animation: _c,
             builder: (context, _) {
@@ -281,7 +326,7 @@ class _StreakBadgeState extends State<StreakBadge>
               var dy = widget.broken ? s * _brokenDrop : 0.0;
               switch (_fx) {
                 case _Fx.pop:
-                  scale = _popScale.transform(t);
+                  scale = (widget.flame ? _flamePop : _popScale).transform(t);
                 case _Fx.big:
                   scale = _bigScale.transform(t);
                 case _Fx.shake:
@@ -321,6 +366,63 @@ class _StreakBadgeState extends State<StreakBadge>
             },
           ),
         ),
+      ),
+    );
+  }
+
+  /// The flame face: tier gradient, onSurface stroke, a soft tier glow, and
+  /// the count in the breathing core. Colours derive from [base] alone.
+  Widget _flameFace(AppColors c, Color base, double s, double h) {
+    final hsl = HSLColor.fromColor(base);
+    Color at(double l) => hsl.withLightness(l.clamp(0.0, 1.0)).toColor();
+    final core = [at(0.85), at(0.77)];
+    final k = s / 34; // flame units (the 30x38 box, 2 margin) to px
+    return SizedBox(
+      width: s,
+      height: h,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _FlameBadgePainter(
+                outer: [at(hsl.lightness + 0.10), at(hsl.lightness - 0.12)],
+                core: core,
+                stroke: Theme.of(context).colorScheme.onSurface,
+                glow: base.withValues(alpha: 0.65),
+                breathe: widget.breathe,
+              ),
+            ),
+          ),
+          if (widget.showCount)
+            Positioned(
+              // The core's widest band, around y 27.6 of the flame.
+              top: (27.6 - 7) * k,
+              width: 20 * k,
+              height: 14 * k,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AnimatedSwitcher(
+                  duration: _reduce
+                      ? Duration.zero
+                      : const Duration(milliseconds: 250),
+                  child: Text(
+                    '$_shown',
+                    key: ValueKey<int>(_shown),
+                    style: TextStyle(
+                      fontSize: 23 * s / 64,
+                      fontWeight: FontWeight.w900,
+                      height: 1,
+                      color: c.readableForeground(
+                        Color.lerp(core[0], core[1], 0.5)!,
+                      ),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -486,4 +588,76 @@ class _BurstPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BurstPainter old) => old.t != t || old.color != color;
+}
+
+/// The flame badge in flame units (the 30x38 box with a 2 margin): a glow,
+/// the tier flame with a rounded stroke, and the lighter core at 0.62 scale
+/// anchored at its bottom (15, 35), breathing 1.07 wide and 1.1 tall.
+class _FlameBadgePainter extends CustomPainter {
+  _FlameBadgePainter({
+    required this.outer,
+    required this.core,
+    required this.stroke,
+    required this.glow,
+    this.breathe,
+  }) : super(repaint: breathe);
+
+  final List<Color> outer;
+  final List<Color> core;
+  final Color stroke;
+  final Color glow;
+  final Animation<double>? breathe;
+
+  static final _path = Path()
+    ..moveTo(15, 0)
+    ..cubicTo(22, 10, 30, 15, 30, 26)
+    ..cubicTo(30, 33, 24, 38, 15, 38)
+    ..cubicTo(6, 38, 0, 33, 0, 26)
+    ..cubicTo(0, 15, 8, 10, 15, 0)
+    ..close();
+
+  static Shader _down(List<Color> c, double top, double bottom) =>
+      LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: c,
+      ).createShader(Rect.fromLTRB(0, top, 30, bottom));
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 34;
+    canvas.scale(k);
+    canvas.translate(2, 2);
+    canvas.drawPath(
+      _path,
+      Paint()
+        ..color = glow
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          Shadow.convertRadiusToSigma(8) / k,
+        ),
+    );
+    canvas.drawPath(_path, Paint()..shader = _down(outer, 0, 38));
+    canvas.drawPath(
+      _path,
+      Paint()
+        ..color = stroke
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeJoin = StrokeJoin.round,
+    );
+    final b = breathe?.value ?? 0;
+    canvas.translate(15, 35);
+    canvas.scale(0.62 * (1 + 0.07 * b), 0.62 * (1 + 0.1 * b));
+    canvas.translate(-15, -38);
+    canvas.drawPath(_path, Paint()..shader = _down(core, 0, 38));
+  }
+
+  @override
+  bool shouldRepaint(_FlameBadgePainter old) =>
+      old.breathe != breathe ||
+      old.stroke != stroke ||
+      old.glow != glow ||
+      !listEquals(old.outer, outer) ||
+      !listEquals(old.core, core);
 }
