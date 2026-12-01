@@ -18,6 +18,10 @@ import 'workout_schedule_card.dart' show CardAction, Person;
 import 'package:gym_buddy_app/utils/debug_logger.dart';
 import 'package:gym_buddy_app/utils/run_once.dart';
 
+/// The AI disclosure under Coach Max's sheets; shared so the celebration
+/// screen can say the same thing.
+const kCoachMaxAiNote = 'Coach Max is an AI coach';
+
 /// Coach Max's lines before the goal.
 const List<String> kCoachLinesBefore = [
   'Keep pushing! Every minute counts towards your streak.',
@@ -698,6 +702,24 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                     child: Text(
                       'Cancel Workout',
                       style: TextStyle(fontSize: 13, color: c.subtleText),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    height: 1,
+                    width: double.infinity,
+                    color: c.claySurfaceLight,
+                  ),
+                  const SizedBox(height: 8),
+                  // Last in the sheet, so screen readers reach it last.
+                  Text(
+                    kCoachMaxAiNote,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                      color: c.subtleText,
                     ),
                   ),
                 ],

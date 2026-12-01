@@ -72,6 +72,7 @@ void main() {
     await pumpSheet(t, elapsed: const Duration(minutes: 10, seconds: 5));
     expect(find.text('of 30 min goal'), findsOneWidget);
     expect(find.text('10'), findsOneWidget);
+    expect(find.text(kCoachMaxAiNote), findsOneWidget);
     expect(find.text('05'), findsOneWidget);
     expect(find.text('CARDIO'), findsOneWidget);
     expect(ringColor(t), c.warn);
@@ -89,6 +90,7 @@ void main() {
   ) async {
     await pumpSheet(t, elapsed: const Duration(minutes: 35));
     expect(find.text('goal reached'), findsOneWidget);
+    expect(find.text(kCoachMaxAiNote), findsOneWidget);
     expect(ringColor(t), c.success);
     expect(find.text('5'), findsOneWidget);
     expect(finish(t).onTap, isNotNull);
@@ -143,6 +145,7 @@ void main() {
     expect(burst, findsNothing);
     expect(glow, findsNothing);
     expect(ringColor(t), c.success);
+    expect(find.text(kCoachMaxAiNote), findsOneWidget);
     expect(find.text('goal reached'), findsOneWidget);
   });
 
@@ -192,5 +195,46 @@ void main() {
     await swap();
     expect(find.text(line(const Duration(minutes: 30))), findsOneWidget);
     expect(kCoachLinesAfter, contains(line(const Duration(minutes: 30))));
+  });
+
+  testWidgets('the AI note is last, under Cancel Workout, at full strength', (
+    t,
+  ) async {
+    final semantics = t.ensureSemantics();
+    await pumpSheet(t, elapsed: const Duration(minutes: 10));
+    final note = find.text(kCoachMaxAiNote);
+    expect(
+      t.getRect(note).top,
+      greaterThan(t.getRect(find.text('Cancel Workout')).bottom),
+    );
+    final texts = find.descendant(
+      of: find.byType(CheckInSheetView),
+      matching: find.byType(Text),
+    );
+    expect((texts.evaluate().last.widget as Text).data, kCoachMaxAiNote);
+    final style = t.widget<Text>(note).style!;
+    expect(style.color, c.subtleText);
+    expect(style.fontSize, 10.5);
+    expect(style.fontWeight, FontWeight.w700);
+    for (final fade in [Opacity, FadeTransition, AnimatedBuilder]) {
+      expect(
+        find
+            .ancestor(of: note, matching: find.byType(fade))
+            .evaluate()
+            .where(
+              (e) => find
+                  .ancestor(
+                    of: find.byWidget(e.widget),
+                    matching: find.byType(CheckInSheetView),
+                  )
+                  .evaluate()
+                  .isNotEmpty,
+            ),
+        isEmpty,
+        reason: '$fade above the note',
+      );
+    }
+    expect(t.getSemantics(note).label, kCoachMaxAiNote);
+    semantics.dispose();
   });
 }
