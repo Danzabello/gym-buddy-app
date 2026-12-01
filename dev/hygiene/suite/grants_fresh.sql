@@ -52,6 +52,14 @@ BEGIN
   BEGIN n := public.submit_checkin()->>'reason';
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
   r := r || (CASE WHEN n IN ('not_checked_in_today', 'already_checked_in', 'no_teams') THEN 'PASS ' ELSE 'FAIL ' END || 'G9.10 authenticated submit_checkin answers -> ' || n);
+  -- G17 coin preview (20261201120000): the caller may ask for their own number; the rules helper stays server-only.
+  BEGIN n := public.preview_checkin_coins()->>'reason';
+  EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
+  r := r || (CASE WHEN n IN ('ok', 'already_checked_in', 'daily_limit', 'day_not_closed', 'no_teams', 'not_eligible') THEN 'PASS ' ELSE 'FAIL ' END
+             || 'G17.1 authenticated preview_checkin_coins answers -> ' || n);
+  BEGIN n := (SELECT coins::text FROM public._checkin_reward_rules(1, false, 0, 0, 0));
+  EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
+  r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G17.2 authenticated cannot execute _checkin_reward_rules -> ' || n);
   -- Onboarding profile write (client: writeProfileRow). A fresh id, so no real account is touched (user_profiles.id has no FK to auth.users).
   -- authenticated has no SELECT on age, onboarding_completed, preferred_workout_style, updated_at (LIVE-10), so an upsert (ON CONFLICT DO UPDATE
   -- reads EXCLUDED) is 42501, while UPDATE ... RETURNING id and a plain INSERT work.
@@ -148,6 +156,9 @@ BEGIN
   BEGIN n := public.submit_checkin()::text;
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
   r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G9.11 anon cannot execute submit_checkin -> ' || n);
+  BEGIN n := public.preview_checkin_coins()::text;
+  EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
+  r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G17.3 anon cannot execute preview_checkin_coins -> ' || n);
   BEGIN n := public.record_randomiser_use()::text;
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
   r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G9.26 anon cannot execute record_randomiser_use -> ' || n);
@@ -250,6 +261,12 @@ BEGIN
   SELECT schedule || ' | ' || (command LIKE '%vault.decrypted_secrets%' AND command NOT LIKE '%eyJ%' AND command LIKE '%"cap":25%')::text INTO n
   FROM cron.job WHERE jobname = 'stale-accounts-daily';
   r := r || (CASE WHEN n = '47 3 * * * | true' THEN 'PASS ' ELSE 'FAIL ' END || 'G13.5 stale-accounts-daily at 03:47 UTC, key read from the vault, cap 25 -> ' || coalesce(n, 'missing'));
+
+  SELECT string_agg(p.oid::regprocedure::text || ' ' || p.proacl::text || ' secdef=' || p.prosecdef || ' vol=' || p.provolatile::text || ' ' || coalesce(p.proconfig::text, '-'), '; ' ORDER BY p.proname)
+  INTO n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_checkin_reward_rules', 'preview_checkin_coins');
+  r := r || (CASE WHEN n = '_checkin_reward_rules(integer,boolean,integer,integer,integer) {postgres=X/postgres,service_role=X/postgres} secdef=false vol=i {search_path=public}; '
+                           'preview_checkin_coins() {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} secdef=true vol=s {search_path=public}'
+                  THEN 'PASS ' ELSE 'FAIL ' END || 'G17.4 coin preview ACL: helper service_role only and IMMUTABLE, preview authenticated, SECURITY DEFINER, STABLE, search_path pinned -> ' || coalesce(n, 'none'));
 
   RAISE EXCEPTION E'SUITE_RESULTS\n%', array_to_string(r, E'\n');
 END
