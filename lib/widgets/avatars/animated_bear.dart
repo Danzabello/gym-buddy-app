@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'avatar_rig.dart';
+
 /// Which face the bear is pulling.
 enum BearMood {
   /// Breathing, blinking, glancing about, the odd ear twitch.
@@ -120,6 +122,28 @@ class _AnimatedBearState extends State<AnimatedBear>
 void paintStillBear(Canvas canvas, Size size) =>
     _BearPainter(t: 0, mood: BearMood.idle).paint(canvas, size);
 
+/// The bear as an [AvatarRig]: its own hop, and its fur behind it.
+class BearRig extends AvatarRig {
+  const BearRig();
+
+  @override
+  double get hopSeconds => 0.9;
+
+  @override
+  double hop(double p) =>
+      _BearPainter._kf(p, const [[0, 0], [0.3, 1], [0.6, 0], [1, 0]]);
+
+  @override
+  Color get tint => const Color(0x38A9733A); // fur at 22 %
+
+  @override
+  CustomPainter painter(AvatarMood mood, RigPose pose) => _BearPainter(
+        t: pose.clock,
+        mood: BearMood.values[mood.index],
+        pose: pose,
+      );
+}
+
 /// Illustration palette (see the note on [AnimatedBear]).
 class _Ink {
   static const furLight = Color(0xFFC48D50);
@@ -135,10 +159,13 @@ class _Ink {
 }
 
 class _BearPainter extends CustomPainter {
-  _BearPainter({required this.t, required this.mood});
+  _BearPainter({required this.t, required this.mood, this.pose});
 
   final double t; // seconds
   final BearMood mood;
+
+  /// Set by a rig: no own hop or breath; ears, mouth and tilt come from it.
+  final RigPose? pose;
 
   static const _deg = math.pi / 180;
 
@@ -183,24 +210,30 @@ class _BearPainter extends CustomPainter {
 
     var dx = 0.0, dy = 0.0, sx = 1.0, sy = 1.0, rot = 0.0;
     var origin = const Offset(120, 190);
-    switch (mood) {
-      case BearMood.idle:
-        final breathe = _wave(3.6);
-        dy = -2 * breathe;
-        sx = 1 + 0.012 * breathe;
-        sy = 1 + 0.018 * breathe;
-      case BearMood.happy:
-        final p = (t % 0.9) / 0.9;
-        origin = const Offset(120, 204);
-        dy = _kf(p, const [[0, 0], [0.3, -14], [0.6, 0], [1, 0]]);
-        sx = _kf(p, const [[0, 1.04], [0.3, 0.96], [0.6, 1.05], [1, 1]]);
-        sy = _kf(p, const [[0, 0.94], [0.3, 1.05], [0.6, 0.94], [1, 1]]);
-        rot = _kf(p, const [[0, 0], [0.3, -3], [0.6, 3], [1, 0]]) * _deg;
-      case BearMood.worried:
-        final sway = _wave(4);
-        dx = -3;
-        dy = -sway;
-        rot = (-7 + 2 * sway) * _deg;
+    final pose = this.pose;
+    if (pose != null) {
+      origin = const Offset(120, 204);
+      rot = pose.tilt;
+    } else {
+      switch (mood) {
+        case BearMood.idle:
+          final breathe = _wave(3.6);
+          dy = -2 * breathe;
+          sx = 1 + 0.012 * breathe;
+          sy = 1 + 0.018 * breathe;
+        case BearMood.happy:
+          final p = (t % 0.9) / 0.9;
+          origin = const Offset(120, 204);
+          dy = _kf(p, const [[0, 0], [0.3, -14], [0.6, 0], [1, 0]]);
+          sx = _kf(p, const [[0, 1.04], [0.3, 0.96], [0.6, 1.05], [1, 1]]);
+          sy = _kf(p, const [[0, 0.94], [0.3, 1.05], [0.6, 0.94], [1, 1]]);
+          rot = _kf(p, const [[0, 0], [0.3, -3], [0.6, 3], [1, 0]]) * _deg;
+        case BearMood.worried:
+          final sway = _wave(4);
+          dx = -3;
+          dy = -sway;
+          rot = (-7 + 2 * sway) * _deg;
+      }
     }
 
     canvas.translate(origin.dx + dx, origin.dy + dy);
@@ -217,7 +250,11 @@ class _BearPainter extends CustomPainter {
 
     // ---- ears ----
     double leftEar = 0, rightEar = 0;
-    if (happy) {
+    final pose = this.pose;
+    if (pose != null) {
+      leftEar = -12 * pose.ear;
+      rightEar = 12 * pose.ear;
+    } else if (happy) {
       final k = _wave(0.45);
       leftEar = -12 * k;
       rightEar = 12 * k;
@@ -373,7 +410,7 @@ class _BearPainter extends CustomPainter {
 
   void _openMouth(Canvas canvas) {
     // chatter: the mouth squashes slightly, ~2x a second
-    final sy = 1 - 0.3 * _wave(0.45);
+    final sy = 1 - 0.3 * (pose?.mouth ?? _wave(0.45));
     canvas.save();
     canvas.translate(120, 165);
     canvas.scale(1, sy);
@@ -396,5 +433,6 @@ class _BearPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BearPainter old) => old.t != t || old.mood != mood;
+  bool shouldRepaint(_BearPainter old) =>
+      old.t != t || old.mood != mood || old.pose != pose;
 }

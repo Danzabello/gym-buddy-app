@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'avatar_rig.dart';
+
 /// Which face Coach Max is pulling.
 enum CoachMaxMood {
   /// Breathing, blinking, glancing about, antenna sway, the odd ear-plate flick.
@@ -135,6 +137,33 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
   }
 }
 
+/// Coach Max as an [AvatarRig]: his own hop, and a cool shell tint behind
+/// him.
+class CoachMaxRig extends AvatarRig {
+  const CoachMaxRig();
+
+  @override
+  double get hopSeconds => 0.9;
+
+  @override
+  double hop(double p) => _CoachMaxPainter._kf(p, const [
+    [0, 0],
+    [0.3, 1],
+    [0.6, 0],
+    [1, 0],
+  ]);
+
+  @override
+  Color get tint => const Color(0x385E6E99); // outline at 22 %
+
+  @override
+  CustomPainter painter(AvatarMood mood, RigPose pose) => _CoachMaxPainter(
+    t: pose.clock,
+    mood: CoachMaxMood.values[mood.index],
+    pose: pose,
+  );
+}
+
 /// Illustration palette (see the note on [AnimatedCoachMax]).
 class _Ink {
   static const shellLight = Color(0xFFF6F8FD);
@@ -163,12 +192,16 @@ class _CoachMaxPainter extends CustomPainter {
     required this.mood,
     this.faceOnly = false,
     this.speakerPulse = false,
+    this.pose,
   });
 
   final double t; // seconds
   final CoachMaxMood mood;
   final bool faceOnly;
   final bool speakerPulse;
+
+  /// Set by a rig: no own hop or breath; ears, mouth and tilt come from it.
+  final RigPose? pose;
 
   static const _deg = math.pi / 180;
 
@@ -234,46 +267,52 @@ class _CoachMaxPainter extends CustomPainter {
 
     var dx = 0.0, dy = 0.0, sx = 1.0, sy = 1.0, rot = 0.0;
     var origin = const Offset(120, 200);
-    switch (mood) {
-      case CoachMaxMood.idle:
-        final breathe = _wave(3.6);
-        dy = -2 * breathe;
-        sx = 1 + 0.012 * breathe;
-        sy = 1 + 0.018 * breathe;
-      case CoachMaxMood.happy:
-        final p = _mod(t, 0.9) / 0.9;
-        origin = const Offset(120, 210);
-        dy = _kf(p, const [
-          [0, 0],
-          [0.3, -14],
-          [0.6, 0],
-          [1, 0],
-        ]);
-        sx = _kf(p, const [
-          [0, 1.04],
-          [0.3, 0.96],
-          [0.6, 1.05],
-          [1, 1],
-        ]);
-        sy = _kf(p, const [
-          [0, 0.94],
-          [0.3, 1.05],
-          [0.6, 0.94],
-          [1, 1],
-        ]);
-        rot =
-            _kf(p, const [
-              [0, 0],
-              [0.3, -3],
-              [0.6, 3],
-              [1, 0],
-            ]) *
-            _deg;
-      case CoachMaxMood.worried:
-        final sway = _wave(4);
-        dx = -3;
-        dy = -sway;
-        rot = (-7 + 2 * sway) * _deg;
+    final pose = this.pose;
+    if (pose != null) {
+      origin = const Offset(120, 210);
+      rot = pose.tilt;
+    } else {
+      switch (mood) {
+        case CoachMaxMood.idle:
+          final breathe = _wave(3.6);
+          dy = -2 * breathe;
+          sx = 1 + 0.012 * breathe;
+          sy = 1 + 0.018 * breathe;
+        case CoachMaxMood.happy:
+          final p = _mod(t, 0.9) / 0.9;
+          origin = const Offset(120, 210);
+          dy = _kf(p, const [
+            [0, 0],
+            [0.3, -14],
+            [0.6, 0],
+            [1, 0],
+          ]);
+          sx = _kf(p, const [
+            [0, 1.04],
+            [0.3, 0.96],
+            [0.6, 1.05],
+            [1, 1],
+          ]);
+          sy = _kf(p, const [
+            [0, 0.94],
+            [0.3, 1.05],
+            [0.6, 0.94],
+            [1, 1],
+          ]);
+          rot =
+              _kf(p, const [
+                [0, 0],
+                [0.3, -3],
+                [0.6, 3],
+                [1, 0],
+              ]) *
+              _deg;
+        case CoachMaxMood.worried:
+          final sway = _wave(4);
+          dx = -3;
+          dy = -sway;
+          rot = (-7 + 2 * sway) * _deg;
+      }
     }
 
     canvas.translate(origin.dx + dx, origin.dy + dy);
@@ -294,7 +333,11 @@ class _CoachMaxPainter extends CustomPainter {
 
     // ---- ear plates ----
     var leftEar = 0.0, rightEar = 0.0, ledL = 1.0, ledR = 1.0, plate = 1.0;
-    if (speakerPulse) {
+    final pose = this.pose;
+    if (pose != null) {
+      leftEar = -12 * pose.ear;
+      rightEar = 12 * pose.ear;
+    } else if (speakerPulse) {
       plate = 1 + 0.14 * _wave(0.6);
     } else if (happy) {
       final k = _wave(0.45);
@@ -685,7 +728,7 @@ class _CoachMaxPainter extends CustomPainter {
 
   void _openMouth(Canvas canvas) {
     // chatter: the mouth squashes slightly, ~2x a second
-    final sy = 1 - 0.3 * _wave(0.45);
+    final sy = 1 - 0.3 * (pose?.mouth ?? _wave(0.45));
     canvas.save();
     canvas.translate(120, 172);
     canvas.scale(1, sy);
@@ -710,5 +753,6 @@ class _CoachMaxPainter extends CustomPainter {
       old.t != t ||
       old.mood != mood ||
       old.faceOnly != faceOnly ||
-      old.speakerPulse != speakerPulse;
+      old.speakerPulse != speakerPulse ||
+      old.pose != pose;
 }
