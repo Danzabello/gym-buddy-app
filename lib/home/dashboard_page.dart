@@ -1,5 +1,27 @@
 part of '../home_screen.dart';
 
+/// After a home check-in is credited: the solo celebration until it is
+/// dismissed, then any workout achievement toasts.
+@visibleForTesting
+Future<void> celebrateHomeCheckIn(
+  BuildContext context,
+  Map<String, dynamic> result, {
+  required String type,
+  required int minutes,
+  Future<List<AchievementUnlockResult>> Function(
+          {required int durationMinutes, required String workoutType})?
+      achievements,
+}) async {
+  await WorkoutCelebration.show(context, workoutType: type, duration: minutes);
+  if ((result['teams_updated'] as int? ?? 0) <= 0) return;
+  final check = achievements ?? AchievementService().checkWorkoutAchievements;
+  final unlocked =
+      await check(durationMinutes: minutes, workoutType: type);
+  if (unlocked.isNotEmpty && context.mounted) {
+    AchievementToast.show(context, unlocked);
+  }
+}
+
 /// The dashboard's saved copy as [dashboardFromSaved] reads it back. A null
 /// part was never answered by the server and stays as the page starts it.
 typedef SavedDashboard = ({
@@ -151,7 +173,6 @@ class _DashboardPageState extends State<DashboardPage>
   final Map<String, Future<List<_FeedEvent>>> _teamFeeds = {};
 
   
-  TeamStreak? _highestStreak;
   Set<String> _myCheckInDates = {}; // real check-in dates, fixes heatmap fabrication bug
   Set<String> _myBreakDates = {};   // own uncancelled break_day_usage dates (local-labelled)
   bool _isOnBreakToday = false;     // signed-in user on break for their local today
@@ -227,9 +248,6 @@ class _DashboardPageState extends State<DashboardPage>
   bool _reduceMotion = false;
   ModalRoute<dynamic>? _route;
 
-  late ConfettiController _confettiController;
-  late ConfettiController _confettiControllerRight;
-  int _lastCelebratedStreak = 0;
   
   int _currentCarouselIndex = 0;
   late PageController _carouselController;
@@ -352,8 +370,6 @@ class _DashboardPageState extends State<DashboardPage>
       _minute.value++;
       _refreshIfNewDay();
     });
-    _confettiController = ConfettiController(duration: const Duration(seconds: 3));
-    _confettiControllerRight = ConfettiController(duration: const Duration(seconds: 3));
   }
 
   /// The one first load. It starts at once, beside the cleanup (it reads
@@ -580,8 +596,6 @@ class _DashboardPageState extends State<DashboardPage>
     _trayOnce.dispose();
     _sortCustomLatch.dispose();
     _carouselController.dispose();
-    _confettiController.dispose();
-    _confettiControllerRight.dispose();
     _carouselEntranceController.dispose();
     EconomySync.instance.numbers.removeListener(_onEconomyChanged);
     HeaderHold.instance.removeListener(_onHeaderHold);
@@ -3254,12 +3268,6 @@ class _DashboardPageState extends State<DashboardPage>
     final ringColorHexById = await known('dashboard_ring_colors',
         CoinService().getEquippedColorHexForUsers(allMemberIds.toList(), strict: true));
 
-    // Highest streak (already sorted, just pick first)
-    final highestStreak = uniqueStreaks.isEmpty
-        ? null
-        : uniqueStreaks.reduce((a, b) =>
-            a.currentStreak > b.currentStreak ? a : b);
-  
     if (offline) _lastLoaded = null; // the next show asks again
     if (!mounted) return;
 
@@ -3273,7 +3281,6 @@ class _DashboardPageState extends State<DashboardPage>
     setState(() {
       _allStreaks            = uniqueStreaks;
       _nicknames             = nicknames ?? _nicknames;
-      _highestStreak         = highestStreak;
       _myCheckInDates        = today(myCheckInDates, _myCheckInDates, <String>{});
       _myBreakDates          = today(myBreakDates, _myBreakDates, <String>{});
       _isOnBreakToday        = _myBreakDates.contains(localTodayString());
@@ -3361,7 +3368,6 @@ class _DashboardPageState extends State<DashboardPage>
       profileZone = _myZone;
       _allStreaks = streaks;
       _nicknames = saved.nicknames ?? _nicknames;
-      _highestStreak = streaks.reduce((a, b) => a.currentStreak > b.currentStreak ? a : b);
       _myCheckInDates = saved.checkIns ?? _myCheckInDates;
       _myBreakDates = saved.breakDates ?? _myBreakDates;
       _isOnBreakToday = _myBreakDates.contains(localTodayString());
@@ -3471,22 +3477,12 @@ class _DashboardPageState extends State<DashboardPage>
             if (result['success'] == true) {
               HapticFeedback.heavyImpact();
               if (!mounted) return false;
-              // Refresh first so the confirmation shows the new streak.
+              // Refresh first so the new streak is in place behind the card.
               await _loadStreakData();
               if (!mounted) return false;
-              await _showCheckInConfirmation(
-                  result['message'] ?? 'Check-in successful!');
-
-              // 🏆 Show workout achievement toasts.
-              if ((result['teams_updated'] as int? ?? 0) > 0) {
-                final workoutAchievements = await AchievementService().checkWorkoutAchievements(
-                  durationMinutes: activeSession['planned_duration'] ?? 30,
-                  workoutType: activeSession['workout_type'] ?? 'Workout',
-                );
-                if (workoutAchievements.isNotEmpty && mounted) {
-                  AchievementToast.show(context, workoutAchievements);
-                }
-              }
+              await celebrateHomeCheckIn(context, result,
+                  type: activeSession['workout_type'] ?? 'Workout',
+                  minutes: activeSession['planned_duration'] ?? 30);
 
               await _loadStreakData();
               return result['partner_bonus_earned'] == true;
@@ -3588,32 +3584,6 @@ class _DashboardPageState extends State<DashboardPage>
                     ],
                   ),
                 ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: ConfettiWidget(
-            confettiController: _confettiController,
-            blastDirection: 0,
-            emissionFrequency: 0.05,
-            numberOfParticles: 30,
-            maxBlastForce: 100,
-            minBlastForce: 80,
-            gravity: 0.3,
-            colors: confettiMain,
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: ConfettiWidget(
-            confettiController: _confettiControllerRight,
-            blastDirection: 3.14,
-            emissionFrequency: 0.05,
-            numberOfParticles: 30,
-            maxBlastForce: 100,
-            minBlastForce: 80,
-            gravity: 0.3,
-            colors: confettiMain,
-          ),
         ),
         if (_bannerBuddy != null)
           LiveEventToastCard(
@@ -3800,220 +3770,6 @@ class _DashboardPageState extends State<DashboardPage>
   String _getDayInitial(DateTime date) {
     const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     return days[date.weekday - 1];
-  }
-
-  /// Shown after every successful check-in: milestone copy on milestone
-  /// days, a generic confirmation otherwise. Confetti stays milestone-only.
-  Future<void> _showCheckInConfirmation(String checkInMessage) async {
-    final currentStreak = _highestStreak?.currentStreak;
-    final isMilestone = currentStreak != null &&
-        kStreakMilestones.containsKey(currentStreak) &&
-        currentStreak > _lastCelebratedStreak;
-    if (isMilestone) _lastCelebratedStreak = currentStreak;
-
-    await _showMilestoneDialog(currentStreak,
-        isMilestone: isMilestone, fallbackMessage: checkInMessage);
-    if (isMilestone && mounted) {
-      _confettiController.play();
-      _confettiControllerRight.play();
-    }
-  }
-
-  Future<void> _showMilestoneDialog(
-    int? streak, {
-    required bool isMilestone,
-    required String fallbackMessage,
-  }) async {
-    String title = 'Checked In!';
-    String message = fallbackMessage;
-
-    if (isMilestone) {
-    switch (streak) {
-      case 1:
-        title = 'First Check-in!';
-        message = 'Your journey begins!';
-        break;
-      case 3:
-        title = 'Building Momentum!';
-        message = 'Three days strong!';
-        break;
-      case 7:
-        title = 'On Fire!';
-        message = 'One week streak unlocked!';
-        break;
-      case 14:
-        title = 'Two Weeks!';
-        message = 'You\'re crushing it!';
-        break;
-      case 30:
-        title = 'Diamond Status!';
-        message = 'A full month! Legendary!';
-        break;
-      case 50:
-        title = 'Unstoppable!';
-        message = '50 days of dedication!';
-        break;
-      case 100:
-        title = 'LEGEND!';
-        message = '100 days! You\'re a champion!';
-        break;
-      case 365:
-        title = 'IMMORTAL!';
-        message = 'A FULL YEAR! Incredible!';
-        break;
-      default:
-        title = 'Milestone Reached!';
-        message = '$streak days strong!';
-    }
-    }
-    
-    final videoKey = GlobalKey<CheckinIgniteVideoState>();
-    await showDialog(
-      context: context,
-      // Tap anywhere on the dialog skips the clip to its final frame; the
-      // Awesome! button still wins its own taps.
-      builder: (context) {
-        final c = AppColors.of(context);
-        final scheme = Theme.of(context).colorScheme;
-        return GestureDetector(
-          onTap: () => videoKey.currentState?.skip(),
-          child: Dialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
-              decoration: BoxDecoration(
-                // Clay tokens rather than the mockup's #223A2F → #142420:
-                // this dialog shows on every accent, and fixed dark greens
-                // would break the light (signalBlue) skin.
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [c.claySurface, c.clayBg],
-                ),
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: c.clayShadow(),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // PLACEMENT PENDING SIGN-OFF: 120px circle-clipped clip in
-                  // the old emoji/halo slot, lit by an avatarRing glow.
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: c.avatarRing.withValues(alpha: 0.45),
-                          blurRadius: 26,
-                        ),
-                      ],
-                    ),
-                    child: CheckinIgniteVideo(key: videoKey, size: 120),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (streak != null) ...[
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Counts up from yesterday's number once the dialog has
-                        // settled; milestone days add the burst + confetti.
-                        StreakBadge(
-                          streak: streak,
-                          size: 60,
-                          tickFrom: streak > 1 ? streak - 1 : null,
-                          celebrate: isMilestone,
-                          startDelay: const Duration(milliseconds: 450),
-                        ),
-                        const SizedBox(width: 14),
-                        Text(
-                          'Day Streak!',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[700],
-                            shadows: [
-                              Shadow(
-                                color: c.streakOrange.withValues(alpha: 0.35),
-                                blurRadius: 22,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 24),
-                  // actionGradient, not the mockup's #F97316: white on
-                  // #F97316 is 2.8:1; this pair keeps the label ≥3.3:1 and
-                  // follows the one-orange rule.
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: c.actionGradient.reversed.toList(),
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: c.streakOrange.withValues(alpha: 0.40),
-                          offset: const Offset(0, 8),
-                          blurRadius: 18,
-                        ),
-                      ],
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: Semantics(
-                        button: true,
-                        child: InkWell(
-                        borderRadius: BorderRadius.circular(18),
-                        onTap: () => Navigator.pop(context),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: Center(
-                            child: Text(
-                              'Awesome!',
-                              style: TextStyle(
-                                color: AppColors.of(context).readableForeground(c.streakOrange),
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   Future<void> _syncTeamCheckIns() async {
@@ -4203,23 +3959,11 @@ class _DashboardPageState extends State<DashboardPage>
         if (result['success'] == true) {
           HapticFeedback.heavyImpact();
           if (!mounted) return false;
-          // Refresh first so the confirmation shows the new streak.
+          // Refresh first so the new streak is in place behind the card.
           await _loadStreakData();
           if (!mounted) return false;
-          await _showCheckInConfirmation(
-              result['message'] ?? 'Check-in successful!');
-
-          // 🏆 Show workout achievement toasts — no linked workouts row on
-          // this flow, so there's no completeWorkoutWithDuration to wait on.
-          if ((result['teams_updated'] as int? ?? 0) > 0) {
-            final workoutAchievements = await AchievementService().checkWorkoutAchievements(
-              durationMinutes: selectedDuration!,
-              workoutType: selectedTemplate!.name,
-            );
-            if (workoutAchievements.isNotEmpty && mounted) {
-              AchievementToast.show(context, workoutAchievements);
-            }
-          }
+          await celebrateHomeCheckIn(context, result,
+              type: selectedTemplate!.name, minutes: selectedDuration!);
 
           await _loadStreakData();
           return result['partner_bonus_earned'] == true;

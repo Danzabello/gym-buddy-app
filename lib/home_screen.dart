@@ -14,7 +14,6 @@ import 'widgets/ai_disclosure_tag.dart';
 import 'widgets/avatars/animated_coach_max.dart';
 import 'widgets/avatars/coach_max_circle.dart';
 import 'widgets/quiet_close_button.dart';
-import 'package:confetti/confetti.dart';
 import 'package:flutter/services.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/press_scale.dart';
@@ -26,8 +25,6 @@ import 'widgets/friends_page_modern.dart';
 import 'pages/schedule_page.dart';
 import 'pages/workout_page.dart';
 import 'services/handshake_service.dart';
-import 'widgets/checkin_ignite_video.dart';
-import 'widgets/streak_badge.dart';
 import 'widgets/custom_streak_selector.dart';
 import 'widgets/buddy_profile_sheet.dart';
 import 'services/nickname_service.dart';
@@ -58,7 +55,6 @@ import 'package:provider/provider.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'theme/app_theme.dart';
-import 'theme/confetti_colors.dart';
 import 'widgets/status_toast.dart';
 import 'theme/tier_style.dart';
 import 'theme/accent_theme_provider.dart';
@@ -173,7 +169,7 @@ StatusSlot resolveStatusSlot({
 }
 
 /// Streak milestones and their celebration names. One source for both the
-/// milestone dialog's trigger list and the "next milestone" card, so the two
+/// feed's milestone events and the "next milestone" card, so the two
 /// can't drift apart.
 const kStreakMilestones = <int, String>{
   1: 'First Check-in',
