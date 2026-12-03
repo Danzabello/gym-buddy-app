@@ -206,6 +206,9 @@ class _DashboardPageState extends State<DashboardPage>
   Map<String, Color> _memberRingColors = {};
   bool _isLoading = true;
   bool _isCheckingIn = false;
+  /// A finished check-in is being credited. The sheet is already gone, so
+  /// this stops a second tap from reopening the timer; nothing is redrawn.
+  bool _crediting = false;
   bool _isBreakDialogOpen = false;
   /// The weekly-plan check, per account: answered (not when it was unknown),
   /// read in flight, and whose answer the waiter holds. Static, so it outlives
@@ -3079,6 +3082,14 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
+  /// What a credited check-in already tells us, set as the card opens, so a
+  /// card closed before the refresh lands uncovers a checked-in dashboard.
+  void _markCheckedIn() => setState(() {
+        _hasCheckedInToday = true;
+        _myCheckInDates = {..._myCheckInDates, localTodayString()};
+        _todayShownAt = DateTime.now();
+      });
+
   /// The one refresh of a home check-in: no skeleton, and the wheel stays on
   /// the buddy it shows.
   Future<void> _refreshAfterCheckIn() =>
@@ -3375,12 +3386,11 @@ class _DashboardPageState extends State<DashboardPage>
     final index =
         items.indexWhere((i) => i is TeamStreak && i.teamId == teamId);
     if (index < 0 || index == _currentCarouselIndex) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_carouselController.hasClients) return;
-      _carouselController.jumpToPage(wheelPageFor(
-          _carouselController.page!.round(), items.length, index));
-      setState(() => _currentCarouselIndex = index);
-    });
+    if (!_carouselController.hasClients) return;
+    // Before the next frame, so the reordered wheel is never drawn unmoved.
+    _carouselController.jumpToPage(wheelPageFor(
+        _carouselController.page!.round(), items.length, index));
+    setState(() => _currentCarouselIndex = index);
   }
 
   /// Whether the first load already tried the saved copy, and whether fresh
@@ -3473,6 +3483,7 @@ class _DashboardPageState extends State<DashboardPage>
       );
 
   Future<void> _checkIn() async {
+      if (_crediting) return;
       if (_hasCheckedInToday) {
         showStatusToast(context, StatusKind.warn, 'You already checked in today.',
             duration: const Duration(seconds: 2));
@@ -3512,15 +3523,18 @@ class _DashboardPageState extends State<DashboardPage>
           streak: _sheetStreak.now,
           streakAtGoal: _sheetStreak.atGoal,
           onCheckInComplete: (elapsedMinutes) async {
+            _crediting = true;
             final result = await _teamStreakService.checkInAllTeams(
               workoutName: activeSession['workout_type'] ?? 'Workout',
               workoutEmoji: activeSession['workout_emoji'] ?? '💪',
               durationMinutes: activeSession['planned_duration'] ?? 30,
             );
+            _crediting = false;
 
             if (result['success'] == true) {
               HapticFeedback.heavyImpact();
               if (!mounted) return false;
+              if ((result['teams_updated'] as int? ?? 0) > 0) _markCheckedIn();
               await celebrateHomeCheckIn(context, result,
                   type: activeSession['workout_type'] ?? 'Workout',
                   minutes: activeSession['planned_duration'] ?? 30,
@@ -3985,6 +3999,7 @@ class _DashboardPageState extends State<DashboardPage>
       streak: _sheetStreak.now,
       streakAtGoal: _sheetStreak.atGoal,
       onCheckInComplete: (elapsedMinutes) async {
+        _crediting = true;
         final result = await _teamStreakService.checkInAllTeams(
           selectedTemplateId: selectedTemplate!.id,
           workoutName: selectedTemplate!.name,
@@ -3993,10 +4008,12 @@ class _DashboardPageState extends State<DashboardPage>
           durationMinutes: selectedDuration!,
           notes: selectedNotes,
         );
+        _crediting = false;
 
         if (result['success'] == true) {
           HapticFeedback.heavyImpact();
           if (!mounted) return false;
+          if ((result['teams_updated'] as int? ?? 0) > 0) _markCheckedIn();
           await celebrateHomeCheckIn(context, result,
               type: selectedTemplate!.name,
               minutes: selectedDuration!,

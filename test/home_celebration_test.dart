@@ -140,6 +140,10 @@ void main() {
       expect(p[0], isNot(contains('_loadStreakData')));
     }
     expect(src, isNot(contains('completed == true')));
+    // No second timer while crediting; checked in before the card can close.
+    expect(src, contains('if (_crediting) return;'));
+    expect('_crediting = true;'.allMatches(src).length, 2);
+    expect('> 0) _markCheckedIn();'.allMatches(src).length, 2);
   });
 
   test('the wheel jumps within its lap to keep the focused buddy', () {
