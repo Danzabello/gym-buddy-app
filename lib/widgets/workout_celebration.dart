@@ -2,9 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:confetti/confetti.dart';
 import '../theme/app_theme.dart';
-import '../theme/confetti_colors.dart';
 import '../services/coach_max_service.dart';
 import 'avatars/animated_coach_max.dart';
 import 'avatars/avatar_rig.dart';
@@ -233,16 +231,6 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
     end: 0.96,
   ).animate(CurvedAnimation(parent: _exit, curve: Curves.easeIn));
 
-  // Confetti controllers - created fresh each time
-  final _confettiLeft = ConfettiController(
-    duration: const Duration(seconds: 3),
-  );
-  final _confettiRight = ConfettiController(
-    duration: const Duration(seconds: 3),
-  );
-  final _confettiTop = ConfettiController(duration: const Duration(seconds: 3));
-  Timer? _confettiDelay;
-
   /// Coach Max's centre in the card, for the ripples: padding 26 + half of 130.
   final _rippleCenter = ValueNotifier<Offset?>(null);
   final _glint = ValueNotifier<Color?>(null);
@@ -284,12 +272,6 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
       _arcs.repeat();
       _eq.repeat();
     }
-    // Delay confetti slightly for better effect
-    _confettiDelay = Timer(const Duration(milliseconds: 200), () {
-      _confettiLeft.play();
-      _confettiRight.play();
-      _confettiTop.play();
-    });
   }
 
   /// Plays the exit, then calls [remove].
@@ -302,14 +284,9 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
   @override
   void dispose() {
     widget.onDispose();
-    _confettiDelay?.cancel();
     for (final a in [_t, _exit, _sway, _arcs, _eq]) {
       a.dispose();
     }
-    // Dispose confetti controllers properly
-    _confettiLeft.dispose();
-    _confettiRight.dispose();
-    _confettiTop.dispose();
     _rippleCenter.dispose();
     _glint.dispose();
     super.dispose();
@@ -340,29 +317,6 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
     return s < 0 ? null : (s % 1.8) / 1.8;
   }
 
-  Widget _confetti(
-    ConfettiController controller,
-    Alignment alignment,
-    double direction,
-    List<Color> colors, {
-    int particles = 20,
-    double maxForce = 20,
-    double minForce = 10,
-    double gravity = 0.2,
-  }) => Align(
-    alignment: alignment,
-    child: ConfettiWidget(
-      confettiController: controller,
-      blastDirection: direction,
-      emissionFrequency: 0.05,
-      numberOfParticles: particles,
-      maxBlastForce: maxForce,
-      minBlastForce: minForce,
-      gravity: gravity,
-      colors: colors,
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -386,25 +340,6 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                   ),
                 ),
               ),
-              if (!_reduce) ...[
-                _confetti(_confettiLeft, Alignment.topLeft, -0.5, confettiMain),
-                _confetti(
-                  _confettiRight,
-                  Alignment.topRight,
-                  3.6,
-                  confettiRight,
-                ),
-                _confetti(
-                  _confettiTop,
-                  Alignment.topCenter,
-                  1.5708,
-                  confettiTop,
-                  particles: 30,
-                  maxForce: 15,
-                  minForce: 5,
-                  gravity: 0.3,
-                ),
-              ],
               Center(
                 child: FadeTransition(
                   opacity: _cardIn,

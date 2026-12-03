@@ -1,18 +1,22 @@
 part of '../home_screen.dart';
 
 /// After a home check-in is credited: the solo celebration until it is
-/// dismissed, then any workout achievement toasts.
+/// dismissed, then any workout achievement toasts. The card shows
+/// [elapsedMinutes], as the workout page does; achievements keep the planned
+/// [minutes].
 @visibleForTesting
 Future<void> celebrateHomeCheckIn(
   BuildContext context,
   Map<String, dynamic> result, {
   required String type,
   required int minutes,
+  required int elapsedMinutes,
   Future<List<AchievementUnlockResult>> Function(
           {required int durationMinutes, required String workoutType})?
       achievements,
 }) async {
-  await WorkoutCelebration.show(context, workoutType: type, duration: minutes);
+  await WorkoutCelebration.show(context,
+      workoutType: type, duration: elapsedMinutes);
   if ((result['teams_updated'] as int? ?? 0) <= 0) return;
   final check = achievements ?? AchievementService().checkWorkoutAchievements;
   final unlocked =
@@ -3467,7 +3471,7 @@ class _DashboardPageState extends State<DashboardPage>
           plannedDuration: activeSession['planned_duration'] ?? 30,
           streak: _sheetStreak.now,
           streakAtGoal: _sheetStreak.atGoal,
-          onCheckInComplete: () async {
+          onCheckInComplete: (elapsedMinutes) async {
             final result = await _teamStreakService.checkInAllTeams(
               workoutName: activeSession['workout_type'] ?? 'Workout',
               workoutEmoji: activeSession['workout_emoji'] ?? '💪',
@@ -3482,7 +3486,8 @@ class _DashboardPageState extends State<DashboardPage>
               if (!mounted) return false;
               await celebrateHomeCheckIn(context, result,
                   type: activeSession['workout_type'] ?? 'Workout',
-                  minutes: activeSession['planned_duration'] ?? 30);
+                  minutes: activeSession['planned_duration'] ?? 30,
+                  elapsedMinutes: elapsedMinutes);
 
               await _loadStreakData();
               return result['partner_bonus_earned'] == true;
@@ -3946,7 +3951,7 @@ class _DashboardPageState extends State<DashboardPage>
       plannedDuration: selectedDuration!,
       streak: _sheetStreak.now,
       streakAtGoal: _sheetStreak.atGoal,
-      onCheckInComplete: () async {
+      onCheckInComplete: (elapsedMinutes) async {
         final result = await _teamStreakService.checkInAllTeams(
           selectedTemplateId: selectedTemplate!.id,
           workoutName: selectedTemplate!.name,
@@ -3963,7 +3968,9 @@ class _DashboardPageState extends State<DashboardPage>
           await _loadStreakData();
           if (!mounted) return false;
           await celebrateHomeCheckIn(context, result,
-              type: selectedTemplate!.name, minutes: selectedDuration!);
+              type: selectedTemplate!.name,
+              minutes: selectedDuration!,
+              elapsedMinutes: elapsedMinutes);
 
           await _loadStreakData();
           return result['partner_bonus_earned'] == true;

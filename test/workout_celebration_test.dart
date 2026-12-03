@@ -1,4 +1,3 @@
-import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/pages/finish_flow.dart';
@@ -63,7 +62,7 @@ Future<({Future<void> done})> _show(
   return (done: done);
 }
 
-/// Hides the card and lets the exit fade and the confetti timers run out.
+/// Hides the card and lets the exit fade and its timers run out.
 Future<void> _close(WidgetTester t) async {
   WorkoutCelebration.hide();
   await _fadeOut(t);
@@ -154,7 +153,7 @@ void main() {
     WorkoutCelebration.hide();
     expect(WorkoutCelebration.isShowing, isFalse);
     await done;
-    // Let the exit fade, the cancelled stay timer and the confetti run out.
+    // Let the exit fade, the cancelled stay timer run out.
     await _fadeOut(tester);
     await tester.pump(kCelebrationStay);
     expect(WorkoutCelebration.isShowing, isFalse);
@@ -283,21 +282,33 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('the full show builds confetti, arcs and the equaliser',
+  testWidgets('neither card builds a confetti widget', (tester) async {
+    final ctx = await _app(tester);
+    for (final pair in [null, const CelebrationBuddy(id: 'b', streak: 7)]) {
+      await _show(tester, ctx, pair: pair);
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.byWidgetPredicate(
+            (w) => w.runtimeType.toString().contains('Confetti')),
+        findsNothing,
+      );
+      await _close(tester);
+    }
+  });
+
+  testWidgets('the full show builds arcs and the equaliser',
       (tester) async {
     final ctx = await _app(tester);
     await _show(tester, ctx);
-    expect(find.byType(ConfettiWidget), findsNWidgets(3));
     expect(_arcs, findsOneWidget);
     expect(_equaliser, findsOneWidget);
     await _close(tester);
   });
 
-  testWidgets('reduced motion builds no confetti, arcs or equaliser',
+  testWidgets('reduced motion builds no arcs or equaliser',
       (tester) async {
     final ctx = await _app(tester, reduce: true);
     await _show(tester, ctx);
-    expect(find.byType(ConfettiWidget), findsNothing);
     expect(_arcs, findsNothing);
     expect(_equaliser, findsNothing);
     // The drain bar is information and stays.
@@ -520,7 +531,7 @@ void main() {
     );
 
     testWidgets(
-      'reduced motion: the final count at once, painted once, no sparks or confetti',
+      'reduced motion: the final count at once, painted once, no sparks',
       (tester) async {
         final ctx = await _app(tester, reduce: true);
         await _show(tester, ctx, pair: _pair);
@@ -529,7 +540,6 @@ void main() {
         expect(badge.tickFrom, isNull);
         expect(badge.breathe, isNull);
         expect(_sparks, findsNothing);
-        expect(find.byType(ConfettiWidget), findsNothing);
         final first = {
           for (final who in ['me', 'buddy'])
             who: tester.widget<CustomPaint>(_head(who)).painter,

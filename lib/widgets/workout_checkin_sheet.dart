@@ -81,7 +81,8 @@ int checkInGoalMinutes(int? planned) => max(planned ?? 30, 15);
 /// Workout timer sheet for check-ins
 /// Tracks workout duration based on user's selected goal
 class WorkoutCheckInSheet extends StatefulWidget {
-  final Future<bool> Function() onCheckInComplete;
+  /// [elapsedMinutes] is the timer's reading when Finish was tapped.
+  final Future<bool> Function(int elapsedMinutes) onCheckInComplete;
   final String? workoutType;
   final String? workoutEmoji;
   final int? plannedDuration;
@@ -105,7 +106,7 @@ class WorkoutCheckInSheet extends StatefulWidget {
   /// Show as a bottom sheet
   static Future<bool?> show(
     BuildContext context, {
-    required Future<bool> Function() onCheckInComplete,
+    required Future<bool> Function(int elapsedMinutes) onCheckInComplete,
     String? workoutType,
     String? workoutEmoji,
     int? plannedDuration,
@@ -299,6 +300,12 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
       return;
     }
 
+    // Read before the pop: the sheet's state goes away with it.
+    final start = _workoutStartTime;
+    final elapsedMinutes = start == null
+        ? widget.plannedDuration ?? 0
+        : DateTime.now().difference(start).inMinutes;
+
     // The header keeps its old numbers until the last popup after the credit
     // is gone. Taken before the sheet pops, so the credit cannot beat it.
     final releaseHold = HeaderHold.instance.begin();
@@ -312,7 +319,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
     // The session is cleared only afterwards: the server check-in reads its
     // start time to credit the day the workout started (and deletes it).
     try {
-      await widget.onCheckInComplete();
+      await widget.onCheckInComplete(elapsedMinutes);
     } catch (e) {
       debugLog('❌ Error completing check-in: $e');
     } finally {
