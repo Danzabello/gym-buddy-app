@@ -1,7 +1,8 @@
 part of '../home_screen.dart';
 
 /// After a home check-in is credited: the solo celebration until it is
-/// dismissed, then any workout achievement toasts. The card shows
+/// dismissed, then any workout achievement toasts. [refresh] runs once, behind
+/// the card as it opens; the card never waits for it. The card shows
 /// [elapsedMinutes], as the workout page does; achievements keep the planned
 /// [minutes].
 @visibleForTesting
@@ -11,20 +12,31 @@ Future<void> celebrateHomeCheckIn(
   required String type,
   required int minutes,
   required int elapsedMinutes,
+  required Future<void> Function() refresh,
   Future<List<AchievementUnlockResult>> Function(
           {required int durationMinutes, required String workoutType})?
       achievements,
 }) async {
-  await WorkoutCelebration.show(context,
+  final card = WorkoutCelebration.show(context,
       workoutType: type, duration: elapsedMinutes);
-  if ((result['teams_updated'] as int? ?? 0) <= 0) return;
-  final check = achievements ?? AchievementService().checkWorkoutAchievements;
-  final unlocked =
-      await check(durationMinutes: minutes, workoutType: type);
-  if (unlocked.isNotEmpty && context.mounted) {
-    AchievementToast.show(context, unlocked);
+  final refreshed = refresh().catchError(
+      (Object e, StackTrace st) => reportNonFatal(e, st, 'home_checkin_refresh'));
+  await card;
+  if ((result['teams_updated'] as int? ?? 0) > 0) {
+    final check = achievements ?? AchievementService().checkWorkoutAchievements;
+    final unlocked =
+        await check(durationMinutes: minutes, workoutType: type);
+    if (unlocked.isNotEmpty && context.mounted) {
+      AchievementToast.show(context, unlocked);
+    }
   }
+  await refreshed;
 }
+
+/// The wheel page nearest [page]'s lap that shows item [index] of [length].
+@visibleForTesting
+int wheelPageFor(int page, int length, int index) =>
+    page - page % length + index;
 
 /// The dashboard's saved copy as [dashboardFromSaved] reads it back. A null
 /// part was never answered by the server and stays as the page starts it.
@@ -3067,13 +3079,19 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  Future<void> _loadStreakData({bool showLoading = true}) async {
+  /// The one refresh of a home check-in: no skeleton, and the wheel stays on
+  /// the buddy it shows.
+  Future<void> _refreshAfterCheckIn() =>
+      _loadStreakData(showLoading: false, keepFocus: true);
+
+  Future<void> _loadStreakData(
+      {bool showLoading = true, bool keepFocus = false}) async {
     // Any load answers every refresh trigger raised before it started.
     _lastLoaded = DateTime.now();
     _dirty = false;
     dashboardStale = false;
     try {
-      await _fetchStreakData(showLoading);
+      await _fetchStreakData(showLoading, keepFocus);
     } catch (e) {
       _lastLoaded = null; // a load that threw (offline) is retried on the next show
       if (!isNetworkError(e)) rethrow;
@@ -3085,7 +3103,7 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  Future<void> _fetchStreakData(bool showLoading) async {
+  Future<void> _fetchStreakData(bool showLoading, bool keepFocus) async {
     // ── STEP 1: First paint from the saved copy ─────────────
     // Only the first load. It runs beside the requests below: a read of
     // local storage ends long before the first answer. A background refresh
@@ -3282,6 +3300,10 @@ class _DashboardPageState extends State<DashboardPage>
     final keepToday = shownAt != null && !dayChanged(shownAt, now, zone: _myZone);
     T today<T>(T? answer, T shown, T empty) => answer ?? (keepToday ? shown : empty);
 
+    final focused = keepFocus && _allStreaks.isNotEmpty
+        ? _focusedOf(_wheelItems()) as TeamStreak?
+        : null;
+
     setState(() {
       _allStreaks            = uniqueStreaks;
       _nicknames             = nicknames ?? _nicknames;
@@ -3303,7 +3325,9 @@ class _DashboardPageState extends State<DashboardPage>
       _todayShownAt          = now;
     });
   
-    if (_allStreaks.isNotEmpty && mounted) {
+    if (keepFocus) {
+      _keepFocusOn(focused?.teamId);
+    } else if (_allStreaks.isNotEmpty && mounted) {
       _currentCarouselIndex = 0;
     }
   
@@ -3341,6 +3365,22 @@ class _DashboardPageState extends State<DashboardPage>
       );
       if (payload != null) await SavedCopy.write(uid, 'dashboard', payload, zone: zone);
     }());
+  }
+
+  /// After a refresh reordered the wheel, moves it (unanimated) to the slot
+  /// [teamId] now has. Gone from the wheel, or no focus: left where it is.
+  void _keepFocusOn(String? teamId) {
+    if (teamId == null || _allStreaks.isEmpty) return;
+    final items = _wheelItems();
+    final index =
+        items.indexWhere((i) => i is TeamStreak && i.teamId == teamId);
+    if (index < 0 || index == _currentCarouselIndex) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_carouselController.hasClients) return;
+      _carouselController.jumpToPage(wheelPageFor(
+          _carouselController.page!.round(), items.length, index));
+      setState(() => _currentCarouselIndex = index);
+    });
   }
 
   /// Whether the first load already tried the saved copy, and whether fresh
@@ -3464,7 +3504,7 @@ class _DashboardPageState extends State<DashboardPage>
           return;
         }
 
-        final completed = await WorkoutCheckInSheet.show(
+        await WorkoutCheckInSheet.show(
           context,
           workoutType: activeSession['workout_type'] ?? 'Workout',
           workoutEmoji: activeSession['workout_emoji'] ?? '💪',
@@ -3481,27 +3521,20 @@ class _DashboardPageState extends State<DashboardPage>
             if (result['success'] == true) {
               HapticFeedback.heavyImpact();
               if (!mounted) return false;
-              // Refresh first so the new streak is in place behind the card.
-              await _loadStreakData();
-              if (!mounted) return false;
               await celebrateHomeCheckIn(context, result,
                   type: activeSession['workout_type'] ?? 'Workout',
                   minutes: activeSession['planned_duration'] ?? 30,
-                  elapsedMinutes: elapsedMinutes);
-
-              await _loadStreakData();
+                  elapsedMinutes: elapsedMinutes,
+                  refresh: _refreshAfterCheckIn);
               return result['partner_bonus_earned'] == true;
             }
             if (result['noop'] == true && mounted) {
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'] as String)));
             }
+            if (mounted) unawaited(_refreshAfterCheckIn());
             return false;
           },
         );
-
-        if (completed == true && mounted) {
-          _loadStreakData();
-        }
         return; // ← Important: Don't show selection modal
       }
 
@@ -3964,26 +3997,24 @@ class _DashboardPageState extends State<DashboardPage>
         if (result['success'] == true) {
           HapticFeedback.heavyImpact();
           if (!mounted) return false;
-          // Refresh first so the new streak is in place behind the card.
-          await _loadStreakData();
-          if (!mounted) return false;
           await celebrateHomeCheckIn(context, result,
               type: selectedTemplate!.name,
               minutes: selectedDuration!,
-              elapsedMinutes: elapsedMinutes);
-
-          await _loadStreakData();
+              elapsedMinutes: elapsedMinutes,
+              refresh: _refreshAfterCheckIn);
           return result['partner_bonus_earned'] == true;
         }
         if (result['noop'] == true && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'] as String)));
         }
+        if (mounted) unawaited(_refreshAfterCheckIn());
         return false;
       },
     );
 
-    // Reload data regardless of outcome
-    if (completed != null && mounted) {
+    // A cancelled workout reloads here; a finished one refreshes from
+    // onCheckInComplete, which is still running when the sheet closes.
+    if (completed == false && mounted) {
       await _loadStreakData();
     }
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -39,14 +40,20 @@ void main() {
     return const [];
   }
 
-  setUp(asked.clear);
+  var refreshes = 0;
+  Future<void> refresh() async => refreshes++;
+
+  setUp(() {
+    asked.clear();
+    refreshes = 0;
+  });
   tearDown(WorkoutCelebration.hide);
 
   testWidgets('a home check-in opens the solo card, then asks for achievements',
       (t) async {
     final ctx = await _app(t);
     final done = celebrateHomeCheckIn(ctx, {'teams_updated': 1},
-        type: 'Cardio', minutes: 45, elapsedMinutes: 62, achievements: lookup);
+        type: 'Cardio', minutes: 45, elapsedMinutes: 62, refresh: refresh, achievements: lookup);
     await t.pump();
 
     expect(WorkoutCelebration.isShowing, isTrue);
@@ -66,7 +73,7 @@ void main() {
   testWidgets('no team updated: the card, and no achievement lookup', (t) async {
     final ctx = await _app(t);
     final done = celebrateHomeCheckIn(ctx, {'teams_updated': 0},
-        type: 'Cardio', minutes: 45, elapsedMinutes: 62, achievements: lookup);
+        type: 'Cardio', minutes: 45, elapsedMinutes: 62, refresh: refresh, achievements: lookup);
     await t.pump();
     await _close(t);
     await done;
@@ -78,13 +85,67 @@ void main() {
     final first = WorkoutCelebration.show(ctx, workoutType: 'Yoga');
     await t.pump();
     final second = celebrateHomeCheckIn(ctx, {'teams_updated': 1},
-        type: 'Cardio', minutes: 45, elapsedMinutes: 62, achievements: lookup);
+        type: 'Cardio', minutes: 45, elapsedMinutes: 62, refresh: refresh, achievements: lookup);
     await t.pump(const Duration(seconds: 3));
     expect(find.byType(AnimatedCoachMax), findsOneWidget);
     expect(asked, isEmpty);
     await _close(t);
     await first;
     await second;
+  });
+
+  testWidgets('the card does not wait for the refresh, which runs once',
+      (t) async {
+    final ctx = await _app(t);
+    final gate = Completer<void>();
+    var calls = 0;
+    var finished = false;
+    final done = celebrateHomeCheckIn(ctx, {'teams_updated': 1},
+        type: 'Cardio',
+        minutes: 45,
+        elapsedMinutes: 62,
+        refresh: () {
+          calls++;
+          return gate.future;
+        },
+        achievements: lookup)
+      ..then((_) => finished = true);
+    await t.pump();
+    expect(WorkoutCelebration.isShowing, isTrue);
+    expect(calls, 1, reason: 'started as the card opens');
+
+    await _close(t);
+    expect(asked, hasLength(1), reason: 'toasts do not wait for the refresh');
+    expect(finished, isFalse, reason: 'the header hold outlasts the refresh');
+    gate.complete();
+    await done;
+    expect(calls, 1, reason: 'nothing reloads after the toasts');
+  });
+
+  test('both check-in sites refresh once, quietly', () {
+    final src = File('lib/home/dashboard_page.dart').readAsStringSync();
+    expect('refresh: _refreshAfterCheckIn'.allMatches(src).length, 2);
+    expect(src, contains('_loadStreakData(showLoading: false, keepFocus: true)'));
+    // The only way into the skeleton is behind showLoading.
+    expect('_isLoading = true'.allMatches(src).length, 2); // field and load
+    expect(src, contains('if (mounted) setState(() => _isLoading = true);'));
+    // From a credited check-in to the card, and on to the return: no reload.
+    final paths = RegExp(
+            r"result\['success'\] == true\) \{.*?return result\['partner_bonus_earned'\]",
+            dotAll: true)
+        .allMatches(src)
+        .toList();
+    expect(paths, hasLength(2));
+    for (final p in paths) {
+      expect(p[0], isNot(contains('_loadStreakData')));
+    }
+    expect(src, isNot(contains('completed == true')));
+  });
+
+  test('the wheel jumps within its lap to keep the focused buddy', () {
+    expect(wheelPageFor(1000, 5, 0), 1000);
+    expect(wheelPageFor(1002, 5, 4), 1004);
+    expect(wheelPageFor(1004, 5, 1), 1001);
   });
 
   test('the dashboard owns no confetti and both check-in sites use the card',
