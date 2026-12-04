@@ -38,6 +38,10 @@ class AppColors extends ThemeExtension<AppColors> {
   /// The info toast's blue; dark ink reads 5.7:1 on it. Same on every skin.
   final Color toastInfo;
 
+  /// The streak number inside Coach Max's antenna flame: deep brown, 7.5:1 on
+  /// the flame's core. Same on every skin, like the flame it sits in.
+  final Color flameInk;
+
   /// Plain black at a fixed alpha (03 = 3 %), the same on every skin: the
   /// soft card and sheet shadows that used `Colors.black.withValues`. One token
   /// per alpha the code used, so none of them moved.
@@ -74,6 +78,7 @@ class AppColors extends ThemeExtension<AppColors> {
     this.aqua             = const Color(0xFF67E8F9),
     this.actionDeep       = const Color(0xFFC2410C),
     this.toastInfo        = const Color(0xFF2196F3),
+    this.flameInk         = const Color(0xFF7C2D12),
     this.shadowSoft03 = const Color.fromRGBO(0, 0, 0, 0.03),
     this.shadowSoft04 = const Color.fromRGBO(0, 0, 0, 0.04),
     this.shadowSoft05 = const Color.fromRGBO(0, 0, 0, 0.05),
@@ -172,6 +177,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? aqua,
     Color? actionDeep,
     Color? toastInfo,
+    Color? flameInk,
     Color? shadowSoft03,
     Color? shadowSoft04,
     Color? shadowSoft05,
@@ -203,6 +209,7 @@ class AppColors extends ThemeExtension<AppColors> {
       aqua: aqua ?? this.aqua,
       actionDeep: actionDeep ?? this.actionDeep,
       toastInfo: toastInfo ?? this.toastInfo,
+      flameInk: flameInk ?? this.flameInk,
       shadowSoft03: shadowSoft03 ?? this.shadowSoft03,
       shadowSoft04: shadowSoft04 ?? this.shadowSoft04,
       shadowSoft05: shadowSoft05 ?? this.shadowSoft05,
@@ -239,6 +246,7 @@ class AppColors extends ThemeExtension<AppColors> {
       aqua: Color.lerp(aqua, other.aqua, t)!,
       actionDeep: Color.lerp(actionDeep, other.actionDeep, t)!,
       toastInfo: Color.lerp(toastInfo, other.toastInfo, t)!,
+      flameInk: Color.lerp(flameInk, other.flameInk, t)!,
       shadowSoft03: Color.lerp(shadowSoft03, other.shadowSoft03, t)!,
       shadowSoft04: Color.lerp(shadowSoft04, other.shadowSoft04, t)!,
       shadowSoft05: Color.lerp(shadowSoft05, other.shadowSoft05, t)!,
