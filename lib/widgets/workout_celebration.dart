@@ -84,8 +84,10 @@ class WorkoutCelebration {
   /// (a tap, Continue or the [kCelebrationStay] auto-dismiss).
   ///
   /// [streak] (the longest active streak, solo card only) puts the number in
-  /// Coach Max's antenna flame. A [streakBefore] below it, from the same
-  /// server result, ticks it up and gives the 7/30/100 milestone headline.
+  /// Coach Max's antenna flame, and the whole flame timeline plays on every
+  /// card: it ticks up from a [streakBefore] below it (the same server
+  /// result), else from one below. Only a real rise gives the 7/30/100
+  /// milestone headline, sparks and ring.
   static Future<void> show(
     BuildContext context, {
     required String workoutType,
@@ -764,7 +766,14 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
               mood: CoachMaxMood.happy,
               speakerPulse: true,
               streak: streak,
-              previousStreak: _moved ? widget.streakBefore : null,
+              // Every card plays the whole timeline: with no server rise
+              // (a later card the same day) the number ticks up from one
+              // below. The milestone burst is for a real rise only.
+              previousStreak: streak == null
+                  ? null
+                  : (_moved ? widget.streakBefore : streak - 1),
+              streakMilestone:
+                  _moved && kStreakFlameMilestones.contains(streak),
             ),
             Positioned.fill(
               child: FadeTransition(

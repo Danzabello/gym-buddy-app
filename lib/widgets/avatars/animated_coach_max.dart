@@ -162,10 +162,15 @@ class AnimatedCoachMax extends StatefulWidget {
   /// badge about 3.4x the size with this number in it. For the celebration.
   final int? streak;
 
-  /// The count before this check-in, from the same server read as [streak].
-  /// Below [streak]: the number ticks up from it at 2.0 s and the flame flares.
+  /// The number the flame ticks up from. Below [streak]: it ticks up at
+  /// 2.0 s and the flame flares; null or not below: [streak] shows still.
   /// Ignored when still (reduced motion or [animate] false): the final number.
   final int? previousStreak;
+
+  /// The streak reached a milestone day in this check-in: the flare gets 14
+  /// sparks and the gold ring. The caller decides, since [previousStreak] may
+  /// be a stand-in for the replay (see WorkoutCelebration.show).
+  final bool streakMilestone;
 
   const AnimatedCoachMax({
     super.key,
@@ -176,6 +181,7 @@ class AnimatedCoachMax extends StatefulWidget {
     this.speakerPulse = false,
     this.streak,
     this.previousStreak,
+    this.streakMilestone = false,
   });
 
   @override
@@ -248,6 +254,7 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
                   streak: badge ? streak : null,
                   previousStreak: _running ? widget.previousStreak : null,
                   still: !_running,
+                  milestone: widget.streakMilestone,
                   flameColours: c == null
                       ? null
                       : (
@@ -327,6 +334,7 @@ class _CoachMaxPainter extends CustomPainter {
     this.previousStreak,
     this.flameColours,
     this.still = false,
+    this.milestone = false,
   });
 
   final double t; // seconds
@@ -343,6 +351,9 @@ class _CoachMaxPainter extends CustomPainter {
   /// No ticker runs: a still badge stands upright instead of holding the
   /// happy wag's first-frame lean.
   final bool still;
+
+  /// 14 sparks and the gold ring in the flare (the caller's call).
+  final bool milestone;
 
   /// Set by a rig: no own hop or breath; ears, mouth and tilt come from it.
   final RigPose? pose;
@@ -812,10 +823,6 @@ class _CoachMaxPainter extends CustomPainter {
     );
 
     final p = f.burst;
-    final milestone =
-        previousStreak != null &&
-        streak > previousStreak! &&
-        kStreakFlameMilestones.contains(streak);
     if (p > 0 && milestone) {
       canvas.drawCircle(
         body,
@@ -1044,5 +1051,6 @@ class _CoachMaxPainter extends CustomPainter {
       old.streak != streak ||
       old.previousStreak != previousStreak ||
       old.flameColours != flameColours ||
-      old.still != still;
+      old.still != still ||
+      old.milestone != milestone;
 }

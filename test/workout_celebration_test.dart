@@ -444,6 +444,7 @@ void main() {
             (painter(tester).streak, painter(tester).previousStreak),
             (day, day - 1),
           );
+          expect(painter(tester).milestone, isTrue);
           await _close(tester);
         },
       );
@@ -464,11 +465,13 @@ void main() {
         expect(find.text('Workout completed'), findsOneWidget);
         expect(find.textContaining('unlocked'), findsNothing);
         expect(painter(tester).streak, streak);
-        // No tick unless it went up.
+        // Every card ticks: from the server's count when it rose, else from
+        // one below. No milestone burst without a real rise.
         expect(
           painter(tester).previousStreak,
-          before != null && streak > before ? before : null,
+          before != null && streak > before ? before : streak - 1,
         );
+        expect(painter(tester).milestone, isFalse);
         await _close(tester);
       });
     }
@@ -549,6 +552,52 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'shown twice the same day, the second not moving the streak: tick and flare both times',
+    (tester) async {
+      final ctx = await _app(tester);
+      dynamic p() => tester
+          .widget<CustomPaint>(
+            find.descendant(
+              of: find.byType(AnimatedCoachMax),
+              matching: find.byType(CustomPaint),
+            ),
+          )
+          .painter;
+      // The first check-in moves the streak; a later finish the same day
+      // does not (the server says updated: false), so no count before.
+      final first = longestStreak({
+        'teams': [
+          {'streak_id': 'a', 'updated': true, 'new_streak': 8},
+        ],
+      }, {'a': 7});
+      final second = longestStreak({
+        'teams': [
+          {'streak_id': 'a', 'updated': false, 'new_streak': 8},
+        ],
+      }, {'a': 8});
+      for (final flame in [first, second]) {
+        final done = (await _show(
+          tester,
+          ctx,
+          streak: flame.streak,
+          before: flame.before,
+        )).done;
+        await tester.pump(const Duration(milliseconds: 2200));
+        final rolling = streakFlameAt(p().t, p().streak, p().previousStreak);
+        expect((rolling.number, rolling.old), (8, 7), reason: 'tick, $flame');
+        await tester.pump(const Duration(milliseconds: 500));
+        final flare = streakFlameAt(p().t, p().streak, p().previousStreak);
+        expect(flare.scale, greaterThan(1.2), reason: 'flare, $flame');
+        expect(flare.burst, greaterThan(0), reason: 'sparks, $flame');
+        expect(p().milestone, isFalse);
+        await tester.pump(kCelebrationStay);
+        await _fadeOut(tester);
+        await done;
+      }
+    },
+  );
 
   group('longest streak for the flame', () {
     Map<String, dynamic> res(List<Map<String, dynamic>> teams) => {
