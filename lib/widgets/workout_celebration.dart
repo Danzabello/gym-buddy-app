@@ -23,6 +23,17 @@ import 'workout_history_sheet.dart' show workoutTypeIcon;
   return (label: 'Nice Work', icon: Icons.thumb_up);
 }
 
+/// The solo card's milestone headline for [streak], or null on other days.
+String? milestoneHeadline(int streak) => switch (streak) {
+  7 => 'One week!',
+  30 => 'One month!',
+  100 => '100 days!',
+  _ => null,
+};
+
+/// Room above Coach Max for the streak flame at its flare.
+const double _kFlameRoom = 46;
+
 /// How long the celebration stays before it dismisses itself.
 const kCelebrationStay = Duration(seconds: 8);
 
@@ -71,12 +82,18 @@ class WorkoutCelebration {
 
   /// Show the celebration overlay. The future completes when it is dismissed
   /// (a tap, Continue or the [kCelebrationStay] auto-dismiss).
+  ///
+  /// [streak] (the longest active streak, solo card only) puts the number in
+  /// Coach Max's antenna flame. A [streakBefore] below it, from the same
+  /// server result, ticks it up and gives the 7/30/100 milestone headline.
   static Future<void> show(
     BuildContext context, {
     required String workoutType,
     int? duration,
     String? buddyName,
     CelebrationBuddy? buddy,
+    int? streak,
+    int? streakBefore,
   }) {
     // Don't show if already showing
     if (_isShowing) return _done!.future;
@@ -99,6 +116,8 @@ class WorkoutCelebration {
         workoutType: workoutType,
         duration: duration,
         buddyName: buddyName,
+        streak: streak,
+        streakBefore: streakBefore,
         // A Coach Max partner keeps the solo card (he is its hero).
         buddy: buddy?.id == CoachMaxService.coachMaxId ? null : buddy,
         onDismiss: dismiss,
@@ -150,6 +169,8 @@ class _CelebrationOverlay extends StatefulWidget {
   /// Non-null: the buddy variant (two players and the flame badge, no AI
   /// note) instead of Coach Max.
   final CelebrationBuddy? buddy;
+  final int? streak;
+  final int? streakBefore;
   final VoidCallback onDismiss;
   final VoidCallback onDispose;
 
@@ -159,6 +180,8 @@ class _CelebrationOverlay extends StatefulWidget {
     this.duration,
     this.buddyName,
     this.buddy,
+    this.streak,
+    this.streakBefore,
     required this.onDismiss,
     required this.onDispose,
   });
@@ -256,6 +279,15 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
 
   bool _started = false;
   bool _reduce = false;
+
+  /// The solo card shows the streak flame.
+  bool get _flame => widget.buddy == null && (widget.streak ?? 0) > 0;
+
+  /// The streak went up in this check-in (both counts from the server).
+  bool get _moved {
+    final now = widget.streak, before = widget.streakBefore;
+    return _flame && now != null && before != null && now > before;
+  }
 
   @override
   void didChangeDependencies() {
@@ -385,7 +417,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
                 _rippleCenter.value = Offset(
                   box.maxWidth / 2,
                   widget.buddy == null
-                      ? 26 + 65
+                      ? 26 + (_flame ? _kFlameRoom : 0) + 65
                       : 26 + 98 * math.min(1.0, (box.maxWidth - 40) / 288),
                 );
                 return CheckInRipples(
@@ -397,10 +429,21 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
               },
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
-            child: _content(c),
-          ),
+          // The solo card scrolls when large text makes it taller than the
+          // screen; the padding is inside, so the flame's flare is never cut.
+          if (widget.buddy == null)
+            SingleChildScrollView(
+              clipBehavior: Clip.none,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
+                child: _content(c),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
+              child: _content(c),
+            ),
           Positioned(
             left: 20,
             right: 20,
@@ -424,6 +467,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final tier = celebrationTier(widget.duration);
     final pair = widget.buddy != null;
+    final milestone = _moved ? milestoneHeadline(widget.streak!) : null;
     final name = widget.buddyName?.trim();
     final buddyLine = pair
         ? 'You and your buddy kept the streak going.'
@@ -440,7 +484,7 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
           _headline,
           Text.rich(
             TextSpan(
-              text: tier.label,
+              text: milestone ?? tier.label,
               children: [
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
@@ -464,7 +508,9 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
         _rise(
           _details[0],
           Text(
-            'Workout completed',
+            milestone == null
+                ? 'Workout completed'
+                : '${widget.streak} day streak unlocked',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
@@ -693,38 +739,46 @@ class _CelebrationOverlayState extends State<_CelebrationOverlay>
   /// happy pose (AnimatedCoachMax runs no ticker then), as on the dashboard
   /// and the check-in sheet: owner decision 2026-12-01.
   Widget _hero(AppColors c) {
+    final streak = _flame ? widget.streak : null;
+    final room = _flame ? _kFlameRoom : 0.0;
     if (_reduce) {
-      return const Column(
+      return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedCoachMax(size: 130, mood: CoachMaxMood.happy),
-          SizedBox(height: 6 + _EqualiserPainter.height),
+          SizedBox(height: room),
+          AnimatedCoachMax(size: 130, mood: CoachMaxMood.happy, streak: streak),
+          const SizedBox(height: 6 + _EqualiserPainter.height),
         ],
       );
     }
     final accent = Theme.of(context).colorScheme.primary;
-    final max = SizedBox.square(
-      dimension: 130,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          const AnimatedCoachMax(
-            size: 130,
-            mood: CoachMaxMood.happy,
-            speakerPulse: true,
-          ),
-          Positioned.fill(
-            child: FadeTransition(
-              opacity: _fx,
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  key: const ValueKey('celebration-arcs'),
-                  painter: _ArcsPainter(t: _arcs, color: accent),
+    final max = Padding(
+      padding: EdgeInsets.only(top: room),
+      child: SizedBox.square(
+        dimension: 130,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            AnimatedCoachMax(
+              size: 130,
+              mood: CoachMaxMood.happy,
+              speakerPulse: true,
+              streak: streak,
+              previousStreak: _moved ? widget.streakBefore : null,
+            ),
+            Positioned.fill(
+              child: FadeTransition(
+                opacity: _fx,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    key: const ValueKey('celebration-arcs'),
+                    painter: _ArcsPainter(t: _arcs, color: accent),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
     return Column(
