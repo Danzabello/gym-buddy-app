@@ -28,8 +28,9 @@ const kStreakFlameMilestones = {7, 30, 100};
 /// [old] number rolling out (null when none), [roll] 0 to 1 through the roll,
 /// the flare's [scale], [burst] 0 to 1 through the sparks (0: none) and
 /// [flicker] 0 or 1. It ticks only when [previous] is set and below [streak]:
-/// the old number until 2.0 s, the roll to 2.4 s, the flare to 3.4 s. The
-/// flicker starts at 3.4 s either way.
+/// the old number until 2.0 s, the roll to 2.4 s. Otherwise [streak] shows
+/// still from the start. The flare runs 2.4 to 3.4 s and the flicker starts
+/// at 3.4 s either way.
 @visibleForTesting
 ({
   int number,
@@ -41,7 +42,7 @@ const kStreakFlameMilestones = {7, 30, 100};
 })
 streakFlameAt(double s, int streak, int? previous) {
   final flicker = s >= 3.4 ? 1.0 : 0.0;
-  if (previous == null || streak <= previous) {
+  if (s < 2.4 && (previous == null || streak <= previous)) {
     return (
       number: streak,
       old: null,
@@ -53,7 +54,7 @@ streakFlameAt(double s, int streak, int? previous) {
   }
   if (s < 2.0) {
     return (
-      number: previous,
+      number: previous!,
       old: null,
       roll: 1,
       scale: 1,
@@ -163,13 +164,13 @@ class AnimatedCoachMax extends StatefulWidget {
   final int? streak;
 
   /// The number the flame ticks up from. Below [streak]: it ticks up at
-  /// 2.0 s and the flame flares; null or not below: [streak] shows still.
-  /// Ignored when still (reduced motion or [animate] false): the final number.
+  /// 2.0 s; null or not below: [streak] shows from the start. The flame
+  /// flares with sparks at 2.4 s either way. Ignored when still (reduced
+  /// motion or [animate] false): the final number, no flare.
   final int? previousStreak;
 
   /// The streak reached a milestone day in this check-in: the flare gets 14
-  /// sparks and the gold ring. The caller decides, since [previousStreak] may
-  /// be a stand-in for the replay (see WorkoutCelebration.show).
+  /// sparks and the gold ring.
   final bool streakMilestone;
 
   const AnimatedCoachMax({

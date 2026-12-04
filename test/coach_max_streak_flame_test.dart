@@ -75,14 +75,16 @@ void main() {
     });
 
     for (final previous in [null, 8, 9]) {
-      test('previous $previous: the final number, no tick or flare', () {
+      test('previous $previous: the final number throughout, no tick, still a flare', () {
         for (final s in [0.0, 1.0, 2.2, 2.7, 5.0]) {
           final f = streakFlameAt(s, 8, previous);
-          expect(
-            (f.number, f.old, f.scale, f.burst),
-            (8, null, 1.0, 0.0),
-            reason: 'at $s s',
-          );
+          expect((f.number, f.old), (8, null), reason: 'at $s s');
+          if (s == 2.7) {
+            expect(f.scale, greaterThan(1.2), reason: 'flare at $s s');
+            expect(f.burst, greaterThan(0), reason: 'sparks at $s s');
+          } else {
+            expect((f.scale, f.burst), (1.0, 0.0), reason: 'at $s s');
+          }
         }
       });
     }
