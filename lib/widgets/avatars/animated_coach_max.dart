@@ -247,6 +247,7 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
                   speakerPulse: widget.speakerPulse,
                   streak: badge ? streak : null,
                   previousStreak: _running ? widget.previousStreak : null,
+                  still: !_running,
                   flameColours: c == null
                       ? null
                       : (
@@ -325,6 +326,7 @@ class _CoachMaxPainter extends CustomPainter {
     this.streak,
     this.previousStreak,
     this.flameColours,
+    this.still = false,
   });
 
   final double t; // seconds
@@ -337,6 +339,10 @@ class _CoachMaxPainter extends CustomPainter {
   final int? streak;
   final int? previousStreak;
   final StreakFlameColours? flameColours;
+
+  /// No ticker runs: a still badge stands upright instead of holding the
+  /// happy wag's first-frame lean.
+  final bool still;
 
   /// Set by a rig: no own hop or breath; ears, mouth and tilt come from it.
   final RigPose? pose;
@@ -699,6 +705,8 @@ class _CoachMaxPainter extends CustomPainter {
         a = 0.6;
     }
 
+    if (still && streak != null && mood == CoachMaxMood.happy) rot = 0;
+
     canvas.save();
     canvas.translate(120, 88);
     canvas.rotate(rot * _deg);
@@ -1035,5 +1043,6 @@ class _CoachMaxPainter extends CustomPainter {
       old.pose != pose ||
       old.streak != streak ||
       old.previousStreak != previousStreak ||
-      old.flameColours != flameColours;
+      old.flameColours != flameColours ||
+      old.still != still;
 }

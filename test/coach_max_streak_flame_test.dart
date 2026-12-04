@@ -140,6 +140,7 @@ void main() {
       await t.pumpAndSettle(); // times out if a ticker runs
       expect((painterOf(t).streak, painterOf(t).previousStreak), (8, null));
       expect(painterOf(t).t, 0.0);
+      expect(painterOf(t).still, isTrue, reason: 'stands upright, no lean');
       final f = streakFlameAt(0, 8, null);
       expect(
         (f.number, f.old, f.scale, f.burst, f.flicker),
