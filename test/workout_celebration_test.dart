@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/pages/finish_flow.dart';
 import 'package:gym_buddy_app/services/coach_max_service.dart';
+import 'package:gym_buddy_app/services/team_streak_service.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/avatars/animated_bear.dart';
 import 'package:gym_buddy_app/widgets/avatars/animated_coach_max.dart';
@@ -50,6 +51,8 @@ Future<({Future<void> done})> _show(
   int? duration = 45,
   String? buddy,
   CelebrationBuddy? pair,
+  int? streak,
+  int? before,
 }) async {
   final done = WorkoutCelebration.show(
     ctx,
@@ -57,6 +60,8 @@ Future<({Future<void> done})> _show(
     duration: duration,
     buddyName: buddy,
     buddy: pair,
+    streak: streak,
+    streakBefore: before,
   );
   await t.pump();
   return (done: done);
@@ -77,6 +82,19 @@ Future<void> _fadeOut(WidgetTester t) async {
 final _note = find.text(kCoachMaxAiNote);
 final _flame = find.byKey(const ValueKey('celebration-flame'));
 final _sparks = find.byKey(const ValueKey('celebration-sparks'));
+/// Coach Max's top below the card's top edge (the Stack holding the drain).
+double _maxBelowCardTop(WidgetTester t) =>
+    t.getRect(find.byType(AnimatedCoachMax)).top -
+    t
+        .getRect(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('celebration-drain')),
+                matching: find.byType(Stack),
+              )
+              .first,
+        )
+        .top;
 Finder _frame(String who) => find.byKey(ValueKey('celebration-frame-$who'));
 Finder _head(String who) => find.byKey(ValueKey('celebration-head-$who'));
 
@@ -396,6 +414,177 @@ void main() {
     final drain = tester.getRect(find.byKey(const ValueKey('celebration-drain')));
     expect(note.bottom, lessThan(drain.top));
     await _close(tester);
+  });
+
+  group('streak flame', () {
+    dynamic painter(WidgetTester t) => t
+        .widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(AnimatedCoachMax),
+            matching: find.byType(CustomPaint),
+          ),
+        )
+        .painter;
+
+    for (final (day, headline) in [
+      (7, 'One week!'),
+      (30, 'One month!'),
+      (100, '100 days!'),
+    ]) {
+      testWidgets(
+        'day $day moved: "$headline" and "$day day streak unlocked"',
+        (tester) async {
+          final ctx = await _app(tester);
+          await _show(tester, ctx, streak: day, before: day - 1);
+          await tester.pump(const Duration(seconds: 3));
+          expect(find.textContaining(headline), findsOneWidget);
+          expect(find.text('$day day streak unlocked'), findsOneWidget);
+          expect(find.textContaining('Awesome Work'), findsNothing);
+          expect(
+            (painter(tester).streak, painter(tester).previousStreak),
+            (day, day - 1),
+          );
+          await _close(tester);
+        },
+      );
+    }
+
+    for (final (label, streak, before) in [
+      ('an ordinary day', 12, 11),
+      ('day 7 not moved', 7, 7),
+      ('day 7, no previous', 7, null),
+    ]) {
+      testWidgets('$label keeps the tier headline and Workout completed', (
+        tester,
+      ) async {
+        final ctx = await _app(tester);
+        await _show(tester, ctx, streak: streak, before: before);
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.textContaining('Awesome Work'), findsOneWidget);
+        expect(find.text('Workout completed'), findsOneWidget);
+        expect(find.textContaining('unlocked'), findsNothing);
+        expect(painter(tester).streak, streak);
+        // No tick unless it went up.
+        expect(
+          painter(tester).previousStreak,
+          before != null && streak > before ? before : null,
+        );
+        await _close(tester);
+      });
+    }
+
+    // Measured still (remove animations: same layout, no sway or pop).
+    testWidgets('no streak: no badge and no extra room', (tester) async {
+      final ctx = await _app(tester, reduce: true);
+      await _show(tester, ctx);
+      await tester.pump(const Duration(seconds: 3));
+      expect(painter(tester).streak, isNull);
+      expect(_maxBelowCardTop(tester), 26);
+      await _close(tester);
+
+      await _show(tester, ctx, streak: 12, before: 11);
+      await tester.pump(const Duration(seconds: 3));
+      expect(_maxBelowCardTop(tester), 26 + 46, reason: 'room for the flare');
+      await _close(tester);
+    });
+
+    testWidgets('remove animations: milestone copy, final number, no tick', (
+      tester,
+    ) async {
+      final ctx = await _app(tester, reduce: true);
+      await _show(tester, ctx, streak: 30, before: 29);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.textContaining('One month!'), findsOneWidget);
+      expect(
+        (painter(tester).streak, painter(tester).previousStreak),
+        (30, null),
+      );
+      await _close(tester);
+    });
+
+    testWidgets('the buddy card ignores the solo streak', (tester) async {
+      final ctx = await _app(tester);
+      await _show(tester, ctx, pair: _pair, streak: 7, before: 6);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byType(AnimatedCoachMax), findsNothing);
+      expect(find.textContaining('One week!'), findsNothing);
+      await _close(tester);
+    });
+
+    for (final size in const [Size(320, 568), Size(360, 640)]) {
+      for (final reduce in [false, true]) {
+        testWidgets(
+          'text at 2.0x on $size (reduce: $reduce): no overflow, flame room intact, Continue reachable',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final ctx = await _app(tester, textScale: 2.0, reduce: reduce);
+            final done = (await _show(
+              tester,
+              ctx,
+              type: 'Upper Body',
+              duration: 95,
+              buddy: 'Alexandra',
+              streak: 100,
+              before: 99,
+            )).done;
+            await tester.pump(const Duration(seconds: 3));
+            expect(tester.takeException(), isNull);
+            // 26 px padding + 46 px room above Coach Max, inside the card,
+            // measured still (the sway rotates the box).
+            if (reduce) expect(_maxBelowCardTop(tester), 26 + 46);
+            await tester.ensureVisible(find.text('Continue'));
+            await tester.pump();
+            expect(
+              tester.getRect(find.text('Continue')).bottom,
+              lessThanOrEqualTo(size.height),
+            );
+            await tester.tap(find.text('Continue'));
+            await _fadeOut(tester);
+            await done;
+            expect(WorkoutCelebration.isShowing, isFalse);
+          },
+        );
+      }
+    }
+  });
+
+  group('longest streak for the flame', () {
+    Map<String, dynamic> res(List<Map<String, dynamic>> teams) => {
+      'teams': teams,
+    };
+
+    test('the longest team, its count before only when updated', () {
+      final r = res([
+        {'streak_id': 'a', 'updated': true, 'new_streak': 8},
+        {'streak_id': 'b', 'updated': true, 'new_streak': 3},
+      ]);
+      expect(longestStreak(r, {'a': 7, 'b': 2}), (streak: 8, before: 7));
+      expect(longestStreak(r, null), (streak: 8, before: null));
+      expect(longestStreak(r, {'b': 2}), (streak: 8, before: null));
+    });
+
+    test('a longest team this check-in did not update shows statically', () {
+      final r = res([
+        {'streak_id': 'a', 'updated': false, 'new_streak': 20},
+        {'streak_id': 'b', 'updated': true, 'new_streak': 6},
+      ]);
+      expect(longestStreak(r, {'a': 20, 'b': 5}), (streak: 20, before: null));
+    });
+
+    test('a tie goes to the updated team', () {
+      final r = res([
+        {'streak_id': 'a', 'updated': false, 'new_streak': 7},
+        {'streak_id': 'b', 'updated': true, 'new_streak': 7},
+      ]);
+      expect(longestStreak(r, {'a': 7, 'b': 6}), (streak: 7, before: 6));
+    });
+
+    test('no teams: nothing', () {
+      expect(longestStreak(res([]), {}), (streak: null, before: null));
+      expect(longestStreak({}, null), (streak: null, before: null));
+    });
   });
 
   group('buddy variant', () {

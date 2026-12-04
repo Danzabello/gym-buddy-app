@@ -93,6 +93,27 @@ streakFlameAt(double s, int streak, int? previous) {
 @visibleForTesting
 const kStreakNumberMaxWidth = 16.0;
 
+/// The streak number laid out in flame-path units (11 high, bold, tabular
+/// figures) and the [fit] it is drawn at: shrunk to [kStreakNumberMaxWidth]
+/// when wider, never clipped. The caller disposes [tp].
+@visibleForTesting
+({TextPainter tp, double fit}) streakNumberLayout(int n, Color ink) {
+  final tp = TextPainter(
+    text: TextSpan(
+      text: '$n',
+      style: TextStyle(
+        fontSize: 11,
+        height: 1,
+        fontWeight: FontWeight.w900,
+        fontFeatures: const [ui.FontFeature.tabularFigures()],
+        color: ink,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  return (tp: tp, fit: math.min(1.0, kStreakNumberMaxWidth / tp.width));
+}
+
 typedef StreakFlameColours = ({
   Color ink,
   Color spark,
@@ -872,20 +893,10 @@ class _CoachMaxPainter extends CustomPainter {
     double alpha,
   ) {
     if (alpha <= 0) return;
-    final tp = TextPainter(
-      text: TextSpan(
-        text: '$n',
-        style: TextStyle(
-          fontSize: 11,
-          height: 1,
-          fontWeight: FontWeight.w900,
-          fontFeatures: const [ui.FontFeature.tabularFigures()],
-          color: ink.withValues(alpha: ink.a * alpha),
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final fit = math.min(1.0, kStreakNumberMaxWidth / tp.width);
+    final (:tp, :fit) = streakNumberLayout(
+      n,
+      ink.withValues(alpha: ink.a * alpha),
+    );
     canvas.save();
     canvas.translate(0, dy);
     canvas.scale(fit);
