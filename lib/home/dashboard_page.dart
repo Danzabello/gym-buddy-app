@@ -219,6 +219,10 @@ class _DashboardPageState extends State<DashboardPage>
   /// this State; an account signed in later in the same app run is asked again.
   static final WeeklyPlanCheck _planCheck = WeeklyPlanCheck();
 
+  /// Opens the check-in sheet by itself when a solo session reaches its goal.
+  late final AutoCheckIn _autoCheckIn =
+      AutoCheckIn(canOpen: _autoCheckInFree, open: _autoOpenSheet);
+
   /// Polls (no network) for a free screen after a check said "later".
   late final WeeklyPlanWaiter _planWaiter = WeeklyPlanWaiter(
     isMounted: () => mounted,
@@ -385,6 +389,9 @@ class _DashboardPageState extends State<DashboardPage>
         // do not wait for the next minute.
         CoachTipRotation.session.onResumed();
         _minute.value++;
+        // Recomputed from started_at: a goal passed in the background opens
+        // the sheet now, once.
+        unawaited(_armAutoCheckIn());
       },
     );
     EconomySync.instance.numbers.addListener(_onEconomyChanged);
@@ -392,6 +399,7 @@ class _DashboardPageState extends State<DashboardPage>
     _countdownTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _minute.value++;
       _refreshIfNewDay();
+      _autoCheckIn.poke(); // a sheet or dialog that was in the way may be gone
     });
   }
 
@@ -406,6 +414,8 @@ class _DashboardPageState extends State<DashboardPage>
 
     // Reset broken streaks in background AFTER UI is shown
     _teamStreakService.checkAndResetBrokenStreaks();
+    // A session left running (another app run, or the app was killed).
+    if (mounted) unawaited(_armAutoCheckIn());
   }
 
   /// Avatar, level and coin balance for the new header row — kept off
@@ -541,6 +551,8 @@ class _DashboardPageState extends State<DashboardPage>
     // nothing: by then the shell has moved dashboardTabActive on.
     Future.delayed(_tabSettle, () {
       if (mounted) _refreshIfStale();
+      // Back on Home: a goal reached on another tab opens the sheet now.
+      if (mounted) _autoCheckIn.poke();
     });
   }
 
@@ -628,6 +640,7 @@ class _DashboardPageState extends State<DashboardPage>
     _motion.dispose();
     _trayController.dispose();
     _countdownTimer?.cancel();
+    _autoCheckIn.dispose();
     _planWaiter.cancel();
     _planCheck.reset(); // sign-out: the next account is asked again
     _sortCtl.removeListener(_onSortChanged);
@@ -3519,7 +3532,21 @@ class _DashboardPageState extends State<DashboardPage>
           return;
         }
 
-        await WorkoutCheckInSheet.show(
+        await _showSessionSheet(activeSession);
+        return; // ← Important: Don't show selection modal
+      }
+
+      // ✅ No active workout - show selection modal (existing flow)
+      await _handleCheckIn();
+      } finally {
+        if (mounted) setState(() => _isCheckingIn = false);
+        _afterSheet();
+      }
+    }
+
+  /// The timer sheet for a running solo session, with its check-in flow.
+  Future<void> _showSessionSheet(Map<String, dynamic> activeSession) =>
+        WorkoutCheckInSheet.show(
           context,
           workoutType: activeSession['workout_type'] ?? 'Workout',
           workoutEmoji: activeSession['workout_emoji'] ?? '💪',
@@ -3553,15 +3580,60 @@ class _DashboardPageState extends State<DashboardPage>
             return false;
           },
         );
-        return; // ← Important: Don't show selection modal
-      }
 
-      // ✅ No active workout - show selection modal (existing flow)
-      await _handleCheckIn();
-      } finally {
-        if (mounted) setState(() => _isCheckingIn = false);
-      }
+  /// Opens the timer sheet by itself once the session reached its goal (see
+  /// AutoCheckIn). Only the resume sheet, after re-reading the session: never
+  /// the workout picker or the workout page. False when it did not show.
+  Future<bool> _autoOpenSheet() async {
+    if (!_autoCheckInFree()) return false;
+    setState(() => _isCheckingIn = true);
+    var shown = false;
+    try {
+      final session = await WorkoutCheckInSheet.getActiveSession();
+      // The screen may have changed during the read.
+      if (!mounted || checkInGoalAt(session) == null || !_screenFreeForSheet()) return false;
+      shown = true;
+      await _showSessionSheet(session!);
+      return true;
+    } finally {
+      if (mounted) setState(() => _isCheckingIn = false);
+      if (shown) _afterSheet();
     }
+  }
+
+  /// A sheet closed: a session open at or after its goal is seen, and the
+  /// next one (or none) is armed.
+  void _afterSheet() {
+    _autoCheckIn.sheetClosed();
+    unawaited(_armAutoCheckIn());
+  }
+
+  Future<void> _armAutoCheckIn() async {
+    final session = await WorkoutCheckInSheet.getActiveSession();
+    if (!mounted) return;
+    await _autoCheckIn.arm(_supabase.auth.currentUser?.id, session);
+  }
+
+  /// Nothing would sit under or over the sheet: foreground, the Dashboard
+  /// tab with nothing pushed or open above it, no celebration, plan prompt or
+  /// break dialog, and no pay-out still running.
+  bool _screenFreeForSheet() =>
+      mounted &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      weeklyPlanScreenIsFree(context) &&
+      !WorkoutCelebration.isShowing &&
+      !HeaderHold.instance.active &&
+      !_planWaiter.waiting &&
+      !_isBreakDialogOpen;
+
+  /// The auto-open may start: a free screen, today not checked in, the first
+  /// load done, and no check-in starting or being credited.
+  bool _autoCheckInFree() =>
+      _screenFreeForSheet() &&
+      !_isLoading &&
+      !_hasCheckedInToday &&
+      !_isCheckingIn &&
+      !_crediting;
 
   /// A live buddy workout involving this user may have no local session
   /// (setBuddyReady only creates one for the tapper). Create one anchored
