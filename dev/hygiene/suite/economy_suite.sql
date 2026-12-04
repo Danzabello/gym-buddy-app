@@ -501,9 +501,9 @@ BEGIN
   r := r || pg_temp.is('G0.13 bodies pinned (20261105220000): _auto_credit, finish_checkin_session',
                        md5(pg_temp.def('public._auto_credit(uuid,timestamptz,integer,text,text)')) || ' ' || md5(pg_temp.def('public.finish_checkin_session(uuid)')),
                        '204300bd6cf943e1c73faf78b33a30a7 3cdf210622abd60288c26d7032eec4c8');
-  r := r || pg_temp.is('G0.14 bodies pinned (20261121120000): verify_achievement_progress, record_randomiser_use',
+  r := r || pg_temp.is('G0.14 bodies pinned (20261204120000 verifier, 20261121120000 randomiser): verify_achievement_progress, record_randomiser_use',
                        md5(pg_temp.def('public.verify_achievement_progress(text)')) || ' ' || coalesce(md5(pg_temp.def('public.record_randomiser_use()')), 'missing'),
-                       '2311fbfac851e78708a9ad1fbb55bcba 83b9b0823f4597a97dc45b6ef87a27f4');
+                       '7436549a783e452a58f0b028b29ced1e 83b9b0823f4597a97dc45b6ef87a27f4');
 
   -- ── G1 _credit_checkin (the L3 checks first: no paying credit has run in this phase yet) ──
   BEGIN
@@ -1372,12 +1372,12 @@ session_reminder2|1|Final reminder|This is the final reminder. Open the app and 
 
   -- ── G15 reward catalogue (Prompt 53, 20261117100000): R1, R4, R5, R7 ──
   BEGIN
-    n := (SELECT coin_reward || '/' || xp_reward FROM achievements WHERE id = 'personal_best')
+    n := (SELECT count(*) FROM achievements WHERE id = 'personal_best')
          || ' | ' || (SELECT description FROM achievements WHERE id = 'connector')
          || ' | ' || (SELECT coin_reward || '/' || xp_reward FROM achievements WHERE id = 'year_of_the_beast')
          || ' | ' || (SELECT count(*) FROM shop_items WHERE name IN ('Wolf', 'Lion') AND category = 'avatar' AND is_available);
-    r := r || pg_temp.is('G15.1 catalogue rows: personal_best coins/xp | connector text | year_of_the_beast coins/xp | Wolf and Lion still available',
-                         n, '25/50 | Have 5 buddies | 2000/5000 | 0');
+    r := r || pg_temp.is('G15.1 catalogue rows: personal_best removed (20261204120000) | connector text | year_of_the_beast coins/xp | Wolf and Lion still available',
+                         n, '0 | Have 5 buddies | 2000/5000 | 0');
   EXCEPTION WHEN OTHERS THEN r := r || ('FAIL G15.1 crashed: ' || SQLERRM);
   END;
   BEGIN
@@ -1385,8 +1385,10 @@ session_reminder2|1|Final reminder|This is the final reminder. Open the app and 
     UPDATE team_streaks SET best_streak = 2 WHERE id = s;
     ca := pg_temp.coins(b); xa := pg_temp.xp(b);
     j := pg_temp.js(pg_temp.u(b, 'SELECT public.verify_achievement_progress(''personal_best'')::text'));
-    r := r || pg_temp.is('G15.2 personal_best at best_streak 2 pays coins/xp (25/50)',
-                         (pg_temp.coins(b) - ca) || '/' || (pg_temp.xp(b) - xa), '25/50');
+    r := r || pg_temp.is('G15.2 personal_best (removed, 20261204120000) at best_streak 2: unknown, pays 0/0, no user rows left',
+                         (j #>> '{}' LIKE '%unknown_achievement%') || ' ' || (pg_temp.coins(b) - ca) || '/' || (pg_temp.xp(b) - xa)
+                         || ' ' || (SELECT count(*) FROM user_achievements WHERE achievement_id = 'personal_best'),
+                         'true 0/0 0');
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G15.2 crashed: ' || SQLERRM);
   END;
