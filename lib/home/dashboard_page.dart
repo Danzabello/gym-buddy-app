@@ -587,7 +587,9 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   void _onRouteCover(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed) _syncHeader();
+    if (status != AnimationStatus.dismissed) return;
+    _syncHeader();
+    _autoCheckIn.poke(); // a pushed page closed: a due sheet may open now
   }
 
   void _announceHeader() {
@@ -3128,6 +3130,9 @@ class _DashboardPageState extends State<DashboardPage>
       if (mounted && _isLoading && _allStreaks.isNotEmpty) {
         setState(() => _isLoading = false);
       }
+    } finally {
+      // The first load done, today's check-in known: a due sheet may open.
+      if (mounted) _autoCheckIn.poke();
     }
   }
 
@@ -3590,8 +3595,14 @@ class _DashboardPageState extends State<DashboardPage>
     var shown = false;
     try {
       final session = await WorkoutCheckInSheet.getActiveSession();
+      if (!mounted) return false;
+      if (checkInGoalAt(session) == null) {
+        // Gone (credited elsewhere, or by the server): stop trying it.
+        unawaited(_autoCheckIn.arm(_supabase.auth.currentUser?.id, session));
+        return false;
+      }
       // The screen may have changed during the read.
-      if (!mounted || checkInGoalAt(session) == null || !_screenFreeForSheet()) return false;
+      if (!_screenFreeForSheet()) return false;
       shown = true;
       await _showSessionSheet(session!);
       return true;
@@ -3619,7 +3630,10 @@ class _DashboardPageState extends State<DashboardPage>
   /// break dialog, and no pay-out still running.
   bool _screenFreeForSheet() =>
       mounted &&
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      // Null (no lifecycle event yet, a cold start) counts as foreground, as
+      // in _syncHeader.
+      (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
+          AppLifecycleState.resumed &&
       weeklyPlanScreenIsFree(context) &&
       !WorkoutCelebration.isShowing &&
       !HeaderHold.instance.active &&

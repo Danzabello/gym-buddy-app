@@ -163,6 +163,30 @@ void main() {
     g.dispose();
   });
 
+  testWidgets('a session gone at the re-read is dropped, not retried every minute', (t) async {
+    final w = _World(t);
+    late AutoCheckIn g;
+    g = AutoCheckIn(
+      canOpen: () => true,
+      open: () async {
+        w.opens++;
+        await g.arm('u', null); // what the dashboard does when the read finds none
+        return false;
+      },
+      store: w.store,
+      now: () => w.now,
+    );
+    await g.arm('u', w.session(const Duration(minutes: 40)));
+    await t.pump(Duration.zero);
+    expect(w.opens, 1);
+    for (var i = 0; i < 3; i++) {
+      await w.wait(const Duration(minutes: 1));
+      g.poke();
+    }
+    expect(w.opens, 1);
+    g.dispose();
+  });
+
   testWidgets('a workout-page session, no session or no user never opens', (t) async {
     final w = _World(t);
     final g = w.gate();
@@ -207,6 +231,7 @@ void main() {
     expect(open, isNot(contains('WorkoutPage')), reason: 'never the workout page');
     expect(open, contains('checkInGoalAt(session) == null'));
     expect(open, contains('_screenFreeForSheet()'), reason: 're-checked after the read');
+    expect(open, contains('_autoCheckIn.arm('), reason: 'a vanished session is dropped');
 
     final free = src.substring(src.indexOf('bool _autoCheckInFree() =>'));
     for (final g in ['!_isLoading', '!_hasCheckedInToday', '!_isCheckingIn', '!_crediting']) {
@@ -214,7 +239,7 @@ void main() {
     }
     final screen = src.substring(src.indexOf('bool _screenFreeForSheet() =>'));
     for (final g in [
-      'AppLifecycleState.resumed',
+      '?? AppLifecycleState.resumed',
       'weeklyPlanScreenIsFree(context)',
       '!WorkoutCelebration.isShowing',
       '!_planWaiter.waiting',
