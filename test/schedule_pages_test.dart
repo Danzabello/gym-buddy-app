@@ -419,7 +419,7 @@ void main() {
       final hooks = FinishHooks(
         apply: (_) async => {'teams_updated': 1, 'partner_bonus_earned': true},
         achievements: (_, __) {},
-        celebrate: (_, __, ___, ____, _____) { steps.add('celebration'); return celebration.future; },
+        celebrate: (_, __, ___, ____, _____, ______) { steps.add('celebration'); return celebration.future; },
         streakSheet: (_) { steps.add('streak sheet'); return sheet.future; },
       );
       await t.pumpWidget(const SizedBox());
@@ -477,7 +477,7 @@ void main() {
           finishHooks: FinishHooks(
             apply: (_) async => {'teams_updated': 1},
             achievements: (_, __) {},
-            celebrate: (_, __, ___, ____, pair) async => got.add(pair),
+            celebrate: (_, __, ___, ____, pair, _____) async => got.add(pair),
             streakSheet: (_) async {},
           ),
         );
@@ -506,6 +506,54 @@ void main() {
       });
     }
 
+    for (final (label, before, want) in [
+      ('read at open', {'s9': 39, 's1': 12}, (streak: 40, before: 39)),
+      ('read never landed', null, (streak: 40, before: null)),
+    ]) {
+      testWidgets('Finish hands the celebration the longest streak and its count at open ($label)', (t) async {
+        final w = {
+          ...wk('w', 'goal_reached', startedAgoMin: 50, startsIn: const Duration(minutes: -50)),
+          'buddy_ready': false,
+        };
+        final f = Fake([w], onRpc: (fn, _) => fn == 'finish_checkin_session'
+            ? {
+                'checked_in': 1,
+                'teams': [
+                  {'streak_id': 's9', 'updated': true, 'new_streak': 40},
+                  {'streak_id': 's1', 'updated': true, 'new_streak': 13},
+                ],
+              }
+            : null);
+        final d = f.deps();
+        final got = <({int? streak, int? before})>[];
+        final deps = ScheduleDeps(
+          svc: d.svc, listen: d.listen, loadMe: d.loadMe, loadStreak: d.loadStreak,
+          listIds: d.listIds, completed: d.completed,
+          loadStreaksById: before == null ? null : () async => before,
+          finishHooks: FinishHooks(
+            apply: (_) async => {'teams_updated': 1},
+            achievements: (_, __) {},
+            celebrate: (_, __, ___, ____, _____, flame) async => got.add(flame),
+            streakSheet: (_) async {},
+          ),
+        );
+        await t.pumpWidget(const SizedBox());
+        final key = GlobalKey<NavigatorState>();
+        await t.pumpWidget(MaterialApp(
+          navigatorKey: key,
+          theme: ThemeData(extensions: [AppColors.fromAccent(AccentPalette.emeraldInk)]),
+          home: const Scaffold(body: Text('home')),
+        ));
+        key.currentState!.push(MaterialPageRoute(builder: (_) => WorkoutPage(workoutId: 'w', deps: deps)));
+        await go(t);
+        await t.tap(find.text('Finish workout'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        await go(t);
+        expect(got, [want]);
+      });
+    }
+
     for (final (result, sentence) in [
       ('nothing_to_finish', 'Nothing new to check in.'),
       ('too_early', 'Workouts count from 15 minutes.'),
@@ -518,7 +566,7 @@ void main() {
         final hooks = FinishHooks(
           apply: (_) async { steps.add('apply'); return {}; },
           achievements: (_, __) => steps.add('achievements'),
-          celebrate: (_, __, ___, ____, _____) async => steps.add('celebration'),
+          celebrate: (_, __, ___, ____, _____, ______) async => steps.add('celebration'),
           streakSheet: (_) async => steps.add('streak sheet'),
         );
         await t.pumpWidget(const SizedBox());
@@ -702,7 +750,7 @@ void main() {
       final hooks = FinishHooks(
         apply: (_) async => {},
         achievements: (_, __) {},
-        celebrate: (_, __, ___, ____, _____) async {},
+        celebrate: (_, __, ___, ____, _____, ______) async {},
         streakSheet: (_) async {},
       );
       int finishes() => f.calls.where((c) => c == 'finish_checkin_session').length;

@@ -32,6 +32,7 @@ class _WorkoutPageState extends State<WorkoutPage> with WidgetsBindingObserver {
   Person _me = const Person();
   int _streak = 0;
   Map<String, PairStreak> _pairs = const {};
+  Map<String, int>? _streaksBefore; // null until read: the flame then never ticks
   bool _busy = false;
   final _menuOnce = RunOnce();
   final _actOnce = RunOnce();
@@ -51,6 +52,7 @@ class _WorkoutPageState extends State<WorkoutPage> with WidgetsBindingObserver {
     _deps.loadMe().then((p) => mounted ? setState(() => _me = p) : null).catchError((_) {});
     _deps.loadStreak().then((n) => mounted ? setState(() => _streak = n) : null).catchError((_) {});
     _deps.loadPairStreaks?.call().then((m) => _pairs = m).catchError((_) => _pairs);
+    _deps.loadStreaksById?.call().then<void>((m) => _streaksBefore = m).catchError((_) {});
     _unlisten = _deps.listen(_refresh);
     _poll = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted && TickerMode.valuesOf(context).enabled) _refresh();
@@ -107,6 +109,7 @@ class _WorkoutPageState extends State<WorkoutPage> with WidgetsBindingObserver {
             buddy: partner == null
                 ? null
                 : (id: partner, me: _me, buddy: otherPerson(_w), pair: _pairs[partner]),
+            streaksBefore: _streaksBefore,
             hooks: _deps.finishHooks);
         if (r != FinishResult.failed && mounted) Navigator.of(context).maybePop();
         return;

@@ -196,6 +196,32 @@ String? finishNoopMessage(Map<String, dynamic> res) => switch (res['result']) {
       _ => null,
     };
 
+/// The celebration flame's numbers from a finish_checkin_session result
+/// [res]: the longest active streak (`streak`), and its count before this
+/// check-in (`before`) from [before] (streak id to current_streak, read before
+/// the credit). `before` is given only for a team the server says this
+/// check-in updated, so a stale read never ticks for a change it did not make.
+/// On a tie the updated team wins.
+({int? streak, int? before}) longestStreak(
+    Map<String, dynamic> res, Map<String, int>? before) {
+  Map? best;
+  for (final t in (res['teams'] as List? ?? const []).whereType<Map>()) {
+    final n = t['new_streak'] as int?;
+    if (n == null) continue;
+    final top = best?['new_streak'] as int?;
+    if (top == null ||
+        n > top ||
+        (n == top && t['updated'] == true && best!['updated'] != true)) {
+      best = t;
+    }
+  }
+  if (best == null) return (streak: null, before: null);
+  return (
+    streak: best['new_streak'] as int,
+    before: best['updated'] == true ? (before?[best['streak_id']]) : null,
+  );
+}
+
 /// The streak the check-in sheet shows: the highest current streak across
 /// [streaks] (`now`), and what it becomes once this check-in lands (`atGoal`).
 ///
@@ -476,7 +502,15 @@ class TeamStreakService {
         'finish_checkin_session',
         params: {'p_workout_id': workoutId},
       ) as Map);
-      return await applyFinishResult(res);
+      // The celebration flame: `streaks` above is the pre-credit read, so
+      // the previous count needs no extra read.
+      final flame = longestStreak(
+          res, {for (final s in streaks) s.id: s.currentStreak});
+      return {
+        ...await applyFinishResult(res),
+        'streak': flame.streak,
+        'streak_before': flame.before,
+      };
     } catch (e) {
       if (kDebugMode) debugLog('❌ Error checking in: $e');
       return {'success': false, 'message': 'Could not complete check-in. Please try again.'};

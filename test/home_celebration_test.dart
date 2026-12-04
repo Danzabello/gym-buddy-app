@@ -70,6 +70,24 @@ void main() {
     expect(asked, [(45, 'Cardio')]);
   });
 
+  testWidgets('the card gets the streak and its count before', (t) async {
+    final ctx = await _app(t);
+    final done = celebrateHomeCheckIn(
+        ctx, {'teams_updated': 1, 'streak': 8, 'streak_before': 7},
+        type: 'Cardio', minutes: 45, elapsedMinutes: 62, refresh: refresh, achievements: lookup);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    final dynamic p = t
+        .widget<CustomPaint>(find.descendant(
+            of: find.byType(AnimatedCoachMax), matching: find.byType(CustomPaint)))
+        .painter;
+    expect((p.streak, p.previousStreak), (8, 7));
+    expect(refreshes, 1, reason: 'one quiet refresh behind the card');
+    await _close(t);
+    await done;
+    expect(refreshes, 1);
+  });
+
   testWidgets('no team updated: the card, and no achievement lookup', (t) async {
     final ctx = await _app(t);
     final done = celebrateHomeCheckIn(ctx, {'teams_updated': 0},

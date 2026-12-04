@@ -4,7 +4,8 @@ part of '../home_screen.dart';
 /// dismissed, then any workout achievement toasts. [refresh] runs once, behind
 /// the card as it opens; the card never waits for it. The card shows
 /// [elapsedMinutes], as the workout page does; achievements keep the planned
-/// [minutes].
+/// [minutes]. The flame shows checkInAllTeams' `streak`, ticking up from
+/// `streak_before`.
 @visibleForTesting
 Future<void> celebrateHomeCheckIn(
   BuildContext context,
@@ -18,7 +19,10 @@ Future<void> celebrateHomeCheckIn(
       achievements,
 }) async {
   final card = WorkoutCelebration.show(context,
-      workoutType: type, duration: elapsedMinutes);
+      workoutType: type,
+      duration: elapsedMinutes,
+      streak: result['streak'] as int?,
+      streakBefore: result['streak_before'] as int?);
   final refreshed = refresh().catchError(
       (Object e, StackTrace st) => reportNonFatal(e, st, 'home_checkin_refresh'));
   await card;

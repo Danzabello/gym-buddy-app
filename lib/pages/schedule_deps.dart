@@ -54,6 +54,10 @@ class ScheduleDeps {
   /// left out). Read when the workout page opens, before any finish.
   final Future<Map<String, PairStreak>> Function()? loadPairStreaks;
 
+  /// Every active streak's count by streak id, read when the workout page
+  /// opens: the solo celebration's flame ticks up from it.
+  final Future<Map<String, int>> Function()? loadStreaksById;
+
   /// Ids of my open workouts (scheduled or running), earliest first.
   final Future<List<String>> Function() listIds;
 
@@ -69,6 +73,7 @@ class ScheduleDeps {
     required this.loadMe,
     required this.loadStreak,
     this.loadPairStreaks,
+    this.loadStreaksById,
     required this.listIds,
     required this.completed,
     this.finishHooks,
@@ -76,7 +81,7 @@ class ScheduleDeps {
 
   factory ScheduleDeps.live() {
     final client = Supabase.instance.client;
-    // The two loaders below run together at page open: one read for both,
+    // The three loaders below run together at page open: one read for all,
     // dropped once it lands so a later call reads afresh.
     Future<List<TeamStreak>>? streaks;
     Future<List<TeamStreak>> allStreaks() => streaks ??=
@@ -106,6 +111,8 @@ class ScheduleDeps {
                 if (m.userId != me) m.userId: (streakId: s.id, streak: s.currentStreak),
         };
       },
+      loadStreaksById: () async =>
+          {for (final s in await allStreaks()) s.id: s.currentStreak},
       listIds: () => WorkoutService().listOpenWorkoutIds(),
     );
   }

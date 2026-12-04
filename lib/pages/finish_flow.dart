@@ -65,8 +65,8 @@ CelebrationBuddy celebrationBuddy(FinishBuddy b, Map<String, dynamic> res) {
 class FinishHooks {
   final Future<Map<String, dynamic>> Function(Map<String, dynamic> finishResult) apply;
   final void Function(String type, int minutes) achievements;
-  final Future<void> Function(
-      BuildContext, String type, int minutes, String? buddy, CelebrationBuddy? pair) celebrate;
+  final Future<void> Function(BuildContext, String type, int minutes, String? buddy,
+      CelebrationBuddy? pair, ({int? streak, int? before}) flame) celebrate;
   final Future<void> Function(BuildContext) streakSheet;
   const FinishHooks({
     required this.apply, required this.achievements, required this.celebrate, required this.streakSheet});
@@ -75,8 +75,9 @@ class FinishHooks {
     apply: TeamStreakService().applyFinishResult,
     achievements: (type, minutes) => unawaited(
         AchievementService().checkWorkoutAchievements(durationMinutes: minutes, workoutType: type)),
-    celebrate: (c, type, minutes, buddy, pair) => WorkoutCelebration.show(c,
-        workoutType: type, duration: minutes, buddyName: buddy, buddy: pair),
+    celebrate: (c, type, minutes, buddy, pair, flame) => WorkoutCelebration.show(c,
+        workoutType: type, duration: minutes, buddyName: buddy, buddy: pair,
+        streak: flame.streak, streakBefore: flame.before),
     streakSheet: StreakCompleteSheet.show,
   );
 }
@@ -84,7 +85,9 @@ class FinishHooks {
 /// complete_workout, then finish_checkin_session, then the old after-check-in
 /// follow-ups (achievements, milestones, celebration, streak sheet). With
 /// [completed] only the credit call is repeated (a cut-short earlier finish).
-/// [buddy] (a real buddy workout) gives the buddy celebration.
+/// [buddy] (a real buddy workout) gives the buddy celebration. [streaksBefore]
+/// (streak id to count, read when the page opened) lets the solo card's flame
+/// tick up.
 Future<FinishResult> finishWorkout(
   BuildContext context,
   HandshakeService svc, {
@@ -94,6 +97,7 @@ Future<FinishResult> finishWorkout(
   String type = 'Workout',
   String? name,
   FinishBuddy? buddy,
+  Map<String, int>? streaksBefore,
   FinishHooks? hooks,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -115,7 +119,8 @@ Future<FinishResult> finishWorkout(
     // Celebration, then the streak sheet, each until dismissed: the caller
     // only moves on (e.g. closes the page) after this returns.
     if (!completed && context.mounted) {
-      await h.celebrate(context, type, minutes, name, buddy == null ? null : celebrationBuddy(buddy, res));
+      await h.celebrate(context, type, minutes, name,
+          buddy == null ? null : celebrationBuddy(buddy, res), longestStreak(res, streaksBefore));
     }
     if (r['partner_bonus_earned'] == true && context.mounted) await h.streakSheet(context);
     return FinishResult.done;
