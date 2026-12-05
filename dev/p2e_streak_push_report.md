@@ -185,3 +185,23 @@ dev/hygiene/suite/run.sh
 ```
 The last line should end `total FAIL: 0`. The app change is safe before or after: until B is live the extra call
 fails quietly and the hourly run catches up as today.
+
+## Applied (2026-12-05, by someone else; this session ran neither migration)
+The owner's apply run stopped at step 1: at 01:15 UTC `p2e_streak_push_rollback_test.sh` failed its first line (live
+bodies no longer matched the pre-migration md5s). Live history already listed 20261205120000 and 20261205121000; the
+same test had passed at about 01:10. Neither migration nor repair was run from this session. Read-only checks after:
+- All five live bodies (`reconcile_stale_streaks`, `notify_streak_update`, `_notify_streak_reset`, `_reconcile_streaks`,
+  `reconcile_my_streaks`) are byte-identical to the definitions in the two migration files. `supabase db push --dry-run`:
+  "Remote database is up to date".
+- Template: `Streak reset / {team}: {who} did not check in yesterday, your streak reset.`
+- md5 of pg_get_functiondef: reconcile_stale_streaks 4851b3f8daef83db214ef9f0c94390c6, _notify_streak_reset
+  457dd24f40c747d4990be174059b7aa8, reconcile_my_streaks c3c9dc52b9d797bf478ec3485ca2f4fd, _reconcile_streaks
+  cca0ef457ad86ef726a207d9883190e9 (notify_streak_update bd701bea31b817912c6970287c58dcaa).
+- on_streak_update: AFTER UPDATE ON team_streaks FOR EACH ROW, enabled (O); its function has streak_milestone and no
+  streak_broken.
+- has_function_privilege: authenticated may run reconcile_my_streaks; anon may not; authenticated may not run
+  _reconcile_streaks, _notify_streak_reset or reconcile_stale_streaks.
+- cron job 5 reconcile-stale-streaks-hourly: `5 * * * *`, active, `SELECT public.reconcile_stale_streaks();`.
+- coin_transactions: 168 rows before and after.
+- The rollback test's first line now always fails (it compares against pre-migration bodies); the rollback files are
+  unchanged and still restore those bodies.
