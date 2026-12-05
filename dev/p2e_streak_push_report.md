@@ -151,7 +151,31 @@ PASS T1 template: one streak_broken row with the new copy
 == total FAIL: 0
 ```
 
+- Rollbacks: `dev/hygiene/p2e_streak_push_rollback_test.sh` (A, B, rollback B twice, rollback A twice, one aborted
+  transaction):
+
+```
+PASS live bodies still match the header md5s (no drift since 2026-12-05)
+PASS rollback B (run twice): reconcile_stale_streaks is A's body again, _reconcile_streaks and reconcile_my_streaks gone
+PASS rollback A (run twice): both bodies byte-identical to live (md5)
+PASS old template back -> Streak ended / {n} days with {team}. Start the next one today.
+PASS _notify_streak_reset gone
+PASS ACLs service-only -> notify_streak_update() {postgres=X/postgres,service_role=X/postgres}; reconcile_stale_streaks() {postgres=X/postgres,service_role=X/postgres}
+PASS on_streak_update still attached
+```
+- APK: `flutter build apk --release --obfuscate --split-debug-info=build/symbols-p2e-streak-push`, built
+  `build/app/outputs/flutter-apk/app-release.apk` (67.2 MB). Not device-tested.
+
+## Open owner decision
+"No push if the grace window or a running session still covers the person" is read here as the person named: a
+covered member is never named as the one who missed. A covered member still gets the push when a teammate's miss
+resets their shared streak (2026-12-05: "<team>: <buddy> did not check in yesterday, your streak reset" during the
+workout). The other reading (no push to a covered recipient) is one guard in `_notify_streak_reset`; that user then
+learns of the reset only from the in-app notice and the card.
+
 ## Applying (owner, ASK FIRST, in this order)
+First `dev/hygiene/p2e_streak_push_rollback_test.sh`: its first line checks live's two bodies still match the md5s
+the migration was built from (CLAUDE.md, Replacing a function).
 ```bash
 supabase db query --linked -f supabase/migrations/20261205120000_streak_reset_push.sql
 supabase migration repair --status applied 20261205120000
