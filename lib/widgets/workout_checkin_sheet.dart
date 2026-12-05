@@ -394,6 +394,7 @@ class _WorkoutCheckInSheetState extends State<WorkoutCheckInSheet>
               .from('active_checkin_sessions')
               .delete()
               .eq('user_id', userId);
+          await recheckMyStreaks();
         }
       },
     );

@@ -155,6 +155,16 @@ class PendingFinish {
       (await SharedPreferences.getInstance()).remove(_key);
 }
 
+/// Re-judges the caller's streaks once their check-in session row is gone
+/// (reconcile_my_streaks), so a streak that only the session's grace kept
+/// shows its reset now, not at the next hourly run. Best-effort: the hourly run
+/// is the fallback, and a server without the RPC yet changes nothing.
+Future<void> recheckMyStreaks([Rpc rpc = _supabaseRpc]) async {
+  try {
+    await rpc('reconcile_my_streaks', const {});
+  } catch (_) {}
+}
+
 class HandshakeService {
   HandshakeService({Rpc? rpc}) : _rpc = rpc ?? _supabaseRpc;
   final Rpc _rpc;
@@ -193,8 +203,11 @@ class HandshakeService {
   Future<Map<String, dynamic>> goSolo(String id) => _call('go_solo', {'p_workout_id': id});
   Future<Map<String, dynamic>> cancel(String id) =>
       _call('cancel_workout', {'p_workout_id': id});
-  Future<Map<String, dynamic>> leave(String id) =>
-      _call('leave_workout', {'p_workout_id': id});
+  Future<Map<String, dynamic>> leave(String id) async {
+    final r = await _call('leave_workout', {'p_workout_id': id});
+    await recheckMyStreaks(_rpc); // leave_workout deleted my session row
+    return r;
+  }
   Future<Map<String, dynamic>> nudge(String id) =>
       _call('nudge_workout', {'p_workout_id': id});
   Future<Map<String, dynamic>> changeTime(String id, DateTime date, String time) =>

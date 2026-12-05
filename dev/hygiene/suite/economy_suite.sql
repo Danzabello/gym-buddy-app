@@ -445,14 +445,14 @@ BEGIN
   SELECT string_agg(p.oid::regprocedure::text || ' ' || p.proacl::text || ' ' || coalesce(p.proconfig::text, '-') || ' secdef=' || p.prosecdef, '; ' ORDER BY p.oid::regprocedure::text),
          bool_and(p.proconfig = '{search_path=public}' AND p.proacl::text = CASE
            WHEN p.proname IN ('finish_checkin_session', 'create_invite_team', 'check_in_coach_max',
-                              'submit_checkin', 'purchase_shop_item', 'verify_achievement_progress')
+                              'submit_checkin', 'purchase_shop_item', 'verify_achievement_progress', 'reconcile_my_streaks')
              THEN '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}'
            ELSE '{postgres=X/postgres,service_role=X/postgres}' END
            AND p.prosecdef = (p.proname NOT IN ('_credit_checkin', '_credit_day', '_auto_credit', '_lock_credit')))
   INTO n, ok FROM pg_proc p
   WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (
     '_lock_credit', '_credit_checkin', '_credit_day', '_recompute_team_streak', 'recompute_team_streak', 'finish_checkin_session',
-    '_auto_credit', 'process_stale_sessions', 'check_in_coach_max', 'reconcile_stale_streaks', '_apply_checkin_rewards',
+    '_auto_credit', 'process_stale_sessions', 'check_in_coach_max', 'reconcile_stale_streaks', '_reconcile_streaks', 'reconcile_my_streaks', '_apply_checkin_rewards',
     'submit_checkin', 'create_invite_team', '_fulfil_invite_reward', 'purchase_shop_item', 'verify_achievement_progress');
   r := r || pg_temp.ok('G0.1 ACL, SECURITY DEFINER and search_path of every credit-path function', ok AND n LIKE '%_lock_credit%', n);
   r := r || pg_temp.is('G0.2 bodies pinned: _apply_checkin_rewards (re-pinned by 20261201120000), process_stale_sessions (re-pinned by 20261105120000), submit_checkin, purchase_shop_item',
@@ -481,8 +481,9 @@ BEGIN
   r := r || pg_temp.ok('G0.8 lock order check_in_coach_max: L2 before the bot row check and _finish_coach_max_checkin',
                        pg_temp.before(body, 'FROM team_streaks WHERE id = v_streak_id FOR NO KEY UPDATE', 'WHERE team_streak_id = v_streak_id AND user_id = v_coach_max_id')
                        AND pg_temp.before(body, 'FOR NO KEY UPDATE', '_finish_coach_max_checkin'));
-  body := pg_temp.def('public.reconcile_stale_streaks()');
-  r := r || pg_temp.ok('G0.9 lock order reconcile_stale_streaks: loop ORDER BY id FOR NO KEY UPDATE',
+  -- 20261205121000 moves the judge into _reconcile_streaks(uuid); before it, reconcile_stale_streaks holds it.
+  body := COALESCE(pg_temp.def('public._reconcile_streaks(uuid)'), pg_temp.def('public.reconcile_stale_streaks()'));
+  r := r || pg_temp.ok('G0.9 lock order reconcile_stale_streaks (or _reconcile_streaks, 20261205121000): loop ORDER BY id FOR NO KEY UPDATE',
                        pg_temp.before(body, 'ORDER BY id' || chr(10) || '    FOR NO KEY UPDATE', 'LOOP'));
 
   body := pg_temp.def('public._auto_credit(uuid,timestamptz,integer,text,text)');

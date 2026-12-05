@@ -3550,8 +3550,9 @@ class _DashboardPageState extends State<DashboardPage>
     }
 
   /// The timer sheet for a running solo session, with its check-in flow.
-  Future<void> _showSessionSheet(Map<String, dynamic> activeSession) =>
-        WorkoutCheckInSheet.show(
+  /// A cancel reloads the streaks: the server re-judged them after it.
+  Future<void> _showSessionSheet(Map<String, dynamic> activeSession) async {
+    final completed = await WorkoutCheckInSheet.show(
           context,
           workoutType: activeSession['workout_type'] ?? 'Workout',
           workoutEmoji: activeSession['workout_emoji'] ?? '💪',
@@ -3585,6 +3586,8 @@ class _DashboardPageState extends State<DashboardPage>
             return false;
           },
         );
+    if (completed == false && mounted) await _loadStreakData();
+  }
 
   /// Opens the timer sheet by itself once the session reached its goal (see
   /// AutoCheckIn). Only the resume sheet, after re-reading the session: never
