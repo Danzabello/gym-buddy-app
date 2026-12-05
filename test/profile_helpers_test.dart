@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/data/avatar_catalog.dart';
 import 'package:gym_buddy_app/home_screen.dart';
+import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/user_avatar.dart';
 
 // Pins the pure profile helpers and the avatar emoji data as they stood at the
@@ -53,14 +54,14 @@ void main() {
 
     testWidgets('an unknown or missing id shows the lion', (tester) async {
       // 'zebra' has no illustration, so the emoji fallback is what renders.
-      await tester.pumpWidget(const Directionality(
-        textDirection: TextDirection.ltr,
-        child: UserAvatar(avatarId: 'zebra'),
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.fromAccent(AccentPalette.emeraldInk),
+        home: const UserAvatar(avatarId: 'zebra'),
       ));
       expect(find.text('🦁'), findsOneWidget);
-      await tester.pumpWidget(const Directionality(
-        textDirection: TextDirection.ltr,
-        child: UserAvatar(),
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.fromAccent(AccentPalette.emeraldInk),
+        home: const UserAvatar(),
       ));
       expect(find.text('🦁'), findsOneWidget);
     });

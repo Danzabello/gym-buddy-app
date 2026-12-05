@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/avatar_catalog.dart';
+import '../theme/app_theme.dart';
 import 'avatars/avatar_art.dart';
 
 /// Displays a user's avatar with emoji-based profile pictures
@@ -28,6 +29,10 @@ class UserAvatar extends StatelessWidget {
   final bool bare;
   final String? semanticLabel;
 
+  /// With no known [avatarId], the circle shows this name's first letter
+  /// instead of the lion (P2 Leftovers_Small, fallback avatar).
+  final String? name;
+
   const UserAvatar({
     super.key,
     this.avatarId,
@@ -35,6 +40,7 @@ class UserAvatar extends StatelessWidget {
     this.animated = false,
     this.bare = false,
     this.semanticLabel,
+    this.name,
   });
   
   @override
@@ -42,8 +48,17 @@ class UserAvatar extends StatelessWidget {
     // Get emoji for the avatar ID, default to lion if not found
     final emoji = avatarEmoji(avatarId);
 
+    final known = avatarCatalog.any((a) => a.id == avatarId);
+    final initial = (name ?? '').trim();
     Widget face = avatarArt(avatarId, size: size, animate: animated) ??
-        Text(emoji, style: TextStyle(fontSize: size * (bare ? 0.54 : 0.6)));
+        (!known && initial.isNotEmpty
+            ? Text(initial.characters.first.toUpperCase(),
+                style: TextStyle(
+                    fontSize: size * 0.42,
+                    fontWeight: FontWeight.w900,
+                    color: Theme.of(context).colorScheme.onSurface))
+            : Text(emoji,
+                style: TextStyle(fontSize: size * (bare ? 0.54 : 0.6))));
     if (semanticLabel != null) {
       face = Semantics(
         label: semanticLabel,
@@ -59,9 +74,9 @@ class UserAvatar extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Colors.blue[50],
+        color: AppColors.of(context).claySurface,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.blue[200]!, width: 2),
+        border: Border.all(color: AppColors.of(context).claySurfaceLight, width: 2),
       ),
       child: Center(child: face),
     );

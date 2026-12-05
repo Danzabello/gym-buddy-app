@@ -45,3 +45,52 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showStatusToast(
     action: action,
   ));
 }
+
+/// The clay toast (P2 mockups, Buddy_Profile_Sheet "proposed"): claySurface
+/// fill, a thin claySurfaceLight border, cream text and a small rounded icon
+/// whose colour carries the outcome. Same signature as [showStatusToast].
+ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showClayToast(
+  BuildContext context,
+  StatusKind kind,
+  String message, {
+  IconData? icon,
+  bool busy = false,
+  Duration duration = const Duration(milliseconds: 4000),
+  SnackBarAction? action,
+}) {
+  final c = AppColors.of(context);
+  final cs = Theme.of(context).colorScheme;
+  final (IconData? defIcon, Color tint) = switch (kind) {
+    StatusKind.success => (Icons.check_circle_rounded, cs.primary),
+    StatusKind.danger => (Icons.error_rounded, c.danger),
+    StatusKind.warn => (Icons.warning_rounded, c.warn),
+    StatusKind.info => (Icons.info_rounded, c.info),
+    StatusKind.neutral => (null, c.subtleText),
+  };
+  final lead = icon ?? defIcon;
+  return ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Row(children: [
+      if (busy)
+        SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2, color: tint)),
+      if (!busy && lead != null) Icon(lead, size: 20, color: tint),
+      if (busy || lead != null) const SizedBox(width: 10),
+      Expanded(
+          child: Text(message,
+              style: TextStyle(
+                  color: cs.onSurface,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700))),
+    ]),
+    backgroundColor: c.claySurface,
+    behavior: SnackBarBehavior.floating,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: c.claySurfaceLight)),
+    duration: duration,
+    action: action,
+  ));
+}

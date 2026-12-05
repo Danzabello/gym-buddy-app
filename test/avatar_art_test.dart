@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/widgets/avatars/animated_bear.dart';
+import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/user_avatar.dart';
 
+final _theme = AppTheme.fromAccent(AccentPalette.emeraldInk);
+
 Widget _wrap(Widget child) =>
-    MaterialApp(home: Scaffold(body: Center(child: child)));
+    MaterialApp(
+        theme: _theme,
+        home: Scaffold(body: Center(child: child)));
 
 void main() {
   testWidgets('still bear runs no ticker', (tester) async {

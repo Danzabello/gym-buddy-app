@@ -4044,7 +4044,8 @@ class _DashboardPageState extends State<DashboardPage>
       currentStreak: streak.currentStreak,
       bestStreak: streak.longestStreak,
       totalWorkouts: streak.totalWorkouts,
-      nickname: nickname,  // 🆕 Pass the nickname
+      nickname: nickname,
+      buddyRingColor: _memberRingColors[buddy.userId],
       onNicknameChanged: () {
         // Refresh nicknames and reload
         nicknameService.refreshCache();
