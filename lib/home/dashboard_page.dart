@@ -2643,7 +2643,7 @@ class _DashboardPageState extends State<DashboardPage>
         label: 'MILESTONES',
         labelColor: role,
         title: 'Every milestone cleared',
-        subtitle: '$current days and counting',
+        subtitle: '${daysLabel(current)} and counting',
       );
     }
 
@@ -2651,8 +2651,8 @@ class _DashboardPageState extends State<DashboardPage>
       leading: _trayIconGlyph(Icons.emoji_events_rounded, role: role),
       label: 'NEXT MILESTONE',
       labelColor: role,
-      title: '${next.name} · ${next.target} days',
-      subtitle: next.toGo == 1 ? '1 day to go' : '${next.toGo} days to go',
+      title: '${next.name} · ${daysLabel(next.target)}',
+      subtitle: '${daysLabel(next.toGo)} to go',
       below: _thinTrack(next.progress, role),
     );
   }
