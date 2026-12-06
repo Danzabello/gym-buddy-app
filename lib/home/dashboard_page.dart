@@ -3702,7 +3702,11 @@ class _DashboardPageState extends State<DashboardPage>
       children: [
         Scaffold(
           backgroundColor: context.watch<AccentThemeProvider>().palette.background,
-          body: _isLoading
+          // The doodles sit under everything on Home; the body fills the
+          // screen (the shell's extendBody), so their fractions are of it.
+          body: Stack(fit: StackFit.expand, children: [
+            const HomeDoodles(),
+            _isLoading
               ? _buildLoadingSkeleton()
               : SafeArea(
                   child: Column(
@@ -3729,6 +3733,7 @@ class _DashboardPageState extends State<DashboardPage>
                     ],
                   ),
                 ),
+          ]),
         ),
         if (_bannerBuddy != null)
           LiveEventToastCard(

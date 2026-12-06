@@ -56,6 +56,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'theme/app_theme.dart';
 import 'widgets/status_toast.dart';
+import 'home/home_doodles.dart';
 import 'theme/tier_style.dart';
 import 'theme/accent_theme_provider.dart';
 import 'data/coach_tips.dart';

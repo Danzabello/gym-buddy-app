@@ -80,3 +80,28 @@ Not looked at on a phone:
 - a nudge from Friends;
 - the Message a buddy screen;
 - a Coach Max check-in banner on Home.
+
+## Home background doodles (P2 Home_Background, Final)
+
+**Step 0:**
+- Home (`DashboardPage`) paints a flat `palette.background` from its own `Scaffold`, inside `HomeShell`'s `Scaffold` (`extendBody: true`). Its body therefore fills the screen, down under the floating nav bar.
+- The layer is the bottom child of a `Stack(fit: StackFit.expand)` in that body, under the unchanged `SafeArea` column. The cards, Coach Max, the bears and the nav bar paint over it.
+- The other tabs are separate pages and do not get it.
+
+**Build** (`lib/home/home_doodles.dart`):
+- **Layer:** `HomeDoodles` = `IgnorePointer` > `RepaintBoundary` > `CustomPaint(HomeDoodlePainter)`. It is paths only, with no assets. It repaints only when the info token changes, and it is static, so Remove animations needs nothing.
+- **Positions:** `kHomeDoodles` is one const list of (shape, x, y, size, rotation). It holds the 14 doodles from the Final board, with centres as fractions of its 340 x 756 phone, sizes 28 to 34 and rotations of ±6 to ±12 degrees.
+- **Shapes:** the five shapes are the board's symbols, drawn in a 64 x 64 box with a 2.4 stroke. The softer inner strokes keep the board's 0.5 / 0.55 / 0.6 alpha.
+- **Colour:** `AppColors.info` at `kHomeDoodleStrength = 0.16`, the one strength constant. It follows every skin: Signal Blue (light) uses its own info, 0B84A5.
+- **Not built:** the board's `feTurbulence` wobble filter (about a 1 px displacement at this size). The lines are clean instead. It can be added later as a seeded jitter on the paths if the phone shows they look too neat.
+
+**Checks:**
+- `test/home_doodles_test.dart`:
+  - the list has 14 entries using all five shapes, sizes 26 to 36, and a fixed tilt;
+  - the top-right corner and the band above the nav bar stay clear;
+  - the layer renders without throwing at 320 x 568 and 1024 x 1366 with 3x text, on Emerald Ink and on Signal Blue (light);
+  - the ink is the skin's info token, and the layer sits behind a RepaintBoundary;
+  - an empty canvas is a no-op.
+- The palette audit is unchanged (0 / 23 / 38 / 202).
+- `flutter analyze` is clean, and `flutter test` passed 1162.
+- No test renders the whole Home page, because it needs Supabase. The look on a phone is the owner's check.
