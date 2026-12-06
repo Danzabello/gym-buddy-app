@@ -90,3 +90,30 @@ Two solo sessions the same day:
 - the second auto-opens at its goal;
 - both cards flare and spark;
 - only the first ticks.
+
+## Follow-up on p2e-stack-2: kill during the card (2026-12-06)
+
+**Problem.** `sessionEnded()` cleared the kept "already opened" key as soon as the sheet closed. A later same-day session is finished on the client only, though, and its row was deleted by the sheet only after the credit call and the card (up to 8 s). A kill during the card left the row with no key, so the next launch auto-opened the finished session.
+
+**Fix** (client only, no credit, coin or server change):
+- **Client-only result:** `repeatCheckInResult` now carries `local_only: true`. Server results never do, so the first session of a day takes no new path.
+- **Client-only finish:** on that result, the dashboard calls `_finishLocally` before `celebrateHomeCheckIn`.
+  - It uses the resumed session, or reads it on the picker path.
+  - `AutoCheckIn.finishedLocally` saves `done:<uid|id|started_at>` first, then deletes the row (`user_id` and `id`, own user only), all before the card.
+  - The mark is cleared only after a delete succeeded. A failed delete keeps the mark and is retried once 2 s later in the background. If that also fails, the mark stays and the failure is logged.
+  - The kill window is now the credit call plus that one read and delete, not the card.
+- **Cold start:** `arm()` loads a kept `done:` mark. A session with that key never auto-opens; its orphan row is deleted quietly through `dropOrphan` (same retry), and the mark goes once that delete succeeded.
+- **Server credit (first session of a day):** `sessionEnded()` now runs once `checkInAllTeams` returns success, when the server has deleted the row during the credit, rather than at sheet close. Nothing the user sees changes. A failed server credit leaves the kept key as it is, and the sheet's own fallback delete still runs after the card, as before.
+- **Cancel:** unchanged. The sheet deletes the row and pops `false`, `sessionEnded()` clears the key, and the streaks reload. Only a cancel clears the key at sheet close now.
+- **Overwrites:** a later seen key (an auto-open shown, or a sheet closed past its goal) replaces the mark. A delete that succeeds afterwards does not wipe that newer key.
+
+**Tests** (`test/finish_orphan_test.dart`, 8 tests). On the current code, run through a temporary shim that put the old behaviour behind the new names (clear at once, then delete), 7 failed. The shim was removed before the commit.
+- kill after the sheet closed, before the delete: no reopen on relaunch, and the orphan row is deleted (failed before: it reopened);
+- delete fails: the mark is kept, one retry after the wait, no reopen (failed before: the key was cleared);
+- delete succeeds: the mark stays while the delete is in flight and is cleared after it, and a new session is eligible (failed before: cleared before the delete);
+- two solo sessions the same day still both auto-open. This is a regression guard: it passes on both the old and the new code, because the old code already did this;
+- cancel still clears the flag, and only a cancel clears it at sheet close (failed before: a finish cleared it too);
+- a repeat result is marked client-only (failed before);
+- dashboard source pins: a finish no longer clears at sheet close, a cancel clears and reloads, the client-only row goes before the card, and the server path clears after its credit (failed before).
+
+`flutter analyze` is clean, `flutter test` passed 1179, and the palette audit is unchanged at 0 / 23 / 38 / 202.

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/debug_logger.dart';
+
 import '../services/handshake_service.dart' show runsOnScheduleCard;
 import '../widgets/workout_checkin_sheet.dart' show checkInGoalMinutes;
 
@@ -39,15 +41,20 @@ bool autoCheckInFree({
 /// or once the sheet closed at or after the goal ([sheetClosed]), so a
 /// dismissed sheet never comes back by itself. The seen session is kept in
 /// [store], so a relaunch does not reopen it either. The key is the
-/// session's own row id and start, so a new session is always eligible;
-/// [sessionEnded] clears the kept key once the session is finished or
-/// cancelled.
+/// session's own row id and start, so a new session is always eligible.
+/// [sessionEnded] clears the kept key once the session row is gone (a cancel,
+/// or a credit the server finished). A session finished on the client only
+/// goes through [finishedLocally]: it is marked done before its row is
+/// deleted, and a done session found again at [arm] (the app was killed
+/// before the delete) never opens; its orphan row is deleted instead.
 class AutoCheckIn {
   AutoCheckIn({
     required this.canOpen,
     required this.open,
     AutoCheckInStore? store,
     DateTime Function()? now,
+    this.dropOrphan,
+    this.retryAfter = const Duration(seconds: 2),
   }) : store = store ?? AutoCheckInStore.prefs,
        now = now ?? DateTime.now;
 
@@ -58,9 +65,22 @@ class AutoCheckIn {
   final AutoCheckInStore store;
   final DateTime Function() now;
 
+  /// Deletes user [uid]'s orphan row [session] (a done session that
+  /// survived a kill). Null: left alone.
+  final Future<void> Function(String uid, Map<String, dynamic> session)? dropOrphan;
+
+  /// The wait before the one retry of a failed row delete.
+  final Duration retryAfter;
+
+  static const _donePrefix = 'done:';
+
+  static String _keyOf(String uid, Map<String, dynamic> session) =>
+      '$uid|${session['id']}|${session['started_at']}';
+
   String? _key;
   DateTime? _goal;
   String? _seen;
+  String? _done; // finished on the client, row delete not yet confirmed
   bool _seenLoaded = false;
   bool _opening = false;
   Timer? _timer;
@@ -84,9 +104,23 @@ class AutoCheckIn {
     }
     if (!_seenLoaded) {
       _seenLoaded = true;
-      _seen = await store.read();
+      final kept = await store.read();
+      if (kept != null && kept.startsWith(_donePrefix)) {
+        _done = _seen = kept.substring(_donePrefix.length);
+      } else {
+        _seen = kept;
+      }
     }
-    _key = '$uid|${session!['id']}|${session['started_at']}';
+    final key = _keyOf(uid, session!);
+    if (key == _done) {
+      // Finished and credited here, but the app died before its row went.
+      _key = null;
+      _goal = null;
+      final drop = dropOrphan;
+      if (drop != null) unawaited(_deleteThenForget(key, () => drop(uid, session)));
+      return;
+    }
+    _key = key;
     _goal = goal;
     final wait = goal.difference(now());
     _timer = Timer(wait.isNegative ? Duration.zero : wait, poke);
@@ -100,6 +134,7 @@ class AutoCheckIn {
     _seen = key; // before the await, so a second poke cannot open it again
     open().then((shown) {
       if (shown) {
+        _done = null;
         unawaited(store.write(key));
       } else if (_seen == key) {
         _seen = null; // the screen changed under the read: try again later
@@ -115,19 +150,62 @@ class AutoCheckIn {
     final key = _key;
     if (key == null || !due) return;
     _seen = key;
+    _done = null;
     unawaited(store.write(key));
   }
 
-  /// The armed session was finished or cancelled. This run never opens it
-  /// again (its row can outlive the credit for a moment), and the kept key is
+  /// The armed session's row is gone (cancelled, or credited by the server,
+  /// which deletes it). This run never opens it again, and the kept key is
   /// cleared, so nothing stale is left for the next launch.
   void sessionEnded() {
     _seen = _key ?? _seen;
+    _done = null;
     _key = null;
     _goal = null;
     _timer?.cancel();
     _timer = null;
     unawaited(store.write(''));
+  }
+
+  /// User [uid]'s [session] was finished on the client only (no server call,
+  /// so its row is still there). Marks it done first, then runs [delete]; the
+  /// mark is cleared only once a delete succeeded. A failed delete keeps the
+  /// mark and is retried once after [retryAfter], in the background. Completes
+  /// after the mark is kept and the first delete attempt.
+  Future<void> finishedLocally(
+      String uid, Map<String, dynamic> session, Future<void> Function() delete) async {
+    final key = _keyOf(uid, session);
+    _seen = _done = key;
+    await store.write('$_donePrefix$key');
+    if (await _tryDelete(key, delete)) return;
+    unawaited(Future<void>.delayed(retryAfter, () => _retryDelete(key, delete)));
+  }
+
+  Future<void> _deleteThenForget(String key, Future<void> Function() delete) async {
+    if (await _tryDelete(key, delete)) return;
+    await Future<void>.delayed(retryAfter);
+    await _retryDelete(key, delete);
+  }
+
+  Future<void> _retryDelete(String key, Future<void> Function() delete) async {
+    if (!await _tryDelete(key, delete)) {
+      debugLog('Auto check-in: could not delete finished session row $key, kept its mark');
+    }
+  }
+
+  /// One delete attempt; on success the done mark for [key] is cleared
+  /// (unless another session's key replaced it meanwhile).
+  Future<bool> _tryDelete(String key, Future<void> Function() delete) async {
+    try {
+      await delete();
+    } catch (_) {
+      return false;
+    }
+    if (_done == key) {
+      _done = null;
+      await store.write('');
+    }
+    return true;
   }
 
   void dispose() {

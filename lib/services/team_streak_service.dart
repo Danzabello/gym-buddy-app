@@ -201,6 +201,8 @@ String? finishNoopMessage(Map<String, dynamic> res) => switch (res['result']) {
 /// asked), but the card still shows, with today's longest streak and no tick.
 Map<String, dynamic> repeatCheckInResult(List<TeamStreak> streaks) => {
       'success': true,
+      // No server call, so the session row is still there: the caller deletes it.
+      'local_only': true,
       'teams_updated': 0,
       'partner_bonus_earned': false,
       'streak': streaks.isEmpty

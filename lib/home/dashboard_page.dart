@@ -220,8 +220,12 @@ class _DashboardPageState extends State<DashboardPage>
   static final WeeklyPlanCheck _planCheck = WeeklyPlanCheck();
 
   /// Opens the check-in sheet by itself when a solo session reaches its goal.
-  late final AutoCheckIn _autoCheckIn =
-      AutoCheckIn(canOpen: _autoCheckInFree, open: _autoOpenSheet);
+  late final AutoCheckIn _autoCheckIn = AutoCheckIn(
+    canOpen: _autoCheckInFree,
+    open: _autoOpenSheet,
+    // A done session that survived a kill: its row goes, own user only.
+    dropOrphan: (uid, s) => _deleteSessionRow(uid, s['id']),
+  );
 
   /// Polls (no network) for a free screen after a check said "later".
   late final WeeklyPlanWaiter _planWaiter = WeeklyPlanWaiter(
@@ -3567,6 +3571,11 @@ class _DashboardPageState extends State<DashboardPage>
               durationMinutes: activeSession['planned_duration'] ?? 30,
             );
             _crediting = false;
+            if (result['local_only'] == true) {
+              await _finishLocally(activeSession);
+            } else if (result['success'] == true) {
+              _autoCheckIn.sessionEnded(); // the server deleted the row while crediting
+            }
 
             if (result['success'] == true) {
               HapticFeedback.heavyImpact();
@@ -3586,10 +3595,29 @@ class _DashboardPageState extends State<DashboardPage>
             return false;
           },
         );
-    // Finished (true) or cancelled (false): the session is over.
-    if (completed != null) _autoCheckIn.sessionEnded();
+    // A cancel deleted the row before the sheet closed; a finish clears the
+    // flag only once its row is gone (onCheckInComplete).
+    if (completed == false) _autoCheckIn.sessionEnded();
     if (completed == false && mounted) await _loadStreakData();
   }
+
+  /// A later session the same day was finished on the client only (no server
+  /// call, so its row is still there): marked done, then its row deleted now,
+  /// before the card, so a kill during the card cannot reopen it. [known] is
+  /// the session when the sheet resumed one; the picker path reads it.
+  Future<void> _finishLocally(Map<String, dynamic>? known) async {
+    final uid = _supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    final row = known ?? await WorkoutCheckInSheet.getActiveSession();
+    if (row == null || row['id'] == null) return; // the sheet's own delete still runs
+    await _autoCheckIn.finishedLocally(uid, row, () => _deleteSessionRow(uid, row['id']));
+  }
+
+  Future<void> _deleteSessionRow(String uid, Object? id) => _supabase
+      .from('active_checkin_sessions')
+      .delete()
+      .eq('user_id', uid)
+      .eq('id', id as Object);
 
   /// Opens the timer sheet by itself once the session reached its goal (see
   /// AutoCheckIn). Only the resume sheet, after re-reading the session: never
@@ -4120,6 +4148,11 @@ class _DashboardPageState extends State<DashboardPage>
           notes: selectedNotes,
         );
         _crediting = false;
+        if (result['local_only'] == true) {
+          await _finishLocally(null);
+        } else if (result['success'] == true) {
+          _autoCheckIn.sessionEnded(); // the server deleted the row while crediting
+        }
 
         if (result['success'] == true) {
           HapticFeedback.heavyImpact();
@@ -4142,7 +4175,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     // A cancelled workout reloads here; a finished one refreshes from
     // onCheckInComplete, which is still running when the sheet closes.
-    if (completed != null) _autoCheckIn.sessionEnded();
+    if (completed == false) _autoCheckIn.sessionEnded();
     if (completed == false && mounted) {
       await _loadStreakData();
     }
