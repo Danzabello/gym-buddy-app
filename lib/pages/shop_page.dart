@@ -55,12 +55,12 @@ class _ShopPageState extends State<ShopPage>
   final _once = RunOnce();
 
   final List<Map<String, dynamic>> _categories = [
-    {'key': 'all', 'label': 'All', 'emoji': '🛍️'},
-    {'key': 'avatar_frame', 'label': 'Frames', 'emoji': '🖼️'},
-    {'key': 'badge', 'label': 'Badges', 'emoji': '🏅'},
-    {'key': 'streak_emoji', 'label': 'Emojis', 'emoji': '✨'},
-    {'key': 'avatar', 'label': 'Avatars', 'emoji': '🦁'},
-    {'key': 'ring_color', 'label': 'Ring Colors', 'emoji': '⭕'},
+    {'key': 'all', 'label': 'All', 'icon': Icons.storefront_rounded},
+    {'key': 'avatar_frame', 'label': 'Frames', 'icon': Icons.filter_frames_rounded},
+    {'key': 'badge', 'label': 'Badges', 'icon': Icons.military_tech_rounded},
+    {'key': 'streak_emoji', 'label': 'Emojis', 'icon': Icons.emoji_emotions_rounded},
+    {'key': 'avatar', 'label': 'Avatars', 'icon': Icons.face_rounded},
+    {'key': 'ring_color', 'label': 'Ring Colors', 'icon': Icons.trip_origin_rounded},
   ];
 
   int _userLevel = 1;
@@ -201,8 +201,7 @@ class _ShopPageState extends State<ShopPage>
       if (mounted) {
         showTabSnackBar(
           SnackBar(
-            content: Text(
-                '${item.category == 'ring_color' ? '⭕' : item.emoji} ${item.name} equipped!'),
+            content: Text('${item.name} equipped!'),
             backgroundColor: AppColors.of(context).successGreen,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -290,11 +289,9 @@ class _ShopPageState extends State<ShopPage>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                   decoration: BoxDecoration(
-                    // Coin/currency branding, not a status — gold stays fixed
-                    // across accents, same ruling as achievements' legendary.
-                    color: const Color(0xFFFFFBEB),
+                    color: colors.cardBackground,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFFDE68A)),
+                    border: Border.all(color: colors.claySurface),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -302,10 +299,10 @@ class _ShopPageState extends State<ShopPage>
                       CoinGlyph(size: 20),
                       const SizedBox(width: 8),
                       Text('${item.cost} coins',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFFD97706))),
+                              color: colors.warn)),
                     ],
                   ),
                 ),
@@ -328,8 +325,8 @@ class _ShopPageState extends State<ShopPage>
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                              colors: [Color(0xFF3B82F6), Color(0xFF8B5CF6)]),
+                          gradient: LinearGradient(
+                              colors: [colors.info, colors.secondaryAccent]),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: ElevatedButton(
@@ -341,9 +338,11 @@ class _ShopPageState extends State<ShopPage>
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12)),
                           ),
-                          child: const Text('Buy!',
+                          child: Text('Buy!',
                               style: TextStyle(
-                                  color: Colors.white, fontWeight: FontWeight.bold)),
+                                  color: colors.readableForeground(Color.lerp(
+                                      colors.info, colors.secondaryAccent, 0.5)!),
+                                  fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ),
@@ -383,23 +382,20 @@ class _ShopPageState extends State<ShopPage>
                     textAlign: TextAlign.center,
                     style: TextStyle(color: colors.subtleText, fontSize: 14)),
                 const SizedBox(height: 8),
-                Text('Keep checking in daily to earn more! 💪',
+                Text('Keep checking in daily to earn more!',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: colors.subtleText, fontSize: 13)),
                 const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
-                  child: ElevatedButton(
+                  child: TextButton(
                     onPressed: () => Navigator.pop(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF3B82F6),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.primary,
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
                     ),
                     child: const Text('Got it!',
-                        style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
               ],
@@ -439,12 +435,9 @@ class _ShopPageState extends State<ShopPage>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 16, vertical: 10),
                           decoration: BoxDecoration(
-                            // Tinted gold, not a status role: this is currency
-                            // chrome, matching the gold coin chip and prices
-                            // kept elsewhere in this file. Surface is passed
-                            // explicitly — the pill sits on the Scaffold's
-                            // sectionBackground, not on a card.
-                            color: colors.tint(const Color(0xFFD97706),
+                            // Surface is passed explicitly — the pill sits on
+                            // the Scaffold's sectionBackground, not on a card.
+                            color: colors.tint(colors.warn,
                                 surface: colors.sectionBackground),
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -475,7 +468,13 @@ class _ShopPageState extends State<ShopPage>
               labelStyle:
                   const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               tabs: _categories
-                  .map((c) => Tab(text: '${c['emoji']} ${c['label']}'))
+                  .map((c) => Tab(
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(c['icon'] as IconData, size: 18),
+                          const SizedBox(width: 6),
+                          Text(c['label'] as String),
+                        ]),
+                      ))
                   .toList(),
             ),
           ),
@@ -542,7 +541,7 @@ class _ShopPageState extends State<ShopPage>
           ),
           boxShadow: [
             BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
+                color: AppColors.of(context).shadowSoft05,
                 blurRadius: 8,
                 offset: const Offset(0, 2)),
           ],
@@ -572,15 +571,15 @@ class _ShopPageState extends State<ShopPage>
                             color: colors.successGreen,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.check,
-                              color: Colors.white, size: 12),
+                          child: Icon(Icons.check,
+                              color: AppColors.of(context).readableForeground(colors.successGreen), size: 12),
                         ),
                       ),
                     if (!item.isOwned && (isLocked || !canAfford))
                       Positioned.fill(
                         child: Container(
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.05),
+                            color: AppColors.of(context).shadowSoft05,
                             borderRadius: const BorderRadius.vertical(
                                 top: Radius.circular(15)),
                           ),
@@ -612,9 +611,9 @@ class _ShopPageState extends State<ShopPage>
                         color: colors.successGreen,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text('Equip',
+                      child: Text('Equip',
                           style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.of(context).readableForeground(colors.successGreen),
                               fontSize: 12,
                               fontWeight: FontWeight.w600)),
                     )
@@ -658,7 +657,7 @@ class _ShopPageState extends State<ShopPage>
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                               color: canAfford
-                                  ? const Color(0xFFD97706)
+                                  ? colors.warn
                                   : colors.subtleText,
                             )),
                         if (!canAfford) ...[

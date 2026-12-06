@@ -6,8 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/run_once.dart';
 
 class MenuItem {
-  final String? emoji;
-  final IconData? icon;
+  final IconData icon;
   final Color? iconColor;
   final Color color;
   final String label;
@@ -18,8 +17,7 @@ class MenuItem {
   final FutureOr<void> Function()? onTap;
 
   const MenuItem({
-    this.emoji,
-    this.icon,
+    required this.icon,
     this.iconColor,
     required this.color,
     required this.label,
@@ -27,7 +25,7 @@ class MenuItem {
     this.sub,
     this.showChevron = true,
     this.onTap,
-  }) : assert(emoji != null || icon != null);
+  });
 }
 
 Widget buildMenuCard(BuildContext context, List<MenuItem> items) {
@@ -38,7 +36,7 @@ Widget buildMenuCard(BuildContext context, List<MenuItem> items) {
       borderRadius: BorderRadius.circular(18),
       boxShadow: [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.04),
+          color: AppColors.of(context).shadowSoft04,
           blurRadius: 12,
           offset: const Offset(0, 2),
         ),
@@ -67,9 +65,7 @@ Widget buildMenuCard(BuildContext context, List<MenuItem> items) {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Center(
-                        child: item.icon != null
-                            ? Icon(item.icon, size: 18, color: item.iconColor ?? Theme.of(context).colorScheme.onSurface)
-                            : Text(item.emoji!, style: const TextStyle(fontSize: 17)),
+                        child: Icon(item.icon, size: 18, color: item.iconColor ?? Theme.of(context).colorScheme.onSurface),
                       ),
                     ),
                     const SizedBox(width: 14),

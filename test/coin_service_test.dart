@@ -56,4 +56,99 @@ void main() {
       expect(server.calls, isEmpty);
     });
   });
+
+  group('CoinService.previewCheckinCoins', () {
+    const full = {
+      'total': 15,
+      'base': 10,
+      'coop': 5,
+      'milestone': 0,
+      'invite_bonus': 0,
+      'capped': false,
+      'reason': 'ok',
+    };
+
+    test(
+      'a valid answer parses, from one preview_checkin_coins call with no arguments',
+      () async {
+        final server = FakeSupabase()..reply = (_) => full;
+        await server.signIn(_me);
+        final p = await CoinService(
+          client: server.client,
+        ).previewCheckinCoins();
+        expect(p!.total, 15);
+        expect(p.base, 10);
+        expect(p.coop, 5);
+        expect(p.reason, CoinPreviewReason.ok);
+        expect(p.capped, isFalse);
+        expect(server.calls, hasLength(1));
+        expect(server.target(0), 'preview_checkin_coins');
+        expect(server.body(0), anyOf(isNull, isEmpty));
+      },
+    );
+
+    test('every reason the server can send maps', () {
+      for (final e in {
+        'already_checked_in': CoinPreviewReason.alreadyCheckedIn,
+        'daily_limit': CoinPreviewReason.dailyLimit,
+        'day_not_closed': CoinPreviewReason.dayNotClosed,
+        'no_teams': CoinPreviewReason.noTeams,
+        'not_eligible': CoinPreviewReason.notEligible,
+      }.entries) {
+        expect(
+          CoinPreview.fromJson({'total': 0, 'reason': e.key})!.reason,
+          e.value,
+        );
+      }
+    });
+
+    test('null, junk and half answers are unknown, never 0', () {
+      for (final bad in <Object?>[
+        null,
+        [],
+        'x',
+        {'total': 5},
+        {'reason': 'ok'},
+        {'total': -1, 'reason': 'ok'},
+        {'total': '5', 'reason': 'ok'},
+        {'total': 5, 'reason': 'maybe'},
+        {'total': 5, 'reason': 'ok', 'coop': -5},
+        {'total': 5, 'reason': 'ok', 'base': 2.5},
+      ]) {
+        expect(CoinPreview.fromJson(bad), isNull, reason: '$bad');
+      }
+    });
+
+    test(
+      'a server error, a dropped connection or a timeout is unknown',
+      () async {
+        final refused = FakeSupabase()
+          ..status = 404
+          ..reply = (_) => {
+            'message': 'function not found',
+            'code': 'PGRST202',
+          };
+        expect(
+          await CoinService(client: refused.client).previewCheckinCoins(),
+          isNull,
+        );
+
+        final offline = FakeSupabase()..down = true;
+        expect(
+          await CoinService(client: offline.client).previewCheckinCoins(),
+          isNull,
+        );
+
+        final slow = FakeSupabase()
+          ..delay = const Duration(milliseconds: 300)
+          ..reply = (_) => full;
+        expect(
+          await CoinService(
+            client: slow.client,
+          ).previewCheckinCoins(timeout: const Duration(milliseconds: 20)),
+          isNull,
+        );
+      },
+    );
+  });
 }

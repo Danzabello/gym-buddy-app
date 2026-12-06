@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/achievement_service.dart';
+import '../theme/achievement_icons.dart';
+import '../theme/app_theme.dart';
 import 'header_motion.dart';
 
 class AchievementToast {
@@ -83,20 +85,19 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
     super.dispose();
   }
 
-  Color _rarityColor(String rarity) {
-    switch (rarity) {
-      case 'uncommon':  return const Color(0xFF2E7ABF);
-      case 'rare':      return const Color(0xFF7C3FC1);
-      case 'epic':      return const Color(0xFFC1263F);
-      case 'legendary': return const Color(0xFFC8941A);
-      default:          return const Color(0xFF6B8C6B);
-    }
-  }
+  Color _rarityColor(String rarity, AppColors c, ColorScheme cs) => switch (rarity) {
+        'rare' => c.info,
+        'epic' => c.secondaryAccent,
+        'legendary' => c.warn,
+        'uncommon' => cs.primary,
+        _ => c.subtleText,
+      };
 
   @override
   Widget build(BuildContext context) {
     final a = widget.result.achievement;
-    final color = _rarityColor(a.rarity);
+    final appColors = AppColors.of(context);
+    final color = _rarityColor(a.rarity, appColors, Theme.of(context).colorScheme);
 
     return Positioned(
       top: MediaQuery.of(context).padding.top + 12,
@@ -113,7 +114,7 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1A1A2E),
+                  color: appColors.cardBackground,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: color, width: 1.5),
                   boxShadow: [
@@ -136,7 +137,8 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                         border: Border.all(color: color.withValues(alpha: 0.4)),
                       ),
                       child: Center(
-                        child: Text(a.icon, style: const TextStyle(fontSize: 24)),
+                        child: Icon(achievementCategoryIcon(a.category),
+            size: 24, color: color),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -162,10 +164,10 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                           const SizedBox(height: 2),
                           Text(
                             a.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onSurface,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -174,10 +176,10 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                               if (widget.result.xpAwarded > 0) ...[
                                 Text(
                                   '+${widget.result.xpAwarded} XP',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: Color(0xFF4ADE80),
+                                    color: Theme.of(context).colorScheme.primary,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -185,10 +187,10 @@ class _AchievementToastWidgetState extends State<_AchievementToastWidget>
                               if (widget.result.coinsAwarded > 0)
                                 Text(
                                   '+${widget.result.coinsAwarded} coins',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: Color(0xFFFFC444),
+                                    color: appColors.warn,
                                   ),
                                 ),
                             ],

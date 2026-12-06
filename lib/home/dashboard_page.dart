@@ -1,5 +1,47 @@
 part of '../home_screen.dart';
 
+/// After a home check-in is credited: the solo celebration until it is
+/// dismissed, then any workout achievement toasts. [refresh] runs once, behind
+/// the card as it opens; the card never waits for it. The card shows
+/// [elapsedMinutes], as the workout page does; achievements keep the planned
+/// [minutes]. The flame shows checkInAllTeams' `streak`, ticking up from
+/// `streak_before`.
+@visibleForTesting
+Future<void> celebrateHomeCheckIn(
+  BuildContext context,
+  Map<String, dynamic> result, {
+  required String type,
+  required int minutes,
+  required int elapsedMinutes,
+  required Future<void> Function() refresh,
+  Future<List<AchievementUnlockResult>> Function(
+          {required int durationMinutes, required String workoutType})?
+      achievements,
+}) async {
+  final card = WorkoutCelebration.show(context,
+      workoutType: type,
+      duration: elapsedMinutes,
+      streak: result['streak'] as int?,
+      streakBefore: result['streak_before'] as int?);
+  final refreshed = refresh().catchError(
+      (Object e, StackTrace st) => reportNonFatal(e, st, 'home_checkin_refresh'));
+  await card;
+  if ((result['teams_updated'] as int? ?? 0) > 0) {
+    final check = achievements ?? AchievementService().checkWorkoutAchievements;
+    final unlocked =
+        await check(durationMinutes: minutes, workoutType: type);
+    if (unlocked.isNotEmpty && context.mounted) {
+      AchievementToast.show(context, unlocked);
+    }
+  }
+  await refreshed;
+}
+
+/// The wheel page nearest [page]'s lap that shows item [index] of [length].
+@visibleForTesting
+int wheelPageFor(int page, int length, int index) =>
+    page - page % length + index;
+
 /// The dashboard's saved copy as [dashboardFromSaved] reads it back. A null
 /// part was never answered by the server and stays as the page starts it.
 typedef SavedDashboard = ({
@@ -90,6 +132,12 @@ SavedDashboard dashboardFromSaved(Object d) {
 }
 
 
+/// Coach Max's face in a buddy-wheel slot: animated only while focused, like
+/// the friends' avatars beside him (AnimatedCoachMax already stays still with
+/// remove-animations on).
+Widget coachMaxWheelFace(double size, bool focused) =>
+    ClipOval(child: AnimatedCoachMax(size: size, animate: focused));
+
 // Dashboard/Home Page with Real Streak Data
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.clock = DateTime.now});
@@ -145,7 +193,6 @@ class _DashboardPageState extends State<DashboardPage>
   final Map<String, Future<List<_FeedEvent>>> _teamFeeds = {};
 
   
-  TeamStreak? _highestStreak;
   Set<String> _myCheckInDates = {}; // real check-in dates, fixes heatmap fabrication bug
   Set<String> _myBreakDates = {};   // own uncancelled break_day_usage dates (local-labelled)
   bool _isOnBreakToday = false;     // signed-in user on break for their local today
@@ -163,11 +210,22 @@ class _DashboardPageState extends State<DashboardPage>
   Map<String, Color> _memberRingColors = {};
   bool _isLoading = true;
   bool _isCheckingIn = false;
+  /// A finished check-in is being credited. The sheet is already gone, so
+  /// this stops a second tap from reopening the timer; nothing is redrawn.
+  bool _crediting = false;
   bool _isBreakDialogOpen = false;
   /// The weekly-plan check, per account: answered (not when it was unknown),
   /// read in flight, and whose answer the waiter holds. Static, so it outlives
   /// this State; an account signed in later in the same app run is asked again.
   static final WeeklyPlanCheck _planCheck = WeeklyPlanCheck();
+
+  /// Opens the check-in sheet by itself when a solo session reaches its goal.
+  late final AutoCheckIn _autoCheckIn = AutoCheckIn(
+    canOpen: _autoCheckInFree,
+    open: _autoOpenSheet,
+    // A done session that survived a kill: its row goes, own user only.
+    dropOrphan: (uid, s) => _deleteSessionRow(uid, s['id']),
+  );
 
   /// Polls (no network) for a free screen after a check said "later".
   late final WeeklyPlanWaiter _planWaiter = WeeklyPlanWaiter(
@@ -221,9 +279,6 @@ class _DashboardPageState extends State<DashboardPage>
   bool _reduceMotion = false;
   ModalRoute<dynamic>? _route;
 
-  late ConfettiController _confettiController;
-  late ConfettiController _confettiControllerRight;
-  int _lastCelebratedStreak = 0;
   
   int _currentCarouselIndex = 0;
   late PageController _carouselController;
@@ -338,6 +393,9 @@ class _DashboardPageState extends State<DashboardPage>
         // do not wait for the next minute.
         CoachTipRotation.session.onResumed();
         _minute.value++;
+        // Recomputed from started_at: a goal passed in the background opens
+        // the sheet now, once.
+        unawaited(_armAutoCheckIn());
       },
     );
     EconomySync.instance.numbers.addListener(_onEconomyChanged);
@@ -345,9 +403,8 @@ class _DashboardPageState extends State<DashboardPage>
     _countdownTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _minute.value++;
       _refreshIfNewDay();
+      _autoCheckIn.poke(); // a sheet or dialog that was in the way may be gone
     });
-    _confettiController = ConfettiController(duration: const Duration(seconds: 3));
-    _confettiControllerRight = ConfettiController(duration: const Duration(seconds: 3));
   }
 
   /// The one first load. It starts at once, beside the cleanup (it reads
@@ -361,6 +418,8 @@ class _DashboardPageState extends State<DashboardPage>
 
     // Reset broken streaks in background AFTER UI is shown
     _teamStreakService.checkAndResetBrokenStreaks();
+    // A session left running (another app run, or the app was killed).
+    if (mounted) unawaited(_armAutoCheckIn());
   }
 
   /// Avatar, level and coin balance for the new header row — kept off
@@ -496,6 +555,8 @@ class _DashboardPageState extends State<DashboardPage>
     // nothing: by then the shell has moved dashboardTabActive on.
     Future.delayed(_tabSettle, () {
       if (mounted) _refreshIfStale();
+      // Back on Home: a goal reached on another tab opens the sheet now.
+      if (mounted) _autoCheckIn.poke();
     });
   }
 
@@ -530,7 +591,9 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   void _onRouteCover(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed) _syncHeader();
+    if (status != AnimationStatus.dismissed) return;
+    _syncHeader();
+    _autoCheckIn.poke(); // a pushed page closed: a due sheet may open now
   }
 
   void _announceHeader() {
@@ -574,8 +637,6 @@ class _DashboardPageState extends State<DashboardPage>
     _trayOnce.dispose();
     _sortCustomLatch.dispose();
     _carouselController.dispose();
-    _confettiController.dispose();
-    _confettiControllerRight.dispose();
     _carouselEntranceController.dispose();
     EconomySync.instance.numbers.removeListener(_onEconomyChanged);
     HeaderHold.instance.removeListener(_onHeaderHold);
@@ -585,6 +646,7 @@ class _DashboardPageState extends State<DashboardPage>
     _motion.dispose();
     _trayController.dispose();
     _countdownTimer?.cancel();
+    _autoCheckIn.dispose();
     _planWaiter.cancel();
     _planCheck.reset(); // sign-out: the next account is asked again
     _sortCtl.removeListener(_onSortChanged);
@@ -1381,30 +1443,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// A round clay disc holding an emoji or icon, tinted by [role].
-  Widget _trayGlyph(String glyph, {Color? role}) {
-    final c = AppColors.of(context);
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: role != null
-              ? _grad(role)
-              : [c.claySurfaceLight, c.claySurface],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Center(child: Text(glyph, style: const TextStyle(fontSize: 17))),
-    );
-  }
-
-  /// Vector-icon counterpart to [_trayGlyph] — same round clay disc, an
-  /// [Icon] instead of an emoji [Text]. New cards move off emoji per the
-  /// approved mockup; existing emoji cards are untouched.
+  /// A round clay disc holding an [Icon], tinted by [role].
   Widget _trayIconGlyph(IconData icon, {Color? role}) {
     final c = AppColors.of(context);
     return Container(
@@ -1496,7 +1535,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
     if (activeWorkout.isNotEmpty) {
       return _trayRow(
-        leading: _trayGlyph('🏋️', role: c.streakOrange),
+        leading: _trayIconGlyph(Icons.fitness_center_rounded, role: c.streakOrange),
         label: 'ACTIVE WORKOUT',
         title: activeWorkout['workout_type'] ?? 'Workout',
         titleColor: c.streakOrange,
@@ -1514,7 +1553,7 @@ class _DashboardPageState extends State<DashboardPage>
       final creator = pendingInvite['creator'];
       final creatorName = creator?['display_name'] ?? 'Someone';
       return _trayRow(
-        leading: _trayGlyph('📨', role: c.info),
+        leading: _trayIconGlyph(Icons.mail_rounded, role: c.info),
         label: 'WORKOUT INVITE',
         title: '$creatorName invited you!',
         trailing: Row(
@@ -1631,19 +1670,11 @@ class _DashboardPageState extends State<DashboardPage>
                   Container(
                     width: 36,
                     height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      // Matches the Coach Max wheel avatar — brand identity,
-                      // deliberately not an accent token.
-                      gradient: const LinearGradient(
-                        colors: _kBrandGradient,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: c.clayShadow(),
-                    ),
-                    child: const Center(
-                      child: Text('🤖', style: TextStyle(fontSize: 16)),
+                    decoration: coachMaxCircleDecoration(context)
+                        .copyWith(boxShadow: c.clayShadow()),
+                    foregroundDecoration: coachMaxRingDecoration(context, 36),
+                    child: const ClipOval(
+                      child: AnimatedCoachMax(size: 36),
                     ),
                   ),
                   // 🤖 AI disclosure on the avatar, alongside the category pill.
@@ -1787,7 +1818,10 @@ class _DashboardPageState extends State<DashboardPage>
           ),
           boxShadow: c.clayShadow(),
         ),
-        child: const Center(child: Text('🔥', style: TextStyle(fontSize: 14))),
+        child: Center(
+          child: Icon(Icons.local_fire_department_rounded,
+              size: 18, color: c.readableForeground(c.streakOrange)),
+        ),
       );
     } else if (onBreak) {
       circle = Container(
@@ -1902,20 +1936,24 @@ class _DashboardPageState extends State<DashboardPage>
                   Container(
                     width: size,
                     height: size,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: streak.isCoachMaxTeam
-                            ? _kBrandGradient
-                            : [c.claySurfaceLight, c.claySurface],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: c.clayShadow(),
-                    ),
+                    decoration: streak.isCoachMaxTeam
+                        ? coachMaxCircleDecoration(context)
+                            .copyWith(boxShadow: c.clayShadow())
+                        : BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              colors: [c.claySurfaceLight, c.claySurface],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            boxShadow: c.clayShadow(),
+                          ),
+                    foregroundDecoration: streak.isCoachMaxTeam
+                        ? coachMaxRingDecoration(context, size)
+                        : null,
                     child: Center(
                       child: streak.isCoachMaxTeam
-                          ? Text('🤖', style: TextStyle(fontSize: size * 0.4))
+                          ? coachMaxWheelFace(size, focused)
                           : ClipOval(
                               child: UserAvatar(
                                 avatarId: friendMember?.avatarId ?? 'avatar_1',
@@ -2420,25 +2458,18 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  /// Progress-bar colour at low urgency (just entered the danger window).
-  static const _kDangerBarStart = Color(0xFFFFB199);
-
-  /// Progress-bar colour at high urgency (deadline imminent).
-  static const _kDangerBarEnd = Color(0xFFFF3B30);
-
   Widget _buildStreakDangerCard(TeamMember buddy, Duration remaining) {
     final c = AppColors.of(context);
     final danger = context.read<AccentThemeProvider>().palette.statusDanger;
     final surface = c.tint(danger, surface: c.claySurface);
-    // Fills up (and deepens in colour) toward the deadline — the inverse of
-    // `remaining`, off the same window/value the "Xh Ym" text reads, so it
-    // recomputes on that text's 1-minute tick (the card sits in a ClockPart)
-    // with no rebuild trigger of its own.
+    // Fills up toward the deadline — the inverse of `remaining`, off the same
+    // window/value the "Xh Ym" text reads, so it recomputes on that text's
+    // 1-minute tick (the card sits in a ClockPart) with no rebuild trigger of
+    // its own.
     final totalWindowMinutes =
         const Duration(hours: 24 - _kDangerHour).inMinutes;
     final elapsed =
         (1 - remaining.inMinutes / totalWindowMinutes).clamp(0.0, 1.0);
-    final barColor = Color.lerp(_kDangerBarStart, _kDangerBarEnd, elapsed)!;
 
     // Bespoke layout, not _trayRow: the nudge button needs its own full-width
     // row, which _trayRow's single Row-with-trailing shape can't express
@@ -2489,7 +2520,7 @@ class _DashboardPageState extends State<DashboardPage>
               ),
             ],
           ),
-          _thinTrack(elapsed, barColor),
+          _thinTrack(elapsed, danger, track: c.tint(danger, surface: surface)),
           const SizedBox(height: 10),
           _fullWidthTrayButton('Nudge →', danger, () => _nudgeBuddy(buddy)),
         ],
@@ -2612,25 +2643,25 @@ class _DashboardPageState extends State<DashboardPage>
 
     if (next == null) {
       return _trayRow(
-        leading: _trayGlyph('👑', role: role),
+        leading: _trayIconGlyph(Icons.workspace_premium_rounded, role: role),
         label: 'MILESTONES',
         labelColor: role,
         title: 'Every milestone cleared',
-        subtitle: '$current days and counting',
+        subtitle: '${daysLabel(current)} and counting',
       );
     }
 
     return _trayRow(
-      leading: _trayGlyph('🏆', role: role),
+      leading: _trayIconGlyph(Icons.emoji_events_rounded, role: role),
       label: 'NEXT MILESTONE',
       labelColor: role,
-      title: '${next.name} · ${next.target} days',
-      subtitle: next.toGo == 1 ? '1 day to go' : '${next.toGo} days to go',
+      title: '${next.name} · ${daysLabel(next.target)}',
+      subtitle: '${daysLabel(next.toGo)} to go',
       below: _thinTrack(next.progress, role),
     );
   }
 
-  Widget _thinTrack(double value, Color role) {
+  Widget _thinTrack(double value, Color role, {Color? track}) {
     final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -2639,7 +2670,7 @@ class _DashboardPageState extends State<DashboardPage>
         child: LinearProgressIndicator(
           value: value,
           minHeight: 6,
-          backgroundColor: c.claySurfaceLight,
+          backgroundColor: track ?? c.claySurfaceLight,
           color: role,
         ),
       ),
@@ -2801,12 +2832,8 @@ class _DashboardPageState extends State<DashboardPage>
   Future<void> _showTakeBreakDialogBody() async {
     // ✅ NEW: Can't take break if already checked in
     if (_hasCheckedInToday) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You already checked in today! Can\'t use a break day.'),
-          backgroundColor: Colors.orange,
-        ),
-      );
+      showStatusToast(context, StatusKind.warn,
+          'You already checked in today! Can\'t use a break day.');
       return;
     }
 
@@ -2852,12 +2879,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     if (existingBreak != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You already took a break today!'),
-          backgroundColor: Colors.orange,
-        ),
-      );
+      showStatusToast(context, StatusKind.warn, 'You already took a break today!');
       return;
     }
 
@@ -3008,27 +3030,12 @@ class _DashboardPageState extends State<DashboardPage>
       if (!mounted) return;
 
       if (declared) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Row(
-              children: [
-                Icon(Icons.bedtime, color: Colors.white),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text('Break day taken. Your streak is safe.'),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.blue[700],
-          ),
-        );
+        showStatusToast(context, StatusKind.info,
+            'Break day taken. Your streak is safe.',
+            icon: Icons.bedtime);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Couldn\'t take a break day — you may have used this week\'s allowance.'),
-            backgroundColor: Colors.orange,
-          ),
-        );
+        showStatusToast(context, StatusKind.warn,
+            'Couldn\'t take a break day — you may have used this week\'s allowance.');
       }
 
       _loadStreakData();
@@ -3098,13 +3105,27 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  Future<void> _loadStreakData({bool showLoading = true}) async {
+  /// What a credited check-in already tells us, set as the card opens, so a
+  /// card closed before the refresh lands uncovers a checked-in dashboard.
+  void _markCheckedIn() => setState(() {
+        _hasCheckedInToday = true;
+        _myCheckInDates = {..._myCheckInDates, localTodayString()};
+        _todayShownAt = DateTime.now();
+      });
+
+  /// The one refresh of a home check-in: no skeleton, and the wheel stays on
+  /// the buddy it shows.
+  Future<void> _refreshAfterCheckIn() =>
+      _loadStreakData(showLoading: false, keepFocus: true);
+
+  Future<void> _loadStreakData(
+      {bool showLoading = true, bool keepFocus = false}) async {
     // Any load answers every refresh trigger raised before it started.
     _lastLoaded = DateTime.now();
     _dirty = false;
     dashboardStale = false;
     try {
-      await _fetchStreakData(showLoading);
+      await _fetchStreakData(showLoading, keepFocus);
     } catch (e) {
       _lastLoaded = null; // a load that threw (offline) is retried on the next show
       if (!isNetworkError(e)) rethrow;
@@ -3113,10 +3134,13 @@ class _DashboardPageState extends State<DashboardPage>
       if (mounted && _isLoading && _allStreaks.isNotEmpty) {
         setState(() => _isLoading = false);
       }
+    } finally {
+      // The first load done, today's check-in known: a due sheet may open.
+      if (mounted) _autoCheckIn.poke();
     }
   }
 
-  Future<void> _fetchStreakData(bool showLoading) async {
+  Future<void> _fetchStreakData(bool showLoading, bool keepFocus) async {
     // ── STEP 1: First paint from the saved copy ─────────────
     // Only the first load. It runs beside the requests below: a read of
     // local storage ends long before the first answer. A background refresh
@@ -3303,12 +3327,6 @@ class _DashboardPageState extends State<DashboardPage>
     final ringColorHexById = await known('dashboard_ring_colors',
         CoinService().getEquippedColorHexForUsers(allMemberIds.toList(), strict: true));
 
-    // Highest streak (already sorted, just pick first)
-    final highestStreak = uniqueStreaks.isEmpty
-        ? null
-        : uniqueStreaks.reduce((a, b) =>
-            a.currentStreak > b.currentStreak ? a : b);
-  
     if (offline) _lastLoaded = null; // the next show asks again
     if (!mounted) return;
 
@@ -3319,10 +3337,13 @@ class _DashboardPageState extends State<DashboardPage>
     final keepToday = shownAt != null && !dayChanged(shownAt, now, zone: _myZone);
     T today<T>(T? answer, T shown, T empty) => answer ?? (keepToday ? shown : empty);
 
+    final focused = keepFocus && _allStreaks.isNotEmpty
+        ? _focusedOf(_wheelItems()) as TeamStreak?
+        : null;
+
     setState(() {
       _allStreaks            = uniqueStreaks;
       _nicknames             = nicknames ?? _nicknames;
-      _highestStreak         = highestStreak;
       _myCheckInDates        = today(myCheckInDates, _myCheckInDates, <String>{});
       _myBreakDates          = today(myBreakDates, _myBreakDates, <String>{});
       _isOnBreakToday        = _myBreakDates.contains(localTodayString());
@@ -3341,7 +3362,9 @@ class _DashboardPageState extends State<DashboardPage>
       _todayShownAt          = now;
     });
   
-    if (_allStreaks.isNotEmpty && mounted) {
+    if (keepFocus) {
+      _keepFocusOn(focused?.teamId);
+    } else if (_allStreaks.isNotEmpty && mounted) {
       _currentCarouselIndex = 0;
     }
   
@@ -3381,6 +3404,21 @@ class _DashboardPageState extends State<DashboardPage>
     }());
   }
 
+  /// After a refresh reordered the wheel, moves it (unanimated) to the slot
+  /// [teamId] now has. Gone from the wheel, or no focus: left where it is.
+  void _keepFocusOn(String? teamId) {
+    if (teamId == null || _allStreaks.isEmpty) return;
+    final items = _wheelItems();
+    final index =
+        items.indexWhere((i) => i is TeamStreak && i.teamId == teamId);
+    if (index < 0 || index == _currentCarouselIndex) return;
+    if (!_carouselController.hasClients) return;
+    // Before the next frame, so the reordered wheel is never drawn unmoved.
+    _carouselController.jumpToPage(wheelPageFor(
+        _carouselController.page!.round(), items.length, index));
+    setState(() => _currentCarouselIndex = index);
+  }
+
   /// Whether the first load already tried the saved copy, and whether fresh
   /// data landed (which a saved copy that is still being read must not undo).
   bool _restoreTried = false;
@@ -3410,7 +3448,6 @@ class _DashboardPageState extends State<DashboardPage>
       profileZone = _myZone;
       _allStreaks = streaks;
       _nicknames = saved.nicknames ?? _nicknames;
-      _highestStreak = streaks.reduce((a, b) => a.currentStreak > b.currentStreak ? a : b);
       _myCheckInDates = saved.checkIns ?? _myCheckInDates;
       _myBreakDates = saved.breakDates ?? _myBreakDates;
       _isOnBreakToday = _myBreakDates.contains(localTodayString());
@@ -3454,7 +3491,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     if (result != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(weeklyPlanSnackBar(result));
+      ScaffoldMessenger.of(context).showSnackBar(weeklyPlanSnackBar(context, result));
       setState(() {}); // Refresh UI
       await _loadStreakData();
     }
@@ -3462,15 +3499,20 @@ class _DashboardPageState extends State<DashboardPage>
 
   
 
+  /// The streak the check-in sheet shows now and once its goal is reached.
+  ({int now, int atGoal}) get _sheetStreak => checkInStreakPreview(
+        _allStreaks,
+        myId: Supabase.instance.client.auth.currentUser?.id,
+        onBreak: _buddyOnBreakToday,
+        checkedInToday: _hasCheckedInToday,
+        today: localTodayString(),
+      );
+
   Future<void> _checkIn() async {
+      if (_crediting) return;
       if (_hasCheckedInToday) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('You already checked in today.'),
-            backgroundColor: Colors.orange,
-            duration: Duration(seconds: 2),
-          ),
-        );
+        showStatusToast(context, StatusKind.warn, 'You already checked in today.',
+            duration: const Duration(seconds: 2));
         return;
       }
 
@@ -3499,51 +3541,7 @@ class _DashboardPageState extends State<DashboardPage>
           return;
         }
 
-        final completed = await WorkoutCheckInSheet.show(
-          context,
-          workoutType: activeSession['workout_type'] ?? 'Workout',
-          workoutEmoji: activeSession['workout_emoji'] ?? '💪',
-          plannedDuration: activeSession['planned_duration'] ?? 30,
-          onCheckInComplete: () async {
-            final result = await _teamStreakService.checkInAllTeams(
-              workoutName: activeSession['workout_type'] ?? 'Workout',
-              workoutEmoji: activeSession['workout_emoji'] ?? '💪',
-              durationMinutes: activeSession['planned_duration'] ?? 30,
-            );
-
-            if (result['success'] == true) {
-              HapticFeedback.heavyImpact();
-              if (!mounted) return false;
-              // Refresh first so the confirmation shows the new streak.
-              await _loadStreakData();
-              if (!mounted) return false;
-              await _showCheckInConfirmation(
-                  result['message'] ?? 'Check-in successful!');
-
-              // 🏆 Show workout achievement toasts.
-              if ((result['teams_updated'] as int? ?? 0) > 0) {
-                final workoutAchievements = await AchievementService().checkWorkoutAchievements(
-                  durationMinutes: activeSession['planned_duration'] ?? 30,
-                  workoutType: activeSession['workout_type'] ?? 'Workout',
-                );
-                if (workoutAchievements.isNotEmpty && mounted) {
-                  AchievementToast.show(context, workoutAchievements);
-                }
-              }
-
-              await _loadStreakData();
-              return result['partner_bonus_earned'] == true;
-            }
-            if (result['noop'] == true && mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'] as String)));
-            }
-            return false;
-          },
-        );
-
-        if (completed == true && mounted) {
-          _loadStreakData();
-        }
+        await _showSessionSheet(activeSession);
         return; // ← Important: Don't show selection modal
       }
 
@@ -3551,8 +3549,137 @@ class _DashboardPageState extends State<DashboardPage>
       await _handleCheckIn();
       } finally {
         if (mounted) setState(() => _isCheckingIn = false);
+        _afterSheet();
       }
     }
+
+  /// The timer sheet for a running solo session, with its check-in flow.
+  /// A cancel reloads the streaks: the server re-judged them after it.
+  Future<void> _showSessionSheet(Map<String, dynamic> activeSession) async {
+    final completed = await WorkoutCheckInSheet.show(
+          context,
+          workoutType: activeSession['workout_type'] ?? 'Workout',
+          workoutEmoji: activeSession['workout_emoji'] ?? '💪',
+          plannedDuration: activeSession['planned_duration'] ?? 30,
+          streak: _sheetStreak.now,
+          streakAtGoal: _sheetStreak.atGoal,
+          onCheckInComplete: (elapsedMinutes) async {
+            _crediting = true;
+            final result = await _teamStreakService.checkInAllTeams(
+              workoutName: activeSession['workout_type'] ?? 'Workout',
+              workoutEmoji: activeSession['workout_emoji'] ?? '💪',
+              durationMinutes: activeSession['planned_duration'] ?? 30,
+            );
+            _crediting = false;
+            if (result['local_only'] == true) {
+              await _finishLocally(activeSession);
+            } else if (result['success'] == true) {
+              _autoCheckIn.sessionEnded(); // the server deleted the row while crediting
+            }
+
+            if (result['success'] == true) {
+              HapticFeedback.heavyImpact();
+              if (!mounted) return false;
+              if ((result['teams_updated'] as int? ?? 0) > 0) _markCheckedIn();
+              await celebrateHomeCheckIn(context, result,
+                  type: activeSession['workout_type'] ?? 'Workout',
+                  minutes: activeSession['planned_duration'] ?? 30,
+                  elapsedMinutes: elapsedMinutes,
+                  refresh: _refreshAfterCheckIn);
+              return result['partner_bonus_earned'] == true;
+            }
+            if (result['noop'] == true && mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'] as String)));
+            }
+            if (mounted) unawaited(_refreshAfterCheckIn());
+            return false;
+          },
+        );
+    // A cancel deleted the row before the sheet closed; a finish clears the
+    // flag only once its row is gone (onCheckInComplete).
+    if (completed == false) _autoCheckIn.sessionEnded();
+    if (completed == false && mounted) await _loadStreakData();
+  }
+
+  /// A later session the same day was finished on the client only (no server
+  /// call, so its row is still there): marked done, then its row deleted now,
+  /// before the card, so a kill during the card cannot reopen it. [known] is
+  /// the session when the sheet resumed one; the picker path reads it.
+  Future<void> _finishLocally(Map<String, dynamic>? known) async {
+    final uid = _supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    final row = known ?? await WorkoutCheckInSheet.getActiveSession();
+    if (row == null || row['id'] == null) return; // the sheet's own delete still runs
+    await _autoCheckIn.finishedLocally(uid, row, () => _deleteSessionRow(uid, row['id']));
+  }
+
+  Future<void> _deleteSessionRow(String uid, Object? id) => _supabase
+      .from('active_checkin_sessions')
+      .delete()
+      .eq('user_id', uid)
+      .eq('id', id as Object);
+
+  /// Opens the timer sheet by itself once the session reached its goal (see
+  /// AutoCheckIn). Only the resume sheet, after re-reading the session: never
+  /// the workout picker or the workout page. False when it did not show.
+  Future<bool> _autoOpenSheet() async {
+    if (!_autoCheckInFree()) return false;
+    setState(() => _isCheckingIn = true);
+    var shown = false;
+    try {
+      final session = await WorkoutCheckInSheet.getActiveSession();
+      if (!mounted) return false;
+      if (checkInGoalAt(session) == null) {
+        // Gone (credited elsewhere, or by the server): stop trying it.
+        unawaited(_autoCheckIn.arm(_supabase.auth.currentUser?.id, session));
+        return false;
+      }
+      // The screen may have changed during the read.
+      if (!_screenFreeForSheet()) return false;
+      shown = true;
+      await _showSessionSheet(session!);
+      return true;
+    } finally {
+      if (mounted) setState(() => _isCheckingIn = false);
+      if (shown) _afterSheet();
+    }
+  }
+
+  /// A sheet closed: a session open at or after its goal is seen, and the
+  /// next one (or none) is armed.
+  void _afterSheet() {
+    _autoCheckIn.sheetClosed();
+    unawaited(_armAutoCheckIn());
+  }
+
+  Future<void> _armAutoCheckIn() async {
+    final session = await WorkoutCheckInSheet.getActiveSession();
+    if (!mounted) return;
+    await _autoCheckIn.arm(_supabase.auth.currentUser?.id, session);
+  }
+
+  /// Nothing would sit under or over the sheet: foreground, the Dashboard
+  /// tab with nothing pushed or open above it, no celebration, plan prompt or
+  /// break dialog, and no pay-out still running.
+  bool _screenFreeForSheet() =>
+      mounted &&
+      // Null (no lifecycle event yet, a cold start) counts as foreground, as
+      // in _syncHeader.
+      (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
+          AppLifecycleState.resumed &&
+      weeklyPlanScreenIsFree(context) &&
+      !WorkoutCelebration.isShowing &&
+      !HeaderHold.instance.active &&
+      !_planWaiter.waiting &&
+      !_isBreakDialogOpen;
+
+  /// The auto-open may start (autoCheckInFree): no per-day check, so a later
+  /// session the same day opens at its goal too.
+  bool _autoCheckInFree() => autoCheckInFree(
+        screenFree: _screenFreeForSheet(),
+        loading: _isLoading,
+        checkingIn: _isCheckingIn,
+        crediting: _crediting);
 
   /// A live buddy workout involving this user may have no local session
   /// (setBuddyReady only creates one for the tapper). Create one anchored
@@ -3604,7 +3731,11 @@ class _DashboardPageState extends State<DashboardPage>
       children: [
         Scaffold(
           backgroundColor: context.watch<AccentThemeProvider>().palette.background,
-          body: _isLoading
+          // The doodles sit under everything on Home; the body fills the
+          // screen (the shell's extendBody), so their fractions are of it.
+          body: Stack(fit: StackFit.expand, children: [
+            const HomeDoodles(),
+            _isLoading
               ? _buildLoadingSkeleton()
               : SafeArea(
                   child: Column(
@@ -3631,48 +3762,28 @@ class _DashboardPageState extends State<DashboardPage>
                     ],
                   ),
                 ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: ConfettiWidget(
-            confettiController: _confettiController,
-            blastDirection: 0,
-            emissionFrequency: 0.05,
-            numberOfParticles: 30,
-            maxBlastForce: 100,
-            minBlastForce: 80,
-            gravity: 0.3,
-            colors: const [
-              Colors.green, Colors.blue, Colors.pink,
-              Colors.orange, Colors.purple, Colors.yellow,
-            ],
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: ConfettiWidget(
-            confettiController: _confettiControllerRight,
-            blastDirection: 3.14,
-            emissionFrequency: 0.05,
-            numberOfParticles: 30,
-            maxBlastForce: 100,
-            minBlastForce: 80,
-            gravity: 0.3,
-            colors: const [
-              Colors.green, Colors.blue, Colors.pink,
-              Colors.orange, Colors.purple, Colors.yellow,
-            ],
-          ),
+          ]),
         ),
         if (_bannerBuddy != null)
           LiveEventToastCard(
             key: ValueKey(_bannerRequestId),
-            leading: ClipOval(
-              child: UserAvatar(
-                avatarId: _bannerBuddy!.avatarId ?? 'avatar_1',
-                size: 40,
-              ),
-            ),
+            leading: _bannerBuddy!.isCoachMax
+                ? Container(
+                    key: const ValueKey('bannerCoachMax'),
+                    width: 40,
+                    height: 40,
+                    decoration: coachMaxCircleDecoration(context),
+                    foregroundDecoration: coachMaxRingDecoration(context, 40),
+                    child: const ClipOval(
+                        child: AnimatedCoachMax(size: 40, animate: false)),
+                  )
+                : ClipOval(
+                    child: UserAvatar(
+                      avatarId: _bannerBuddy!.avatarId,
+                      name: _bannerBuddy!.displayName,
+                      size: 40,
+                    ),
+                  ),
             accentPrefix: _nicknames[_bannerBuddy!.userId]?.isNotEmpty == true
                 ? _nicknames[_bannerBuddy!.userId]!
                 : _bannerBuddy!.displayName,
@@ -3696,7 +3807,7 @@ class _DashboardPageState extends State<DashboardPage>
         padding: const EdgeInsets.all(36),
         child: Column(
           children: [
-            _trayGlyph('🔥'),
+            _trayIconGlyph(Icons.local_fire_department_rounded),
             const SizedBox(height: 18),
             Text(
               'No active streaks yet',
@@ -3851,220 +3962,6 @@ class _DashboardPageState extends State<DashboardPage>
     return days[date.weekday - 1];
   }
 
-  /// Shown after every successful check-in: milestone copy on milestone
-  /// days, a generic confirmation otherwise. Confetti stays milestone-only.
-  Future<void> _showCheckInConfirmation(String checkInMessage) async {
-    final currentStreak = _highestStreak?.currentStreak;
-    final isMilestone = currentStreak != null &&
-        kStreakMilestones.containsKey(currentStreak) &&
-        currentStreak > _lastCelebratedStreak;
-    if (isMilestone) _lastCelebratedStreak = currentStreak;
-
-    await _showMilestoneDialog(currentStreak,
-        isMilestone: isMilestone, fallbackMessage: checkInMessage);
-    if (isMilestone && mounted) {
-      _confettiController.play();
-      _confettiControllerRight.play();
-    }
-  }
-
-  Future<void> _showMilestoneDialog(
-    int? streak, {
-    required bool isMilestone,
-    required String fallbackMessage,
-  }) async {
-    String title = 'Checked In!';
-    String message = fallbackMessage;
-
-    if (isMilestone) {
-    switch (streak) {
-      case 1:
-        title = 'First Check-in!';
-        message = 'Your journey begins!';
-        break;
-      case 3:
-        title = 'Building Momentum!';
-        message = 'Three days strong!';
-        break;
-      case 7:
-        title = 'On Fire!';
-        message = 'One week streak unlocked!';
-        break;
-      case 14:
-        title = 'Two Weeks!';
-        message = 'You\'re crushing it!';
-        break;
-      case 30:
-        title = 'Diamond Status!';
-        message = 'A full month! Legendary!';
-        break;
-      case 50:
-        title = 'Unstoppable!';
-        message = '50 days of dedication!';
-        break;
-      case 100:
-        title = 'LEGEND!';
-        message = '100 days! You\'re a champion!';
-        break;
-      case 365:
-        title = 'IMMORTAL!';
-        message = 'A FULL YEAR! Incredible!';
-        break;
-      default:
-        title = 'Milestone Reached!';
-        message = '$streak days strong!';
-    }
-    }
-    
-    final videoKey = GlobalKey<CheckinIgniteVideoState>();
-    await showDialog(
-      context: context,
-      // Tap anywhere on the dialog skips the clip to its final frame; the
-      // Awesome! button still wins its own taps.
-      builder: (context) {
-        final c = AppColors.of(context);
-        final scheme = Theme.of(context).colorScheme;
-        return GestureDetector(
-          onTap: () => videoKey.currentState?.skip(),
-          child: Dialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
-              decoration: BoxDecoration(
-                // Clay tokens rather than the mockup's #223A2F → #142420:
-                // this dialog shows on every accent, and fixed dark greens
-                // would break the light (signalBlue) skin.
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [c.claySurface, c.clayBg],
-                ),
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: c.clayShadow(),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // PLACEMENT PENDING SIGN-OFF: 120px circle-clipped clip in
-                  // the old emoji/halo slot, lit by an avatarRing glow.
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: c.avatarRing.withValues(alpha: 0.45),
-                          blurRadius: 26,
-                        ),
-                      ],
-                    ),
-                    child: CheckinIgniteVideo(key: videoKey, size: 120),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (streak != null) ...[
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Counts up from yesterday's number once the dialog has
-                        // settled; milestone days add the burst + confetti.
-                        StreakBadge(
-                          streak: streak,
-                          size: 60,
-                          tickFrom: streak > 1 ? streak - 1 : null,
-                          celebrate: isMilestone,
-                          startDelay: const Duration(milliseconds: 450),
-                        ),
-                        const SizedBox(width: 14),
-                        Text(
-                          'Day Streak!',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[700],
-                            shadows: [
-                              Shadow(
-                                color: c.streakOrange.withValues(alpha: 0.35),
-                                blurRadius: 22,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 24),
-                  // actionGradient, not the mockup's #F97316: white on
-                  // #F97316 is 2.8:1; this pair keeps the label ≥3.3:1 and
-                  // follows the one-orange rule.
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: c.actionGradient.reversed.toList(),
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: c.streakOrange.withValues(alpha: 0.40),
-                          offset: const Offset(0, 8),
-                          blurRadius: 18,
-                        ),
-                      ],
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: Semantics(
-                        button: true,
-                        child: InkWell(
-                        borderRadius: BorderRadius.circular(18),
-                        onTap: () => Navigator.pop(context),
-                        child: const SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: Center(
-                            child: Text(
-                              'Awesome!',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Future<void> _syncTeamCheckIns() async {
     if (kDebugMode) debugLog('🔄 Dashboard: Starting team sync...');
     
@@ -4075,24 +3972,8 @@ class _DashboardPageState extends State<DashboardPage>
       
       // Show a subtle notification if teams were synced
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.sync, color: Colors.white, size: 20),
-                const SizedBox(width: 12),
-                Text(result['message'] as String),
-              ],
-            ),
-            backgroundColor: Colors.blue,
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.all(8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        );
+        showStatusToast(context, StatusKind.info, result['message'] as String,
+            icon: Icons.sync, duration: const Duration(seconds: 2));
       }
     }
   }
@@ -4173,17 +4054,13 @@ class _DashboardPageState extends State<DashboardPage>
       
       // Show feedback
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              newFavoriteStatus 
-                  ? '${streak.teamName} added to favorites.' 
-                  : '${streak.teamName} removed from favorites',
-            ),
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: newFavoriteStatus ? Colors.orange[700] : Colors.grey[700],
-          ),
+        showStatusToast(
+          context,
+          newFavoriteStatus ? StatusKind.warn : StatusKind.neutral,
+          newFavoriteStatus
+              ? '${streak.teamName} added to favorites.'
+              : '${streak.teamName} removed from favorites',
+          duration: const Duration(seconds: 2),
         );
       }
       
@@ -4212,7 +4089,8 @@ class _DashboardPageState extends State<DashboardPage>
       currentStreak: streak.currentStreak,
       bestStreak: streak.longestStreak,
       totalWorkouts: streak.totalWorkouts,
-      nickname: nickname,  // 🆕 Pass the nickname
+      nickname: nickname,
+      buddyRingColor: _memberRingColors[buddy.userId],
       onNicknameChanged: () {
         // Refresh nicknames and reload
         nicknameService.refreshCache();
@@ -4257,7 +4135,10 @@ class _DashboardPageState extends State<DashboardPage>
       workoutType: selectedTemplate!.name,
       workoutEmoji: selectedTemplate!.emoji,
       plannedDuration: selectedDuration!,
-      onCheckInComplete: () async {
+      streak: _sheetStreak.now,
+      streakAtGoal: _sheetStreak.atGoal,
+      onCheckInComplete: (elapsedMinutes) async {
+        _crediting = true;
         final result = await _teamStreakService.checkInAllTeams(
           selectedTemplateId: selectedTemplate!.id,
           workoutName: selectedTemplate!.name,
@@ -4266,40 +4147,36 @@ class _DashboardPageState extends State<DashboardPage>
           durationMinutes: selectedDuration!,
           notes: selectedNotes,
         );
+        _crediting = false;
+        if (result['local_only'] == true) {
+          await _finishLocally(null);
+        } else if (result['success'] == true) {
+          _autoCheckIn.sessionEnded(); // the server deleted the row while crediting
+        }
 
         if (result['success'] == true) {
           HapticFeedback.heavyImpact();
           if (!mounted) return false;
-          // Refresh first so the confirmation shows the new streak.
-          await _loadStreakData();
-          if (!mounted) return false;
-          await _showCheckInConfirmation(
-              result['message'] ?? 'Check-in successful!');
-
-          // 🏆 Show workout achievement toasts — no linked workouts row on
-          // this flow, so there's no completeWorkoutWithDuration to wait on.
-          if ((result['teams_updated'] as int? ?? 0) > 0) {
-            final workoutAchievements = await AchievementService().checkWorkoutAchievements(
-              durationMinutes: selectedDuration!,
-              workoutType: selectedTemplate!.name,
-            );
-            if (workoutAchievements.isNotEmpty && mounted) {
-              AchievementToast.show(context, workoutAchievements);
-            }
-          }
-
-          await _loadStreakData();
+          if ((result['teams_updated'] as int? ?? 0) > 0) _markCheckedIn();
+          await celebrateHomeCheckIn(context, result,
+              type: selectedTemplate!.name,
+              minutes: selectedDuration!,
+              elapsedMinutes: elapsedMinutes,
+              refresh: _refreshAfterCheckIn);
           return result['partner_bonus_earned'] == true;
         }
         if (result['noop'] == true && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'] as String)));
         }
+        if (mounted) unawaited(_refreshAfterCheckIn());
         return false;
       },
     );
 
-    // Reload data regardless of outcome
-    if (completed != null && mounted) {
+    // A cancelled workout reloads here; a finished one refreshes from
+    // onCheckInComplete, which is still running when the sheet closes.
+    if (completed == false) _autoCheckIn.sessionEnded();
+    if (completed == false && mounted) {
       await _loadStreakData();
     }
   }

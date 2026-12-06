@@ -14,16 +14,23 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// Shared ink for both tags.
-const Color _kAiTagBackground = Color(0xFF2C2C34);
+/// Shared ink for both tags: the clay surface. Falls back to the dark set where
+/// no AppColors extension is in scope (onboarding, tests).
+AppColors _aiTagColors(BuildContext context) =>
+    Theme.of(context).extension<AppColors>() ?? AppColors.dark;
 
-const TextStyle _kAiTagTextStyle = TextStyle(
-  color: Colors.white,
-  fontSize: 9,
-  fontWeight: FontWeight.bold,
-  letterSpacing: 0.4,
-  height: 1.0,
-);
+Color _aiTagBackground(BuildContext context) =>
+    _aiTagColors(context).claySurface;
+
+/// Text follows the fill: white on the dark skins, dark ink on Signal Blue's
+/// light clay.
+TextStyle _aiTagTextStyle(BuildContext context) => TextStyle(
+      color: _aiTagColors(context).readableForeground(_aiTagBackground(context)),
+      fontSize: 9,
+      fontWeight: FontWeight.bold,
+      letterSpacing: 0.4,
+      height: 1.0,
+    );
 
 /// Small "AI" tag meant to overlay the bottom-right of an avatar circle.
 ///
@@ -55,13 +62,13 @@ class AiCornerBadge extends StatelessWidget {
         vertical: 2 * scale,
       ),
       decoration: BoxDecoration(
-        color: _kAiTagBackground,
+        color: _aiTagBackground(context),
         borderRadius: BorderRadius.circular(8 * scale),
         border: Border.all(color: surface, width: 1.5 * scale),
       ),
       child: Text(
         'AI',
-        style: _kAiTagTextStyle.copyWith(fontSize: 9 * scale),
+        style: _aiTagTextStyle(context).copyWith(fontSize: 9 * scale),
       ),
     );
   }
@@ -86,12 +93,12 @@ class AiInlinePill extends StatelessWidget {
         vertical: 2 * scale,
       ),
       decoration: BoxDecoration(
-        color: _kAiTagBackground,
+        color: _aiTagBackground(context),
         borderRadius: BorderRadius.circular(8 * scale),
       ),
       child: Text(
         'AI',
-        style: _kAiTagTextStyle.copyWith(fontSize: 9 * scale),
+        style: _aiTagTextStyle(context).copyWith(fontSize: 9 * scale),
       ),
     );
   }

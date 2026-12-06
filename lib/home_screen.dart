@@ -11,7 +11,9 @@ import 'services/workout_service.dart';
 import 'services/team_streak_service.dart';
 import 'widgets/skeleton_box.dart';
 import 'widgets/ai_disclosure_tag.dart';
-import 'package:confetti/confetti.dart';
+import 'widgets/avatars/animated_coach_max.dart';
+import 'widgets/avatars/coach_max_circle.dart';
+import 'widgets/quiet_close_button.dart';
 import 'package:flutter/services.dart';
 import 'widgets/user_avatar.dart';
 import 'widgets/press_scale.dart';
@@ -23,8 +25,6 @@ import 'widgets/friends_page_modern.dart';
 import 'pages/schedule_page.dart';
 import 'pages/workout_page.dart';
 import 'services/handshake_service.dart';
-import 'widgets/checkin_ignite_video.dart';
-import 'widgets/streak_badge.dart';
 import 'widgets/custom_streak_selector.dart';
 import 'widgets/buddy_profile_sheet.dart';
 import 'services/nickname_service.dart';
@@ -42,7 +42,7 @@ import 'pages/account_page.dart';
 import 'pages/wardrobe/wardrobe_page.dart';
 import 'pages/help_support_page.dart';
 import 'services/coin_service.dart';
-import 'widgets/menu_card.dart';
+import 'widgets/profile_backdrop.dart';
 import 'services/level_service.dart';
 import 'services/saved_copy.dart';
 import 'services/economy_sync.dart';
@@ -55,9 +55,13 @@ import 'package:provider/provider.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'theme/app_theme.dart';
+import 'widgets/status_toast.dart';
+import 'home/home_doodles.dart';
+import 'theme/tier_style.dart';
 import 'theme/accent_theme_provider.dart';
 import 'data/coach_tips.dart';
 import 'home/dashboard_clock.dart';
+import 'home/auto_checkin.dart';
 import 'home/header_seed.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
@@ -96,28 +100,6 @@ String checkInBannerSubtitle({required bool viewerCheckedIn}) => viewerCheckedIn
 String formatYear(String? dateStr) {
   if (dateStr == null) return '2025';
   try { return '${DateTime.parse(dateStr).year}'; } catch (_) { return '2025'; }
-}
-
-@visibleForTesting
-List<Color> levelGradient(int level) {
-  if (level >= 91) return [const Color(0xFF7F77DD), const Color(0xFF534AB7)];
-  if (level >= 76) return [const Color(0xFFD85A30), const Color(0xFF993C1D)];
-  if (level >= 56) return [const Color(0xFFD4537E), const Color(0xFF993556)];
-  if (level >= 46) return [const Color(0xFFEF9F27), const Color(0xFFBA7517)];
-  if (level >= 26) return [const Color(0xFF1D9E75), const Color(0xFF0F6E56)];
-  if (level >= 11) return [const Color(0xFF378ADD), const Color(0xFF185FA5)];
-  return [const Color(0xFFFFB300), const Color(0xFFFF8F00)];
-}
-
-@visibleForTesting
-String titleIcon(String title) {
-  const map = {
-    'Newcomer': '🌱', 'Beginner': '⚡', 'Rookie': '🔥',
-    'Athlete': '💪', 'Warrior': '⚔️', 'Iron': '🛡️',
-    'Beast': '🦁', 'Legend': '👑', 'Elite': '💎',
-    'Champion': '🏆', 'Gym Pro': '🌟',
-  };
-  return map[title] ?? '⭐';
 }
 
 /// The four sorts the picker offers, in the order it shows them. All four are
@@ -189,7 +171,7 @@ StatusSlot resolveStatusSlot({
 }
 
 /// Streak milestones and their celebration names. One source for both the
-/// milestone dialog's trigger list and the "next milestone" card, so the two
+/// feed's milestone events and the "next milestone" card, so the two
 /// can't drift apart.
 const kStreakMilestones = <int, String>{
   1: 'First Check-in',
@@ -257,4 +239,3 @@ List<TeamStreak> sortStreaks(List<TeamStreak> streaks, StreakSortMode mode) {
 
 /// Brand gradient, fixed per CLAUDE.md. Coach Max's identity depends on it, so
 /// it is deliberately NOT an accent token — it must not shift with the skin.
-const _kBrandGradient = [Color(0xFF1D4ED8), Color(0xFF7C3AED)];

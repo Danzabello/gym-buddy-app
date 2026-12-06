@@ -12,6 +12,9 @@ class FakeSupabase {
   int status = 200;
   bool down = false;
 
+  /// Holds every reply this long, for timeout tests.
+  Duration? delay;
+
   /// Extra response headers, such as `content-range` for a count.
   Map<String, String> headers = {};
 
@@ -20,6 +23,7 @@ class FakeSupabase {
     'anon',
     httpClient: MockClient((req) async {
       calls.add(req);
+      if (delay != null) await Future<void>.delayed(delay!);
       if (down) throw const SocketException('down');
       return http.Response(jsonEncode(reply(req)), status,
           request: req, headers: {'content-type': 'application/json; charset=utf-8', ...headers});

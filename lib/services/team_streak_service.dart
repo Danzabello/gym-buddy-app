@@ -196,6 +196,86 @@ String? finishNoopMessage(Map<String, dynamic> res) => switch (res['result']) {
       _ => null,
     };
 
+/// A later solo session on a day already checked in: nothing new to credit
+/// (the server's per-day unique key would make it a no-op, so it is not
+/// asked), but the card still shows, with today's longest streak and no tick.
+Map<String, dynamic> repeatCheckInResult(List<TeamStreak> streaks) => {
+      'success': true,
+      // No server call, so the session row is still there: the caller deletes it.
+      'local_only': true,
+      'teams_updated': 0,
+      'partner_bonus_earned': false,
+      'streak': streaks.isEmpty
+          ? null
+          : streaks.map((s) => s.currentStreak).reduce((a, b) => a > b ? a : b),
+      'streak_before': null,
+    };
+
+/// The celebration flame's numbers from a finish_checkin_session result
+/// [res]: the longest active streak (`streak`), and its count before this
+/// check-in (`before`) from [before] (streak id to current_streak, read before
+/// the credit). `before` is given only for a team the server says this
+/// check-in updated, so a stale read never ticks for a change it did not make.
+/// On a tie the updated team wins.
+({int? streak, int? before}) longestStreak(
+    Map<String, dynamic> res, Map<String, int>? before) {
+  Map? best;
+  for (final t in (res['teams'] as List? ?? const []).whereType<Map>()) {
+    final n = t['new_streak'] as int?;
+    if (n == null) continue;
+    final top = best?['new_streak'] as int?;
+    if (top == null ||
+        n > top ||
+        (n == top && t['updated'] == true && best!['updated'] != true)) {
+      best = t;
+    }
+  }
+  if (best == null) return (streak: null, before: null);
+  return (
+    streak: best['new_streak'] as int,
+    before: best['updated'] == true ? (before?[best['streak_id']]) : null,
+  );
+}
+
+/// The streak the check-in sheet shows: the highest current streak across
+/// [streaks] (`now`), and what it becomes once this check-in lands (`atGoal`).
+///
+/// A team moves up only when the server's AND-gate would close the day
+/// (`_recompute_team_streak`): I have not checked in today, every other human
+/// member has a check-in or a break today, and the last complete day was
+/// yesterday (or the streak is 0, which starts at 1). Anything else, including
+/// a gap covered by break days, counts as no change, so the sheet never shows
+/// a number the server will not give. [today] is my local `YYYY-MM-DD`.
+({int now, int atGoal}) checkInStreakPreview(
+  List<TeamStreak> streaks, {
+  required String? myId,
+  required Map<String, bool> onBreak,
+  required bool checkedInToday,
+  required String today,
+}) {
+  final t = DateTime.parse(today);
+  final y = DateTime.utc(t.year, t.month, t.day - 1);
+  var now = 0, atGoal = 0;
+  for (final s in streaks) {
+    final last = s.lastWorkoutDate;
+    final consecutive = s.currentStreak == 0 ||
+        (last != null &&
+            last.year == y.year &&
+            last.month == y.month &&
+            last.day == y.day);
+    final othersIn = s.members
+        .where((m) => !m.isCoachMax && m.userId != myId)
+        .every((m) =>
+            onBreak[m.userId] == true ||
+            s.todayCheckIns.any((c) => c.userId == m.userId));
+    final advances = myId != null && !checkedInToday && consecutive && othersIn;
+    final next = advances ? s.currentStreak + 1 : s.currentStreak;
+    if (s.currentStreak > now) now = s.currentStreak;
+    if (next > atGoal) atGoal = next;
+  }
+  return (now: now, atGoal: atGoal);
+}
+
 class TeamStreakService {
   final SupabaseClient _supabase;
   TeamStreakService({SupabaseClient? client}) : _supabase = client ?? Supabase.instance.client;
@@ -389,7 +469,7 @@ class TeamStreakService {
       );
       
       if (alreadyCheckedIn) {
-        return {'success': false, 'message': 'Already checked in today!'};
+        return repeatCheckInResult(streaks);
       }
 
       // ✅ NEW: Log workout if template provided
@@ -437,7 +517,15 @@ class TeamStreakService {
         'finish_checkin_session',
         params: {'p_workout_id': workoutId},
       ) as Map);
-      return await applyFinishResult(res);
+      // The celebration flame: `streaks` above is the pre-credit read, so
+      // the previous count needs no extra read.
+      final flame = longestStreak(
+          res, {for (final s in streaks) s.id: s.currentStreak});
+      return {
+        ...await applyFinishResult(res),
+        'streak': flame.streak,
+        'streak_before': flame.before,
+      };
     } catch (e) {
       if (kDebugMode) debugLog('❌ Error checking in: $e');
       return {'success': false, 'message': 'Could not complete check-in. Please try again.'};

@@ -50,7 +50,7 @@ void main() {
       };
       for (final e in floors.entries) {
         final hue = e.key == 'legendary'
-            ? const Color(0xFFD97706)   // fixed top-tier hue
+            ? p.statusWarning           // warn token
             : p.statusInfo;
         final pill = c.tint(hue, floor: e.value);
         final label = p.primaryText;    // == colorScheme.onSurface

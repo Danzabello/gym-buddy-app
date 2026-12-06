@@ -288,8 +288,10 @@ void main() {
   // one of these four, so the minute timer only fires it and it is only ever
   // handed to the four ClockParts. A page-level listener on it fails here.
   // The timer also runs the midnight check, which never calls setState: it
-  // only starts a load once the date has changed.
-  test('the dashboard minute timer fires the tick and the midnight check only', () {
+  // only starts a load once the date has changed. And the auto check-in poke,
+  // a no-op unless a session's sheet is due (once per session), which then
+  // opens the sheet rather than rebuilding the page.
+  test('the dashboard minute timer fires the tick, the midnight check and the auto check-in poke only', () {
     final source = File('lib/home/dashboard_page.dart').readAsStringSync();
     final lines = source
         .split('\n')
@@ -309,7 +311,8 @@ void main() {
 
     final timer = RegExp(
         r'_countdownTimer = Timer\.periodic\(const Duration\(minutes: 1\), \(_\) \{\s*'
-        r'_minute\.value\+\+;\s*_refreshIfNewDay\(\);\s*\}\);');
+        r'_minute\.value\+\+;\s*_refreshIfNewDay\(\);\s*'
+        r'_autoCheckIn\.poke\(\);[^\n]*\s*\}\);');
     expect(timer.hasMatch(source), isTrue);
     final start = source.indexOf('void _refreshIfNewDay() {');
     final body = source.substring(start, source.indexOf('\n  }', start));

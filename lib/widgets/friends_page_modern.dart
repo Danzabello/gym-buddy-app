@@ -11,6 +11,8 @@ import '../services/achievement_service.dart';
 import '../services/break_day_service.dart';
 import '../services/checkin_history_service.dart';
 import '../theme/app_theme.dart';
+import 'status_toast.dart';
+import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
 import 'user_avatar.dart';
@@ -75,18 +77,6 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   bool _isLoading = true;
   String? _removingFriendId;
-
-  // ── Border colour map ─────────────────────────────────────
-  static const Map<String, Color> _borderColors = {
-    'gold':   Color(0xFFFBBF24),
-    'purple': Color(0xFF7C3AED),
-    'blue':   Color(0xFF3B82F6),
-    'green':  Color(0xFF10B981),
-    'orange': Color(0xFFF97316),
-    'red':    Color(0xFFEF4444),
-    'pink':   Color(0xFFEC4899),
-    'teal':   Color(0xFF14B8A6),
-  };
 
   @override
   void initState() {
@@ -245,42 +235,20 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
     if (!mounted || !tabShown) return; // no snackbar over another tab
 
-    final appColors = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
-
     switch (result) {
       case NudgeResult.sent:
         HapticFeedback.mediumImpact();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Nudge sent to $name.'),
-          backgroundColor: appColors.successGreen,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10)),
-        ));
+        showClayToast(context, StatusKind.success, 'Nudge sent to $name.');
         break;
       case NudgeResult.alreadySent:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Already nudged $name today'),
-          backgroundColor: AppColors.of(context).subtleText,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10)),
-        ));
+        showClayToast(context, StatusKind.neutral, 'Already nudged $name today');
         break;
       case NudgeResult.tooEarly:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Too early to nudge — try after 10am'),
-          backgroundColor: palette.statusWarning,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(
+            context, StatusKind.warn, 'Too early to nudge — try after 10am');
         break;
       case NudgeResult.error:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Failed to send nudge'),
-          backgroundColor: palette.statusDanger,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.danger, 'Failed to send nudge');
         break;
     }
   }
@@ -386,10 +354,10 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                     color: palette.statusDanger,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Center(
+                  child: Center(
                       child: Text('Remove',
                           style: TextStyle(
-                              color: Colors.white,
+                              color: AppColors.of(context).readableForeground(palette.statusDanger),
                               fontWeight: FontWeight.w800))),
                 ),
               ),
@@ -405,13 +373,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     setState(() => _removingFriendId = null);
     await _load();
     if (mounted && tabShown) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Removed $friendName'),
-        backgroundColor: appColors.successGreen,
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ));
+      showClayToast(context, StatusKind.success, 'Removed $friendName');
     }
   }
 
@@ -428,33 +390,19 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   Future<void> _shareInviteLink() async {
     HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Row(children: [
-        SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(
-                strokeWidth: 2, color: Colors.white)),
-        SizedBox(width: 12),
-        Text('Generating invite link...'),
-      ]),
-      duration: Duration(seconds: 10),
-      behavior: SnackBarBehavior.floating,
-    ));
+    showClayToast(context, StatusKind.neutral, 'Generating invite link...',
+        busy: true, duration: const Duration(seconds: 10));
     final link = await InviteService().createInviteLink();
     if (!mounted || !tabShown) return; // no snackbar or share sheet over another tab
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (link == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('Failed to generate link. Try again!'),
-        backgroundColor: context.read<AccentThemeProvider>().palette.statusDanger,
-        behavior: SnackBarBehavior.floating,
-      ));
+      showClayToast(
+          context, StatusKind.danger, 'Failed to generate link. Try again!');
       return;
     }
     await SharePlus.instance.share(ShareParams(
       text:
-          '💪 Join me on Gym Buddy! We\'ll keep each other accountable and build streaks together.\n\n$link',
+          'Join me on Gym Buddy! We\'ll keep each other accountable and build streaks together.\n\n$link',
       subject: 'Join me on Gym Buddy!',
     ));
   }
@@ -583,9 +531,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
             _sheetDivider(appColors),
             _sheetAction(
               icon: Icons.person_outline,
-              // Brand-adjacent accent, used sparingly — not a themed role
-              iconBg: const Color(0xFF7C3AED).withValues(alpha: 0.12),
-              iconColor: const Color(0xFF7C3AED),
+              iconBg: appColors.secondaryAccent.withValues(alpha: 0.12),
+              iconColor: appColors.secondaryAccent,
               label: 'View profile',
               subtitle: 'Stats, achievements & history',
               onTap: () {
@@ -748,8 +695,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                             ),
                             child: Center(
                               child: Text('${_pendingRequests.length}',
-                                  style: const TextStyle(
-                                      color: Colors.white,
+                                  style: TextStyle(
+                                      color: AppColors.of(context).readableForeground(palette.statusDanger),
                                       fontSize: 9,
                                       fontWeight: FontWeight.w800)),
                             ),
@@ -901,7 +848,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
             ? cs.primary
             : appColors.subtleText;
     final String chipLabel =
-        !dimmed ? 'On streak 🔥' : (onBreak ? 'On break' : 'Streak at risk');
+        !dimmed ? 'On streak' : (onBreak ? 'On break' : 'Streak at risk');
 
     return Opacity(
       opacity: dimmed ? 0.5 : 1.0,
@@ -959,12 +906,22 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                         border: Border.all(
                             color: chipBorderColor, width: 0.5),
                       ),
-                      child: Text(
-                        chipLabel,
-                        style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w600,
-                            color: chipTextColor),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            chipLabel,
+                            style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w600,
+                                color: chipTextColor),
+                          ),
+                          if (!dimmed) ...[
+                            const SizedBox(width: 3),
+                            Icon(Icons.local_fire_department_rounded,
+                                size: 12, color: appColors.warn),
+                          ],
+                        ],
                       ),
                     ),
                   ],
@@ -989,16 +946,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                           height: 36,
                           decoration: BoxDecoration(
                             color: hasNudged
-                                ? appColors.sectionBackground
+                                ? cs.primary.withValues(alpha: 0.12)
                                 : appColors.streakOrange
-                                    .withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(10),
+                                    .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                                 color: hasNudged
-                                    ? appColors.cardBorder
+                                    ? cs.primary.withValues(alpha: 0.45)
                                     : appColors.streakOrange
-                                        .withValues(alpha: 0.3),
-                                width: 0.5),
+                                        .withValues(alpha: 0.55)),
                           ),
                           child: Center(
                             child: isNudging
@@ -1006,15 +962,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                                     width: 14,
                                     height: 14,
                                     child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                                        strokeWidth: 2.5,
                                         color: appColors.streakOrange))
                                 : Icon(
                                     hasNudged
-                                        ? Icons.check
-                                        : Icons.notifications_outlined,
-                                    size: 17,
+                                        ? Icons.check_circle_rounded
+                                        : Icons.notifications_rounded,
+                                    size: 18,
                                     color: hasNudged
-                                        ? appColors.subtleText
+                                        ? cs.primary
                                         : appColors.streakOrange,
                                   ),
                           ),
@@ -1052,7 +1008,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   Color _borderColor(String? borderKey) {
     final fallback = AppColors.of(context).subtleText.withValues(alpha: 0.4);
     if (borderKey == null) return fallback;
-    return _borderColors[borderKey] ?? fallback;
+    return borderColors[borderKey] ?? fallback;
   }
 
   // ── Subtle invite link at list end ─────────────────────────
@@ -1099,15 +1055,17 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                 children: [
                   Container(
                     padding: const EdgeInsets.all(26),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       gradient: LinearGradient(
-                          colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
+                          colors: [appColors.claySurfaceLight, appColors.claySurface],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight),
                       shape: BoxShape.circle,
+                      border: Border.all(
+                          color: cs.primary.withValues(alpha: 0.6), width: 2),
                     ),
-                    child: const Icon(Icons.group_add,
-                        size: 52, color: Colors.white),
+                    child: Icon(Icons.group_add_rounded,
+                        size: 52, color: cs.primary),
                   ),
                   const SizedBox(height: 20),
                   Text('No Gym Buddies Yet',
@@ -1136,28 +1094,27 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   }
 
   Widget _inviteButton() {
+    final appColors = AppColors.of(context);
+    final onCta = appColors.readableForeground(appColors.streakOrange);
     return GestureDetector(
       onTap: () => _once.run(_shareInviteLink),
       child: Container(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-              colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)],
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight),
+          color: appColors.streakOrange,
           borderRadius: BorderRadius.circular(14),
         ),
         padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 28),
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.link, color: Colors.white, size: 18),
-            SizedBox(width: 8),
+            Icon(Icons.link, color: onCta, size: 18),
+            const SizedBox(width: 8),
             Text('Invite a Buddy',
                 style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white)),
+                    color: onCta)),
           ],
         ),
       ),
@@ -1174,12 +1131,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 void _openBuddyChat(BuildContext context, Map<String, dynamic> friend) {
   HapticFeedback.selectionClick();
   final name = friend['display_name'] as String? ?? 'Buddy';
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text('Chat with $name is coming soon.'),
-    behavior: SnackBarBehavior.floating,
-    backgroundColor: AppColors.of(context).subtleText,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-  ));
+  showClayToast(context, StatusKind.info, 'Chat with $name is coming soon.');
   // TODO: Navigator.push(context,
   //   MaterialPageRoute(builder: (_) => ChatPage(buddy: friend)));
 }
@@ -1203,17 +1155,6 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
 
-  static const Map<String, Color> _borderColors = {
-    'gold':   Color(0xFFFBBF24),
-    'purple': Color(0xFF7C3AED),
-    'blue':   Color(0xFF3B82F6),
-    'green':  Color(0xFF10B981),
-    'orange': Color(0xFFF97316),
-    'red':    Color(0xFFEF4444),
-    'pink':   Color(0xFFEC4899),
-    'teal':   Color(0xFF14B8A6),
-  };
-
   @override
   void dispose() {
     _searchController.dispose();
@@ -1233,7 +1174,7 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
   Color _borderColor(String? key) {
     final fallback = AppColors.of(context).subtleText.withValues(alpha: 0.4);
     if (key == null) return fallback;
-    return _borderColors[key] ?? fallback;
+    return borderColors[key] ?? fallback;
   }
 
   Widget _avatarWidget(
@@ -1260,10 +1201,15 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        // Inherits transparent bg + foreground from appBarTheme
+        // P2 Leftovers_Small 5: card surface, cream title.
+        backgroundColor: appColors.cardBackground,
+        foregroundColor: cs.onSurface,
+        surfaceTintColor: appColors.cardBackground,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        shape: Border(bottom: BorderSide(color: appColors.clayBg)),
         title: const Text('Message a buddy',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
@@ -1335,10 +1281,8 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
 
     final out = <Widget>[];
     if (best.isNotEmpty) {
-      // Intentional tier styling, matches achievements' legendary color
-      // — not themed per accent
-      out.add(_sectionLabel('⭐ BEST BUDDIES', const Color(0xFFFBBF24),
-          appColors));
+      out.add(_sectionLabel('BEST BUDDIES', appColors.warn, appColors,
+          icon: Icons.star_rounded));
       out.addAll(best
           .map((f) => _row(f, appColors, cs, isTop: f['id'] == topId)));
     }
@@ -1364,10 +1308,15 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
     return weeks == 1 ? '1w ago' : '${weeks}w ago';
   }
 
-  Widget _sectionLabel(String text, Color color, AppColors appColors) {
+  Widget _sectionLabel(String text, Color color, AppColors appColors,
+      {IconData? icon}) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 4, 2, 10),
       child: Row(children: [
+        if (icon != null) ...[
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+        ],
         Text(text,
             style: TextStyle(
                 fontSize: 9,
@@ -1387,22 +1336,31 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
     final username = friend['username'] as String?;
     final streak = _streakOf(friend);
     final palette = context.watch<AccentThemeProvider>().palette;
-    // Intentional tier styling, matches achievements' legendary color
-    // — not themed per accent
     final borderColor = isTop
-        ? const Color(0xFFFBBF24)
+        ? AppColors.of(context).warn
         : _borderColor(friend['avatar_border'] as String?);
 
     Widget subline;
     if (streak != null && streak.currentStreak > 0) {
-      subline = Text(
-        isTop
-            ? '🔥 ${streak.currentStreak}-day streak · top buddy'
-            : '🔥 ${streak.currentStreak}-day streak',
-        style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: appColors.streakOrange),
+      subline = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.local_fire_department_rounded,
+              size: 13, color: appColors.warn),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              isTop
+                  ? '${streak.currentStreak}-day streak · top buddy'
+                  : '${streak.currentStreak}-day streak',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: appColors.streakOrange),
+            ),
+          ),
+        ],
       );
     } else {
       final ago = _lastTogether(streak);
@@ -1434,10 +1392,20 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
               children: [
                 _avatarWidget(friend, 40, borderColor),
                 if (isTop)
-                  const Positioned(
-                    top: -8,
-                    right: -6,
-                    child: Text('👑', style: TextStyle(fontSize: 13)),
+                  Positioned(
+                    top: -9,
+                    right: -8,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: appColors.claySurface,
+                        border: Border.all(color: appColors.warn, width: 1.5),
+                      ),
+                      child: Icon(Icons.workspace_premium_rounded,
+                          size: 13, color: appColors.warn),
+                    ),
                   ),
               ],
             ),
@@ -1552,24 +1520,13 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     setState(() => _sendingRequestTo = friendId);
     final result = await _friendService.sendFriendRequest(friendId);
     if (!mounted) return;
-    final appColors = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
     setState(() => _sendingRequestTo = null);
-
-    final neutral = AppColors.of(context).subtleText;
 
     switch (result) {
       case FriendRequestResult.sent:
         HapticFeedback.mediumImpact();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Row(children: [
-            Icon(Icons.check_circle, color: Colors.white),
-            SizedBox(width: 12),
-            Text('Friend request sent.'),
-          ]),
-          backgroundColor: appColors.successGreen,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.success, 'Friend request sent.',
+            icon: Icons.check_circle);
         _searchController.clear();
         setState(() => _searchResults = []);
         final results =
@@ -1577,48 +1534,25 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
         if (mounted) AchievementToast.show(context, results);
         break;
       case FriendRequestResult.alreadyFriends:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text("You're already buddies with $displayName"),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, "You're already buddies with $displayName");
         break;
       case FriendRequestResult.requestPending:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Request already sent — waiting on them'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'Request already sent — waiting on them');
         break;
       case FriendRequestResult.theyRequestedYou:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('They already requested you — check your requests'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'They already requested you — check your requests');
         break;
       case FriendRequestResult.notSignedIn:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Sign in again to add buddies'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'Sign in again to add buddies');
         break;
       case FriendRequestResult.tooManyRequests:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Too many requests. Try again later.'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'Too many requests. Try again later.');
         break;
       case FriendRequestResult.error:
         // Distinct from the informational cases above: this one means the
         // request did not land and retrying is worthwhile.
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Couldn\'t send request — try again'),
-          backgroundColor: palette.statusDanger,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(
+            context, StatusKind.danger, 'Couldn\'t send request — try again');
         break;
     }
   }
@@ -1627,20 +1561,12 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     setState(() => _processingRequestId = requestId);
     final success = await _friendService.acceptFriendRequest(requestId);
     if (!mounted) return;
-    final appColors = AppColors.of(context);
     setState(() => _processingRequestId = null);
 
     if (success) {
       HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Row(children: [
-          Icon(Icons.celebration, color: Colors.white),
-          SizedBox(width: 12),
-          Text('Buddy added.'),
-        ]),
-        backgroundColor: appColors.successGreen,
-        behavior: SnackBarBehavior.floating,
-      ));
+      showClayToast(context, StatusKind.success, 'Buddy added.',
+          icon: Icons.celebration);
       await _loadRequests();
       final results =
           await AchievementService().checkSocialAchievements();
@@ -1785,8 +1711,8 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
               color: appColors.streakOrange,
               borderRadius: BorderRadius.circular(10)),
           child: Text('${_pendingRequests.length}',
-              style: const TextStyle(
-                  color: Colors.white,
+              style: TextStyle(
+                  color: AppColors.of(context).readableForeground(appColors.streakOrange),
                   fontSize: 11,
                   fontWeight: FontWeight.w800)),
         ),
@@ -1841,18 +1767,20 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1D4ED8),
+                    color: cs.primary,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.person_add, size: 14, color: Colors.white),
-                      SizedBox(width: 5),
+                      Icon(Icons.person_add,
+                          size: 14,
+                          color: appColors.readableForeground(cs.primary)),
+                      const SizedBox(width: 5),
                       Text('Add',
                           style: TextStyle(
                               fontSize: 12,
-                              color: Colors.white,
+                              color: appColors.readableForeground(cs.primary),
                               fontWeight: FontWeight.w700)),
                     ],
                   ),
@@ -1914,14 +1842,14 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
                       color: appColors.successGreen,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.check, size: 15, color: Colors.white),
+                        Icon(Icons.check, size: 15, color: AppColors.of(context).readableForeground(appColors.successGreen)),
                         SizedBox(width: 5),
                         Text('Accept',
                             style: TextStyle(
-                                color: Colors.white,
+                                color: AppColors.of(context).readableForeground(appColors.successGreen),
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13)),
                       ],

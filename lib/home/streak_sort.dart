@@ -259,25 +259,25 @@ class StreakSortController extends ChangeNotifier {
 /// whatever reason (the network being down included: the user needs to know).
 @visibleForTesting
 SnackBar customOrderSnackBar({required bool saved, required AppColors colors}) {
+  final fill = saved ? colors.success : kStreakSortFailColor;
+  final fg = colors.readableForeground(fill);
   return SnackBar(
     content: Row(
       children: [
         if (saved) ...[
-          const Icon(Icons.check_circle, color: Colors.white),
+          Icon(Icons.check_circle, color: fg),
           const SizedBox(width: 12),
         ],
         Expanded(
           child: Text(
             saved ? 'Custom order saved!' : "Couldn't save your Custom order.",
             overflow: TextOverflow.ellipsis,
-            style: saved
-                ? null
-                : TextStyle(color: colors.readableForeground(kStreakSortFailColor)),
+            style: TextStyle(color: fg),
           ),
         ),
       ],
     ),
-    backgroundColor: saved ? Colors.green[600] : kStreakSortFailColor,
+    backgroundColor: fill,
     duration: const Duration(seconds: 3),
   );
 }

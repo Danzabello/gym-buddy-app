@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/checkin_history_service.dart';
 import '../services/friend_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
+import 'quiet_close_button.dart';
 import 'user_avatar.dart';
 
 class ProfileViewDialog extends StatefulWidget {
@@ -20,17 +22,6 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
 
   String _checkInFrequency = '—';
   bool _isNewUser = false;
-
-  static const Map<String, Color> _borderColors = {
-    'gold':   Color(0xFFFBBF24),
-    'purple': Color(0xFF7C3AED),
-    'blue':   Color(0xFF3B82F6),
-    'green':  Color(0xFF10B981),
-    'orange': Color(0xFFF97316),
-    'red':    Color(0xFFEF4444),
-    'pink':   Color(0xFFEC4899),
-    'teal':   Color(0xFF14B8A6),
-  };
 
   @override
   void initState() {
@@ -163,8 +154,8 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
   }
 
   Color _borderColor(String? key) =>
-      _borderColors[key] ??
-      const Color(0xFF6B7280).withValues(alpha: 0.4);
+      borderColors[key] ??
+      AppColors.of(context).subtleText.withValues(alpha: 0.4);
 
   // ── Build ────────────────────────────────────────────────
   @override
@@ -196,20 +187,24 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // ── Gradient header ──────────────────────────
-              Container(
+              // A non-uniform border cannot take a borderRadius, so the header
+              // is clipped to the dialog's corners instead.
+              ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
+                child: Container(
                 padding:
                     const EdgeInsets.fromLTRB(16, 20, 16, 16),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [
-                      Color(0xFF1D4ED8),
-                      Color(0xFF7C3AED)
-                    ],
+                    colors: [appColors.claySurfaceLight, appColors.claySurface],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(20)),
+                  border: Border(
+                    bottom: BorderSide(
+                        color: cs.primary.withValues(alpha: 0.5), width: 1.5),
+                  ),
                 ),
                 child: Stack(
                   children: [
@@ -237,10 +232,10 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                           const SizedBox(height: 10),
                           Text(
                             displayName,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
-                                color: Colors.white,
+                                color: cs.onSurface,
                                 letterSpacing: -0.3),
                           ),
                           if (username.isNotEmpty) ...[
@@ -248,8 +243,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                             Text('@$username',
                                 style: TextStyle(
                                     fontSize: 11,
-                                    color: Colors.white
-                                        .withValues(alpha: 0.65))),
+                                    color: appColors.subtleText)),
                           ],
                         ],
                       ),
@@ -264,17 +258,17 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                           width: 28,
                           height: 28,
                           decoration: BoxDecoration(
-                            color:
-                                Colors.white.withValues(alpha: 0.15),
+                            color: cs.onSurface.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.close,
-                              size: 14, color: Colors.white),
+                          child: Icon(Icons.close,
+                              size: 14, color: cs.onSurface),
                         ),
                       ),
                     ),
                   ],
                 ),
+              ),
               ),
 
               // ── Stats grid ───────────────────────────────
@@ -284,7 +278,8 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                 child: Row(children: [
                   Expanded(
                     child: _statTile(
-                      icon: '📅',
+                      icon: Icons.event_rounded,
+                      tint: cs.primary,
                       label: _isNewUser
                           ? 'Just joined'
                           : 'Avg check-ins',
@@ -296,7 +291,8 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: _statTile(
-                      icon: '💪',
+                      icon: Icons.fitness_center_rounded,
+                      tint: appColors.info,
                       label: 'Fitness level',
                       value: fitnessLevel,
                       appColors: appColors,
@@ -341,7 +337,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                               )
                             : Column(
                                 children: _sharedStreaks
-                                    .map((s) => _streakCard(
+                                    .map((s) => profileStreakCard(
                                         s, appColors, cs))
                                     .toList(),
                               ),
@@ -352,30 +348,7 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
               // ── Close button ─────────────────────────────
               Padding(
                 padding: const EdgeInsets.all(14),
-                child: GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 14),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFF1D4ED8),
-                          Color(0xFF7C3AED)
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Center(
-                      child: Text('Close',
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white)),
-                    ),
-                  ),
-                ),
+                child: const QuietCloseButton(verticalPadding: 14),
               ),
             ],
           ),
@@ -385,7 +358,8 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
   }
 
   Widget _statTile({
-    required String icon,
+    required IconData icon,
+    required Color tint,
     required String label,
     required String value,
     required AppColors appColors,
@@ -394,27 +368,26 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: appColors.sectionBackground,
+        color: appColors.clayBg,
         borderRadius: BorderRadius.circular(10),
-        border:
-            Border.all(color: appColors.cardBorder, width: 0.5),
+        border: Border.all(color: appColors.claySurface),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(icon, style: const TextStyle(fontSize: 16)),
-          const SizedBox(height: 4),
+          Icon(icon, size: 18, color: tint),
+          const SizedBox(height: 5),
           Text(label,
               style: TextStyle(
                   fontSize: 9,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
                   color: appColors.subtleText)),
           const SizedBox(height: 2),
           Text(value,
               style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   color: cs.onSurface)),
         ],
       ),
@@ -440,78 +413,6 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
     ]);
   }
 
-  Widget _streakCard(Map<String, dynamic> streak,
-      AppColors appColors, ColorScheme cs) {
-    final current = streak['current_streak'] as int? ?? 0;
-    final longest = streak['longest_streak'] as int? ?? 0;
-    final emoji = streak['team_emoji'] as String? ?? '💪';
-    final name =
-        streak['team_name'] as String? ?? 'Shared streak';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: appColors.sectionBackground,
-        borderRadius: BorderRadius.circular(10),
-        border:
-            Border.all(color: appColors.cardBorder, width: 0.5),
-      ),
-      child: Row(children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color:
-                const Color(0xFFF97316).withValues(alpha: 0.12),
-            shape: BoxShape.circle,
-            border: Border.all(
-                color:
-                    const Color(0xFFF97316).withValues(alpha: 0.2),
-                width: 0.5),
-          ),
-          child: Center(
-              child: Text(emoji,
-                  style: const TextStyle(fontSize: 18))),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name,
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              Text('Best: $longest days',
-                  style: TextStyle(
-                      fontSize: 9,
-                      color: appColors.subtleText)),
-            ],
-          ),
-        ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text('$current',
-                style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -1,
-                    color: Color(0xFFF97316))),
-            Text('day streak',
-                style: TextStyle(
-                    fontSize: 8,
-                    color: appColors.subtleText)),
-          ],
-        ),
-      ]),
-    );
-  }
-
   String _formatLevel(dynamic level) {
     switch (level?.toString().toUpperCase()) {
       case 'BEGINNER':     return 'Beginner';
@@ -522,4 +423,75 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
         return level?.toString() ?? 'Beginner';
     }
   }
+}
+
+/// One shared-streak row. Top level so a test can build it on its own.
+@visibleForTesting
+Widget profileStreakCard(Map<String, dynamic> streak,
+    AppColors appColors, ColorScheme cs) {
+  final current = streak['current_streak'] as int? ?? 0;
+  final longest = streak['longest_streak'] as int? ?? 0;
+  final name =
+      streak['team_name'] as String? ?? 'Shared streak';
+
+  return Container(
+    margin: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: appColors.sectionBackground,
+      borderRadius: BorderRadius.circular(10),
+      border:
+          Border.all(color: appColors.cardBorder, width: 0.5),
+    ),
+    child: Row(children: [
+      Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: appColors.warn.withValues(alpha: 0.12),
+          shape: BoxShape.circle,
+          border: Border.all(
+              color: appColors.warn.withValues(alpha: 0.2),
+              width: 0.5),
+        ),
+        child: Center(
+            child: Icon(Icons.local_fire_department_rounded,
+                size: 18, color: appColors.warn)),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(name,
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+            Text('Best: $longest days',
+                style: TextStyle(
+                    fontSize: 9,
+                    color: appColors.subtleText)),
+          ],
+        ),
+      ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text('$current',
+              style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -1,
+                  color: appColors.warn)),
+          Text('day streak',
+              style: TextStyle(
+                  fontSize: 8,
+                  color: appColors.subtleText)),
+        ],
+      ),
+    ]),
+  );
 }

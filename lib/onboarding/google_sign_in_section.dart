@@ -7,6 +7,12 @@ import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import 'onboarding_theme.dart';
 
+// Google branding, do not theme. Dark-theme sign-in button colours; they must
+// look the same on every skin.
+const _googleFill = Color(0xFF131314);
+const _googleBorder = Color(0xFF8E918F);
+const _googleText = Color(0xFFE3E3E3);
+
 /// The "or" divider, the "Continue with Google" button and its own error
 /// banner, shared by the log-in screen and the sign-up step.
 ///
@@ -58,7 +64,6 @@ class _GoogleSignInSectionState extends State<GoogleSignInSection> {
       return const SizedBox.shrink();
     }
     final c = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -81,19 +86,48 @@ class _GoogleSignInSectionState extends State<GoogleSignInSection> {
           onPressed: _busy ? null : _tap,
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(56),
-            foregroundColor: cs.onSurface,
-            side: BorderSide(color: c.info, width: 1.5),
+            padding: const EdgeInsets.fromLTRB(15.6, 0, 17, 0),
+            backgroundColor: _googleFill,
+            disabledBackgroundColor: _googleFill,
+            foregroundColor: _googleText,
+            side: const BorderSide(
+                color: _googleBorder,
+                width: 1,
+                strokeAlign: BorderSide.strokeAlignInside),
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18)),
           ),
-          child: _busy
-              ? SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                      color: cs.onSurface, strokeWidth: 2.5))
-              : const Text('Continue with Google',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          child: Row(children: [
+            // The official G, pixel-exact and never tinted. The asset is a 4x crop with
+            // a 4 px margin per side, so 30.8 px draws the G itself at 28.
+            Image.asset('assets/animations/branding/google_g.png',
+                width: 30.8,
+                height: 30.8,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
+                excludeFromSemantics: true),
+            const SizedBox(width: 12.6),
+            Expanded(
+              child: Center(
+                child: _busy
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                            color: _googleText, strokeWidth: 2.5))
+                    : const Text('Continue with Google',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            // Roboto is not bundled; Android has it, other
+                            // platforms fall back to the default sans.
+                            fontFamily: 'Roboto',
+                            fontSize: 19.6,
+                            fontWeight: FontWeight.w500,
+                            color: _googleText)),
+              ),
+            ),
+          ]),
         ),
       ],
     );

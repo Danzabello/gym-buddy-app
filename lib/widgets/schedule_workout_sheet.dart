@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../utils/run_once.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
+import 'status_toast.dart';
+import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
 import '../services/workout_service.dart';
@@ -70,17 +72,17 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
 
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it is, the same way achievements' _categoryAccent encodes
-  /// category. Ruled a keeper alongside workout_card._getWorkoutColor.
-  /// (MaterialColor, not Color — call sites use color[400] / withOpacity.)
+  /// category.
+  /// Colours live in keeper_colors.dart (workoutColor).
   final List<Map<String, dynamic>> _workoutTypes = [
-    {'name': 'Strength',   'icon': Icons.fitness_center,    'color': Colors.blue},
-    {'name': 'Cardio',     'icon': Icons.directions_run,    'color': Colors.red},
-    {'name': 'HIIT',       'icon': Icons.flash_on,          'color': Colors.orange},
-    {'name': 'Leg Day',    'icon': Icons.directions_walk,   'color': Colors.purple},
-    {'name': 'Upper Body', 'icon': Icons.accessibility_new, 'color': Colors.teal},
-    {'name': 'Full Body',  'icon': Icons.sports_gymnastics, 'color': Colors.indigo},
-    {'name': 'Yoga',       'icon': Icons.self_improvement,  'color': Colors.green},
-    {'name': 'Other',      'icon': Icons.sports,            'color': Colors.grey},
+    {'name': 'Strength',   'icon': Icons.fitness_center,},
+    {'name': 'Cardio',     'icon': Icons.directions_run,},
+    {'name': 'HIIT',       'icon': Icons.flash_on,},
+    {'name': 'Leg Day',    'icon': Icons.directions_walk,},
+    {'name': 'Upper Body', 'icon': Icons.accessibility_new,},
+    {'name': 'Full Body',  'icon': Icons.sports_gymnastics,},
+    {'name': 'Yoga',       'icon': Icons.self_improvement,},
+    {'name': 'Other',      'icon': Icons.sports,},
   ];
 
   @override
@@ -121,31 +123,17 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
       widget.onWorkoutScheduled?.call();
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(_selectedBuddyId != null
-                      ? 'Workout invite sent to $_selectedBuddyName.'
-                      : 'Workout scheduled.'),
-                ),
-              ],
-            ),
-            backgroundColor: AppColors.of(context).successGreen,
-          ),
-        );
+        showStatusToast(
+            context,
+            StatusKind.success,
+            _selectedBuddyId != null
+                ? 'Workout invite sent to $_selectedBuddyName.'
+                : 'Workout scheduled.',
+            icon: Icons.check_circle);
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(error),
-              backgroundColor:
-                  context.read<AccentThemeProvider>().palette.statusDanger),
-        );
+        showStatusToast(context, StatusKind.danger, error);
       }
     }
   }
@@ -261,17 +249,17 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
                       onPressed: _isCreating ? null : () => _once.run(_scheduleWorkout),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: appColors.successGreen,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppColors.of(context).readableForeground(appColors.successGreen),
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16)),
                         elevation: 2,
                       ),
                       child: _isCreating
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 24, height: 24,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
+                                  strokeWidth: 2, color: AppColors.of(context).readableForeground(appColors.successGreen)))
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -311,7 +299,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
       itemBuilder: (context, index) {
         final type = _workoutTypes[index];
         final isSelected = _selectedType == type['name'];
-        final color = type['color'] as MaterialColor;
+        final color = workoutColor(type: type['name'] as String);
         return GestureDetector(
           onTap: () {
             HapticFeedback.selectionClick();
@@ -325,7 +313,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
                   : appColors.sectionBackground,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isSelected ? color[400]! : appColors.cardBorder,
+                color: isSelected ? color : appColors.cardBorder,
                 width: isSelected ? 2 : 1,
               ),
             ),
@@ -333,14 +321,14 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(type['icon'] as IconData,
-                    color: isSelected ? color[400] : appColors.subtleText,
+                    color: isSelected ? color : appColors.subtleText,
                     size: 24),
                 const SizedBox(height: 4),
                 Text(type['name'] as String,
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                      color: isSelected ? color[400] : appColors.subtleText,
+                      color: isSelected ? color : appColors.subtleText,
                     ),
                     textAlign: TextAlign.center,
                     maxLines: 1,
@@ -880,7 +868,7 @@ class _BuddyPickerSheetState extends State<_BuddyPickerSheet> {
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                     color: appColors.successGreen, shape: BoxShape.circle),
-                child: const Icon(Icons.check, color: Colors.white, size: 16),
+                child: Icon(Icons.check, color: AppColors.of(context).readableForeground(appColors.successGreen), size: 16),
               ),
           ],
         ),

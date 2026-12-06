@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
 import '../utils/run_once.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
@@ -275,7 +276,7 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
               label: const Text('Schedule Workout'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: palette.secondaryAccent,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.of(context).readableForeground(palette.secondaryAccent),
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
@@ -302,7 +303,7 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
         border: Border.all(color: appColors.cardBorder),  // ✅ was Colors.grey[200]
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
+            color: AppColors.of(context).shadowSoft03,
             blurRadius: 8, offset: const Offset(0, 2),
           ),
         ],
@@ -315,7 +316,7 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
               color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(_getWorkoutIcon(workoutType), color: color, size: 24),
+            child: Icon(workoutTypeIcon(workoutType), color: color, size: 24),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -394,36 +395,24 @@ class _WorkoutHistorySheetState extends State<WorkoutHistorySheet> {
 
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it was, the same way achievements' _categoryAccent encodes
-  /// category. Ruled a keeper alongside workout_card._getWorkoutColor.
-  Color _getWorkoutColor(String type) {
-    switch (type.toLowerCase()) {
-      case 'cardio':      return Colors.red[600]!;
-      case 'strength':
-      case 'weights':     return Colors.blue[600]!;
-      case 'legs':
-      case 'leg day':
-      case 'lower body':  return Colors.orange[600]!;
-      case 'upper body':  return Colors.purple[600]!;
-      case 'full body':   return Colors.indigo[600]!;
-      case 'hiit':        return Colors.deepOrange[600]!;
-      case 'yoga':        return Colors.teal[600]!;
-      default:            return Colors.green[600]!;
-    }
-  }
+  /// category.
+  Color _getWorkoutColor(String type) =>
+      workoutColor(type: type);
+}
 
-  IconData _getWorkoutIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'cardio':      return Icons.directions_run;
-      case 'strength':
-      case 'weights':     return Icons.fitness_center;
-      case 'upper body':  return Icons.accessibility_new;
-      case 'lower body':
-      case 'legs':
-      case 'leg day':     return Icons.directions_walk;
-      case 'full body':   return Icons.sports_gymnastics;
-      case 'hiit':        return Icons.flash_on;
-      case 'yoga':        return Icons.self_improvement;
-      default:            return Icons.sports;
-    }
+/// The Material icon for a workout type name; unknown names get a generic one.
+IconData workoutTypeIcon(String type) {
+  switch (type.toLowerCase()) {
+    case 'cardio':      return Icons.directions_run;
+    case 'strength':
+    case 'weights':     return Icons.fitness_center;
+    case 'upper body':  return Icons.accessibility_new;
+    case 'lower body':
+    case 'legs':
+    case 'leg day':     return Icons.directions_walk;
+    case 'full body':   return Icons.sports_gymnastics;
+    case 'hiit':        return Icons.flash_on;
+    case 'yoga':        return Icons.self_improvement;
+    default:            return Icons.sports;
   }
 }

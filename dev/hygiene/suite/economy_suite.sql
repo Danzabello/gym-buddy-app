@@ -445,14 +445,14 @@ BEGIN
   SELECT string_agg(p.oid::regprocedure::text || ' ' || p.proacl::text || ' ' || coalesce(p.proconfig::text, '-') || ' secdef=' || p.prosecdef, '; ' ORDER BY p.oid::regprocedure::text),
          bool_and(p.proconfig = '{search_path=public}' AND p.proacl::text = CASE
            WHEN p.proname IN ('finish_checkin_session', 'create_invite_team', 'check_in_coach_max',
-                              'submit_checkin', 'purchase_shop_item', 'verify_achievement_progress')
+                              'submit_checkin', 'purchase_shop_item', 'verify_achievement_progress', 'reconcile_my_streaks')
              THEN '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}'
            ELSE '{postgres=X/postgres,service_role=X/postgres}' END
            AND p.prosecdef = (p.proname NOT IN ('_credit_checkin', '_credit_day', '_auto_credit', '_lock_credit')))
   INTO n, ok FROM pg_proc p
   WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (
     '_lock_credit', '_credit_checkin', '_credit_day', '_recompute_team_streak', 'recompute_team_streak', 'finish_checkin_session',
-    '_auto_credit', 'process_stale_sessions', 'check_in_coach_max', 'reconcile_stale_streaks', '_apply_checkin_rewards',
+    '_auto_credit', 'process_stale_sessions', 'check_in_coach_max', 'reconcile_stale_streaks', '_reconcile_streaks', 'reconcile_my_streaks', '_apply_checkin_rewards',
     'submit_checkin', 'create_invite_team', '_fulfil_invite_reward', 'purchase_shop_item', 'verify_achievement_progress');
   r := r || pg_temp.ok('G0.1 ACL, SECURITY DEFINER and search_path of every credit-path function', ok AND n LIKE '%_lock_credit%', n);
   r := r || pg_temp.is('G0.2 bodies pinned: _apply_checkin_rewards (re-pinned by 20261201120000), process_stale_sessions (re-pinned by 20261105120000), submit_checkin, purchase_shop_item',
@@ -481,8 +481,9 @@ BEGIN
   r := r || pg_temp.ok('G0.8 lock order check_in_coach_max: L2 before the bot row check and _finish_coach_max_checkin',
                        pg_temp.before(body, 'FROM team_streaks WHERE id = v_streak_id FOR NO KEY UPDATE', 'WHERE team_streak_id = v_streak_id AND user_id = v_coach_max_id')
                        AND pg_temp.before(body, 'FOR NO KEY UPDATE', '_finish_coach_max_checkin'));
-  body := pg_temp.def('public.reconcile_stale_streaks()');
-  r := r || pg_temp.ok('G0.9 lock order reconcile_stale_streaks: loop ORDER BY id FOR NO KEY UPDATE',
+  -- 20261205121000 moves the judge into _reconcile_streaks(uuid); before it, reconcile_stale_streaks holds it.
+  body := COALESCE(pg_temp.def('public._reconcile_streaks(uuid)'), pg_temp.def('public.reconcile_stale_streaks()'));
+  r := r || pg_temp.ok('G0.9 lock order reconcile_stale_streaks (or _reconcile_streaks, 20261205121000): loop ORDER BY id FOR NO KEY UPDATE',
                        pg_temp.before(body, 'ORDER BY id' || chr(10) || '    FOR NO KEY UPDATE', 'LOOP'));
 
   body := pg_temp.def('public._auto_credit(uuid,timestamptz,integer,text,text)');
@@ -501,9 +502,9 @@ BEGIN
   r := r || pg_temp.is('G0.13 bodies pinned (20261105220000): _auto_credit, finish_checkin_session',
                        md5(pg_temp.def('public._auto_credit(uuid,timestamptz,integer,text,text)')) || ' ' || md5(pg_temp.def('public.finish_checkin_session(uuid)')),
                        '204300bd6cf943e1c73faf78b33a30a7 3cdf210622abd60288c26d7032eec4c8');
-  r := r || pg_temp.is('G0.14 bodies pinned (20261121120000): verify_achievement_progress, record_randomiser_use',
+  r := r || pg_temp.is('G0.14 bodies pinned (20261204120000 verifier, 20261121120000 randomiser): verify_achievement_progress, record_randomiser_use',
                        md5(pg_temp.def('public.verify_achievement_progress(text)')) || ' ' || coalesce(md5(pg_temp.def('public.record_randomiser_use()')), 'missing'),
-                       '2311fbfac851e78708a9ad1fbb55bcba 83b9b0823f4597a97dc45b6ef87a27f4');
+                       '7436549a783e452a58f0b028b29ced1e 83b9b0823f4597a97dc45b6ef87a27f4');
 
   -- ── G1 _credit_checkin (the L3 checks first: no paying credit has run in this phase yet) ──
   BEGIN
@@ -1372,12 +1373,12 @@ session_reminder2|1|Final reminder|This is the final reminder. Open the app and 
 
   -- ── G15 reward catalogue (Prompt 53, 20261117100000): R1, R4, R5, R7 ──
   BEGIN
-    n := (SELECT coin_reward || '/' || xp_reward FROM achievements WHERE id = 'personal_best')
+    n := (SELECT count(*) FROM achievements WHERE id = 'personal_best')
          || ' | ' || (SELECT description FROM achievements WHERE id = 'connector')
          || ' | ' || (SELECT coin_reward || '/' || xp_reward FROM achievements WHERE id = 'year_of_the_beast')
          || ' | ' || (SELECT count(*) FROM shop_items WHERE name IN ('Wolf', 'Lion') AND category = 'avatar' AND is_available);
-    r := r || pg_temp.is('G15.1 catalogue rows: personal_best coins/xp | connector text | year_of_the_beast coins/xp | Wolf and Lion still available',
-                         n, '25/50 | Have 5 buddies | 2000/5000 | 0');
+    r := r || pg_temp.is('G15.1 catalogue rows: personal_best removed (20261204120000) | connector text | year_of_the_beast coins/xp | Wolf and Lion still available',
+                         n, '0 | Have 5 buddies | 2000/5000 | 0');
   EXCEPTION WHEN OTHERS THEN r := r || ('FAIL G15.1 crashed: ' || SQLERRM);
   END;
   BEGIN
@@ -1385,8 +1386,10 @@ session_reminder2|1|Final reminder|This is the final reminder. Open the app and 
     UPDATE team_streaks SET best_streak = 2 WHERE id = s;
     ca := pg_temp.coins(b); xa := pg_temp.xp(b);
     j := pg_temp.js(pg_temp.u(b, 'SELECT public.verify_achievement_progress(''personal_best'')::text'));
-    r := r || pg_temp.is('G15.2 personal_best at best_streak 2 pays coins/xp (25/50)',
-                         (pg_temp.coins(b) - ca) || '/' || (pg_temp.xp(b) - xa), '25/50');
+    r := r || pg_temp.is('G15.2 personal_best (removed, 20261204120000) at best_streak 2: unknown, pays 0/0, no user rows left',
+                         (j #>> '{}' LIKE '%unknown_achievement%') || ' ' || (pg_temp.coins(b) - ca) || '/' || (pg_temp.xp(b) - xa)
+                         || ' ' || (SELECT count(*) FROM user_achievements WHERE achievement_id = 'personal_best'),
+                         'true 0/0 0');
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL; WHEN OTHERS THEN r := r || ('FAIL G15.2 crashed: ' || SQLERRM);
   END;

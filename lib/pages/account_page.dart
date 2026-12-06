@@ -381,14 +381,14 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
                 ),
                 child: Center(
                   child: _isDeleting
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.of(context).readableForeground(palette.statusDanger)),
                         )
-                      : const Text(
+                      : Text(
                           'Delete My Account',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                          style: TextStyle(color: AppColors.of(context).readableForeground(palette.statusDanger), fontWeight: FontWeight.w800),
                         ),
                 ),
               ),

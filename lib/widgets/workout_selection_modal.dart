@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/workout_history_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
 import '../services/achievement_service.dart';
 import '../utils/run_once.dart';
 import '../utils/workout_time.dart';
+import 'clay_die.dart';
 import 'duration_picker.dart';
 
 class WorkoutSelectionModal extends StatefulWidget {
@@ -31,8 +33,7 @@ class WorkoutSelectionModal extends StatefulWidget {
   State<WorkoutSelectionModal> createState() => _WorkoutSelectionModalState();
 }
 
-class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
-    with SingleTickerProviderStateMixin {
+class _WorkoutSelectionModalState extends State<WorkoutSelectionModal> {
   late final WorkoutHistoryService _historyService = WorkoutHistoryService();
 
   List<WorkoutTemplate>? _templates;
@@ -65,30 +66,13 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
   WorkoutTemplate? _randomTemplate;
   int _randomDuration = 30;
 
-  // Shake animation controller
-  late AnimationController _shakeController;
-  late Animation<double> _shakeAnimation;
+  // Bumped on Roll! and Re-roll; the clay dice play when it changes.
+  int _dieRoll = 0;
 
   @override
   void initState() {
     super.initState();
     _loadTemplates();
-
-    _shakeController = AnimationController(
-      duration: const Duration(milliseconds: 600),
-      vsync: this,
-    );
-
-    _shakeAnimation = TweenSequence([
-      TweenSequenceItem(tween: Tween(begin: 0.0, end: -8.0), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: -8.0, end: 8.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: 8.0, end: -8.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: -8.0, end: 8.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: 8.0, end: 0.0), weight: 1),
-    ]).animate(CurvedAnimation(
-      parent: _shakeController,
-      curve: Curves.easeInOut,
-    ));
   }
 
   @override
@@ -96,7 +80,6 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
     _once.dispose();
     _startLatch.dispose();
     _acceptLatch.dispose();
-    _shakeController.dispose();
     super.dispose();
   }
 
@@ -123,7 +106,6 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
     if (_templates == null || _templates!.isEmpty) return;
 
     HapticFeedback.heavyImpact();
-    _shakeController.forward(from: 0);
 
     final random = Random();
     final template = _templates![random.nextInt(_templates!.length)];
@@ -134,12 +116,12 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
       _randomTemplate = template;
       _randomDuration = duration;
       _showRandomResult = true;
+      _dieRoll++;
     });
   }
 
   void _reRoll() {
     HapticFeedback.mediumImpact();
-    _shakeController.forward(from: 0);
 
     final random = Random();
     final template = _templates![random.nextInt(_templates!.length)];
@@ -149,6 +131,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
     setState(() {
       _randomTemplate = template;
       _randomDuration = duration;
+      _dieRoll++;
     });
   }
 
@@ -332,7 +315,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
                 }),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: colors.streakOrange,
-                  foregroundColor: Colors.white,
+                  foregroundColor: colors.readableForeground(colors.streakOrange),
                   padding: const EdgeInsets.symmetric(
                       horizontal: 24, vertical: 12),
                   shape: RoundedRectangleBorder(
@@ -448,7 +431,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
         padding:
             const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         decoration: BoxDecoration(
-          color: accentPalette.action,
+          color: AppColors.of(context).actionDeep,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
@@ -460,15 +443,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
         ),
         child: Row(
           children: [
-            AnimatedBuilder(
-              animation: _shakeAnimation,
-              builder: (_, child) => Transform.translate(
-                offset: Offset(_shakeAnimation.value, 0),
-                child: child,
-              ),
-              child: const Text('🎲',
-                  style: TextStyle(fontSize: 32)),
-            ),
+            ClayDie(size: 40, rollTrigger: _dieRoll),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -485,7 +460,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
                   Text(
                     'Tap to randomise your workout',
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
+                      color: Colors.white.withValues(alpha: 0.9),
                       fontSize: 12,
                     ),
                   ),
@@ -568,15 +543,8 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      AnimatedBuilder(
-                        animation: _shakeAnimation,
-                        builder: (_, child) => Transform.translate(
-                          offset: Offset(_shakeAnimation.value, 0),
-                          child: child,
-                        ),
-                        child: const Text('🎲', style: TextStyle(fontSize: 12)),
-                      ),
-                      SizedBox(width: 4),
+                      ClayDie(size: 16, rollTrigger: _dieRoll, rollOnMount: true),
+                      const SizedBox(width: 4),
                       Text(
                         'Your Random Workout',
                         style: TextStyle(
@@ -672,14 +640,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                        AnimatedBuilder(
-                          animation: _shakeAnimation,
-                          builder: (_, child) => Transform.translate(
-                            offset: Offset(_shakeAnimation.value, 0),
-                            child: child,
-                          ),
-                          child: const Text('🎲', style: TextStyle(fontSize: 16)),
-                        ),
+                          ClayDie(size: 20, rollTrigger: _dieRoll),
                           const SizedBox(width: 6),
                           Text(
                             'Re-roll',
@@ -716,18 +677,18 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
                           ),
                         ],
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text('💪',
-                              style: TextStyle(fontSize: 16)),
+                          Icon(Icons.fitness_center_rounded,
+                              size: 18, color: AppColors.of(context).readableForeground(accentPalette.action)),
                           SizedBox(width: 6),
                           Text(
                             "Let's Go!",
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                              color: AppColors.of(context).readableForeground(accentPalette.action),
                             ),
                           ),
                         ],
@@ -781,10 +742,10 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: colors.streakOrange.withValues(alpha: 0.12),
+                  color: workoutColor(category: key).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(icon, color: colors.streakOrange, size: 24),
+                child: Icon(icon, color: workoutColor(category: key), size: 24),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -827,7 +788,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
         border: Border.all(color: colors.cardBorder),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
+            color: AppColors.of(context).shadowSoft03,
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -936,7 +897,7 @@ class _WorkoutSelectionModalState extends State<WorkoutSelectionModal>
                           border: Border.all(color: accentPalette.statusDanger),
                         ),
                         child: Text(
-                          '🧪 Test (15 min)',
+                          'Test (15 min)',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,

@@ -6,6 +6,7 @@ import 'package:flutter/cupertino.dart';
 import '../services/notification_service.dart';
 import 'package:app_settings/app_settings.dart';
 import '../theme/app_theme.dart';
+import '../widgets/status_toast.dart';
 import '../theme/accent_theme_provider.dart';
 import 'package:provider/provider.dart';
 import '../utils/run_once.dart';
@@ -148,20 +149,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage>
     LiveEventToast.dashboardCheckInBannerEnabled = _liveCheckinBanner;
     if (mounted) {
       setState(() => _isSaving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Row(children: [
-            Icon(Icons.check_circle, color: Colors.white),
-            SizedBox(width: 12),
-            Text('Notification settings saved!'),
-          ]),
-          backgroundColor: AppColors.of(context).successGreen,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+      showStatusToast(context, StatusKind.success,
+          'Notification settings saved!',
+          icon: Icons.check_circle, duration: const Duration(seconds: 2));
     }
   }
 
@@ -454,17 +444,17 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage>
                     ),
                     child: Center(
                       child: _isSaving
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white))
-                          : const Text('Save Settings',
+                                  color: AppColors.of(context).readableForeground(appColors.streakOrange)))
+                          : Text('Save Settings',
                               style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w800,
-                                  color: Colors.white)),
+                                  color: AppColors.of(context).readableForeground(appColors.streakOrange))),
                     ),
                   ),
                 ),

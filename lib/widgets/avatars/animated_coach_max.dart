@@ -3,6 +3,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../theme/app_theme.dart';
+import 'avatar_rig.dart';
+
 /// Which face Coach Max is pulling.
 enum CoachMaxMood {
   /// Breathing, blinking, glancing about, antenna sway, the odd ear-plate flick.
@@ -16,6 +19,108 @@ enum CoachMaxMood {
   /// mouth. For a broken streak: sympathetic, not sad.
   worried,
 }
+
+/// Streak days that get the milestone flare (14 sparks and a gold ring) and
+/// the milestone headline on the celebration card.
+const kStreakFlameMilestones = {7, 30, 100};
+
+/// The streak flame [s] seconds after it appeared: the [number] to show, the
+/// [old] number rolling out (null when none), [roll] 0 to 1 through the roll,
+/// the flare's [scale], [burst] 0 to 1 through the sparks (0: none) and
+/// [flicker] 0 or 1. It ticks only when [previous] is set and below [streak]:
+/// the old number until 2.0 s, the roll to 2.4 s. Otherwise [streak] shows
+/// still from the start. The flare runs 2.4 to 3.4 s and the flicker starts
+/// at 3.4 s either way.
+@visibleForTesting
+({
+  int number,
+  int? old,
+  double roll,
+  double scale,
+  double burst,
+  double flicker,
+})
+streakFlameAt(double s, int streak, int? previous) {
+  final flicker = s >= 3.4 ? 1.0 : 0.0;
+  if (s < 2.4 && (previous == null || streak <= previous)) {
+    return (
+      number: streak,
+      old: null,
+      roll: 1,
+      scale: 1,
+      burst: 0,
+      flicker: flicker,
+    );
+  }
+  if (s < 2.0) {
+    return (
+      number: previous!,
+      old: null,
+      roll: 1,
+      scale: 1,
+      burst: 0,
+      flicker: flicker,
+    );
+  }
+  if (s < 2.4) {
+    return (
+      number: streak,
+      old: previous,
+      roll: Curves.easeOut.transform((s - 2.0) / 0.4),
+      scale: 1,
+      burst: 0,
+      flicker: flicker,
+    );
+  }
+  final q = s < 3.4 ? s - 2.4 : 1.0;
+  // Up to 1.28 in the first 0.3 s, back to 1 by 1.0 s.
+  final scale = q < 0.3
+      ? 1 + 0.28 * Curves.easeOut.transform(q / 0.3)
+      : 1.28 - 0.28 * Curves.easeInOut.transform((q - 0.3) / 0.7);
+  return (
+    number: streak,
+    old: null,
+    roll: 1,
+    scale: scale,
+    burst: s < 3.4 ? q : 0,
+    flicker: flicker,
+  );
+}
+
+/// The flame badge's colours: the number, the two spark colours and the
+/// milestone ring.
+/// The widest the streak number is drawn, in flame-path units (the outer
+/// flame is 30 wide, its core 18).
+@visibleForTesting
+const kStreakNumberMaxWidth = 16.0;
+
+/// The streak number laid out in flame-path units (11 high, bold, tabular
+/// figures) and the [fit] it is drawn at: shrunk to [kStreakNumberMaxWidth]
+/// when wider, never clipped. The caller disposes [tp].
+@visibleForTesting
+({TextPainter tp, double fit}) streakNumberLayout(int n, Color ink) {
+  final tp = TextPainter(
+    text: TextSpan(
+      text: '$n',
+      style: TextStyle(
+        fontSize: 11,
+        height: 1,
+        fontWeight: FontWeight.w900,
+        fontFeatures: const [ui.FontFeature.tabularFigures()],
+        color: ink,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  return (tp: tp, fit: math.min(1.0, kStreakNumberMaxWidth / tp.width));
+}
+
+typedef StreakFlameColours = ({
+  Color ink,
+  Color spark,
+  Color sparkAlt,
+  Color ring,
+});
 
 /// The animated Coach Max avatar (the AI bot buddy), drawn in code (no assets,
 /// no extra dependency).
@@ -44,11 +149,40 @@ class AnimatedCoachMax extends StatefulWidget {
   final CoachMaxMood mood;
   final bool animate;
 
+  /// Crops to the face and antenna base (for sizes under 24, where the full
+  /// figure is unreadable): scale size/180, shifted by (-30, -62) in the 240
+  /// canvas.
+  final bool faceOnly;
+
+  /// The ear plates pulse like speakers (scale 1.0 to 1.14 and back every
+  /// 0.6 s about each plate's LED) instead of flapping or flicking. For the
+  /// workout celebration.
+  final bool speakerPulse;
+
+  /// Null or 0 or less: the plain antenna flame. Set: the flame grows into a
+  /// badge about 3.4x the size with this number in it. For the celebration.
+  final int? streak;
+
+  /// The number the flame ticks up from. Below [streak]: it ticks up at
+  /// 2.0 s; null or not below: [streak] shows from the start. The flame
+  /// flares with sparks at 2.4 s either way. Ignored when still (reduced
+  /// motion or [animate] false): the final number, no flare.
+  final int? previousStreak;
+
+  /// The streak reached a milestone day in this check-in: the flare gets 14
+  /// sparks and the gold ring.
+  final bool streakMilestone;
+
   const AnimatedCoachMax({
     super.key,
     this.size = 80,
     this.mood = CoachMaxMood.idle,
     this.animate = true,
+    this.faceOnly = false,
+    this.speakerPulse = false,
+    this.streak,
+    this.previousStreak,
+    this.streakMilestone = false,
   });
 
   @override
@@ -98,8 +232,14 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
 
   @override
   Widget build(BuildContext context) {
+    final streak = widget.streak;
+    final badge = streak != null && streak > 0;
+    // Read only for a badge, so a plain Coach Max needs no AppColors theme.
+    final c = badge ? AppColors.of(context) : null;
     return Semantics(
-      label: 'Coach Max, AI coach avatar',
+      label: badge
+          ? 'Coach Max, AI coach avatar, $streak day streak'
+          : 'Coach Max, AI coach avatar',
       child: ExcludeSemantics(
         child: SizedBox.square(
           dimension: widget.size,
@@ -110,6 +250,20 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
                 painter: _CoachMaxPainter(
                   t: _running ? _c!.value * _periodSeconds : 0,
                   mood: widget.mood,
+                  faceOnly: widget.faceOnly,
+                  speakerPulse: widget.speakerPulse,
+                  streak: badge ? streak : null,
+                  previousStreak: _running ? widget.previousStreak : null,
+                  still: !_running,
+                  milestone: widget.streakMilestone,
+                  flameColours: c == null
+                      ? null
+                      : (
+                          ink: c.flameInk,
+                          spark: c.streakOrange,
+                          sparkAlt: c.warn,
+                          ring: c.warn,
+                        ),
                 ),
                 size: Size.square(widget.size),
               ),
@@ -119,6 +273,33 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
       ),
     );
   }
+}
+
+/// Coach Max as an [AvatarRig]: his own hop, and a cool shell tint behind
+/// him.
+class CoachMaxRig extends AvatarRig {
+  const CoachMaxRig();
+
+  @override
+  double get hopSeconds => 0.9;
+
+  @override
+  double hop(double p) => _CoachMaxPainter._kf(p, const [
+    [0, 0],
+    [0.3, 1],
+    [0.6, 0],
+    [1, 0],
+  ]);
+
+  @override
+  Color get tint => const Color(0x385E6E99); // outline at 22 %
+
+  @override
+  CustomPainter painter(AvatarMood mood, RigPose pose) => _CoachMaxPainter(
+    t: pose.clock,
+    mood: CoachMaxMood.values[mood.index],
+    pose: pose,
+  );
 }
 
 /// Illustration palette (see the note on [AnimatedCoachMax]).
@@ -144,10 +325,39 @@ class _Ink {
 }
 
 class _CoachMaxPainter extends CustomPainter {
-  _CoachMaxPainter({required this.t, required this.mood});
+  _CoachMaxPainter({
+    required this.t,
+    required this.mood,
+    this.faceOnly = false,
+    this.speakerPulse = false,
+    this.pose,
+    this.streak,
+    this.previousStreak,
+    this.flameColours,
+    this.still = false,
+    this.milestone = false,
+  });
 
   final double t; // seconds
   final CoachMaxMood mood;
+  final bool faceOnly;
+  final bool speakerPulse;
+
+  /// Set (with [flameColours]): the streak flame badge in place of the plain
+  /// flame. [previousStreak] is null when still.
+  final int? streak;
+  final int? previousStreak;
+  final StreakFlameColours? flameColours;
+
+  /// No ticker runs: a still badge stands upright instead of holding the
+  /// happy wag's first-frame lean.
+  final bool still;
+
+  /// 14 sparks and the gold ring in the flare (the caller's call).
+  final bool milestone;
+
+  /// Set by a rig: no own hop or breath; ears, mouth and tilt come from it.
+  final RigPose? pose;
 
   static const _deg = math.pi / 180;
 
@@ -203,50 +413,62 @@ class _CoachMaxPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 240, size.height / 240);
+    if (faceOnly) {
+      canvas.clipRect(Offset.zero & size);
+      canvas.scale(size.width / 180, size.height / 180);
+      canvas.translate(-30, -62);
+    } else {
+      canvas.scale(size.width / 240, size.height / 240);
+    }
 
     var dx = 0.0, dy = 0.0, sx = 1.0, sy = 1.0, rot = 0.0;
     var origin = const Offset(120, 200);
-    switch (mood) {
-      case CoachMaxMood.idle:
-        final breathe = _wave(3.6);
-        dy = -2 * breathe;
-        sx = 1 + 0.012 * breathe;
-        sy = 1 + 0.018 * breathe;
-      case CoachMaxMood.happy:
-        final p = _mod(t, 0.9) / 0.9;
-        origin = const Offset(120, 210);
-        dy = _kf(p, const [
-          [0, 0],
-          [0.3, -14],
-          [0.6, 0],
-          [1, 0],
-        ]);
-        sx = _kf(p, const [
-          [0, 1.04],
-          [0.3, 0.96],
-          [0.6, 1.05],
-          [1, 1],
-        ]);
-        sy = _kf(p, const [
-          [0, 0.94],
-          [0.3, 1.05],
-          [0.6, 0.94],
-          [1, 1],
-        ]);
-        rot =
-            _kf(p, const [
-              [0, 0],
-              [0.3, -3],
-              [0.6, 3],
-              [1, 0],
-            ]) *
-            _deg;
-      case CoachMaxMood.worried:
-        final sway = _wave(4);
-        dx = -3;
-        dy = -sway;
-        rot = (-7 + 2 * sway) * _deg;
+    final pose = this.pose;
+    if (pose != null) {
+      origin = const Offset(120, 210);
+      rot = pose.tilt;
+    } else {
+      switch (mood) {
+        case CoachMaxMood.idle:
+          final breathe = _wave(3.6);
+          dy = -2 * breathe;
+          sx = 1 + 0.012 * breathe;
+          sy = 1 + 0.018 * breathe;
+        case CoachMaxMood.happy:
+          final p = _mod(t, 0.9) / 0.9;
+          origin = const Offset(120, 210);
+          dy = _kf(p, const [
+            [0, 0],
+            [0.3, -14],
+            [0.6, 0],
+            [1, 0],
+          ]);
+          sx = _kf(p, const [
+            [0, 1.04],
+            [0.3, 0.96],
+            [0.6, 1.05],
+            [1, 1],
+          ]);
+          sy = _kf(p, const [
+            [0, 0.94],
+            [0.3, 1.05],
+            [0.6, 0.94],
+            [1, 1],
+          ]);
+          rot =
+              _kf(p, const [
+                [0, 0],
+                [0.3, -3],
+                [0.6, 3],
+                [1, 0],
+              ]) *
+              _deg;
+        case CoachMaxMood.worried:
+          final sway = _wave(4);
+          dx = -3;
+          dy = -sway;
+          rot = (-7 + 2 * sway) * _deg;
+      }
     }
 
     canvas.translate(origin.dx + dx, origin.dy + dy);
@@ -266,8 +488,14 @@ class _CoachMaxPainter extends CustomPainter {
     _antenna(canvas);
 
     // ---- ear plates ----
-    var leftEar = 0.0, rightEar = 0.0, ledL = 1.0, ledR = 1.0;
-    if (happy) {
+    var leftEar = 0.0, rightEar = 0.0, ledL = 1.0, ledR = 1.0, plate = 1.0;
+    final pose = this.pose;
+    if (pose != null) {
+      leftEar = -12 * pose.ear;
+      rightEar = 12 * pose.ear;
+    } else if (speakerPulse) {
+      plate = 1 + 0.14 * _wave(0.6);
+    } else if (happy) {
       final k = _wave(0.45);
       leftEar = -12 * k;
       rightEar = 12 * k;
@@ -291,8 +519,8 @@ class _CoachMaxPainter extends CustomPainter {
       ledL = 0.65 + 0.35 * _wave(2.4);
       ledR = 0.65 + 0.35 * _waveAt(t + 1.2, 2.4);
     }
-    _plate(canvas, 31, 152, 42, 128, leftEar, ledL);
-    _plate(canvas, 209, 152, 198, 128, rightEar, ledR);
+    _plate(canvas, 31, 152, 42, 128, leftEar, ledL, plate);
+    _plate(canvas, 209, 152, 198, 128, rightEar, ledR, plate);
 
     // ---- head shell ----
     final head = _rr(38, 84, 164, 132, 50);
@@ -489,6 +717,8 @@ class _CoachMaxPainter extends CustomPainter {
         a = 0.6;
     }
 
+    if (still && streak != null && mood == CoachMaxMood.happy) rot = 0;
+
     canvas.save();
     canvas.translate(120, 88);
     canvas.rotate(rot * _deg);
@@ -507,6 +737,13 @@ class _CoachMaxPainter extends CustomPainter {
     );
     canvas.drawOval(joint, _fill(_Ink.stalk));
     canvas.drawOval(joint, _stroke(_Ink.outline, 2));
+
+    final colours = flameColours;
+    if (streak != null && colours != null) {
+      _streakFlame(canvas, streak!, colours, amp, a);
+      canvas.restore();
+      return;
+    }
 
     // glow
     canvas.drawCircle(
@@ -555,6 +792,135 @@ class _CoachMaxPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// The plain happy flame's scale (0.75 x 1.15) times 3.4.
+  static const _badgeScale = 0.75 * 1.15 * 3.4;
+
+  /// The streak badge, inside the antenna group: glow, milestone ring, outer
+  /// flame (flickering after 3.4 s), a core 0.6x the outer, the number
+  /// centred in the body, and the sparks. Anchored where the plain flame is,
+  /// so it grows upward from the joint.
+  void _streakFlame(
+    Canvas canvas,
+    int streak,
+    StreakFlameColours colours,
+    double amp,
+    double a,
+  ) {
+    final f = streakFlameAt(t, streak, previousStreak);
+    const base = Offset(120, 58);
+    final k = _badgeScale * f.scale;
+    // Path (15, 26), the middle of the round body, in the canvas.
+    final body = Offset(120, 58 - 12 * k);
+
+    canvas.drawCircle(
+      body,
+      26 * k,
+      _radialPaint(
+        body,
+        26 * k,
+        _Ink.flameGlow.withValues(alpha: _Ink.flameGlow.a * a),
+        _Ink.flameGlowOff,
+      ),
+    );
+
+    final p = f.burst;
+    if (p > 0 && milestone) {
+      canvas.drawCircle(
+        body,
+        _badgeScale * (14 + 24 * Curves.easeOut.transform(p)),
+        _stroke(
+          colours.ring.withValues(alpha: colours.ring.a * (1 - p)),
+          _badgeScale * 1.6 * (1 - p),
+        ),
+      );
+    }
+
+    // Half the plain flame's flicker, so the badge never jitters its number.
+    final f1 = f.flicker * math.sin(2 * math.pi * t / 0.5);
+    final f2 = f.flicker * math.sin(2 * math.pi * t / 0.37 + 1);
+    final fsy = 1 + 0.04 * amp * f1;
+    final fsx = 1 - 0.025 * amp * f1;
+    final tilt = 1.5 * amp * f2 * _deg;
+
+    canvas.save();
+    canvas.translate(base.dx, base.dy);
+    canvas.rotate(tilt);
+    canvas.scale(k * fsx, k * fsy);
+    canvas.translate(-15, -38);
+    canvas.drawPath(
+      _flame,
+      _linearPaint(
+        Offset.zero,
+        const Offset(0, 38),
+        _Ink.flameLight.withValues(alpha: a),
+        _Ink.orange.withValues(alpha: a),
+      ),
+    );
+    canvas.restore();
+
+    // The core's own body middle sits on the outer's.
+    canvas.save();
+    canvas.translate(base.dx, base.dy - 4.8 * k);
+    canvas.rotate(tilt);
+    canvas.scale(0.6 * k * fsx, 0.6 * k * fsy);
+    canvas.translate(-15, -38);
+    canvas.drawPath(_flame, _fill(_Ink.flameCore.withValues(alpha: a)));
+    canvas.restore();
+
+    // The number, in flame-path units: 11 high, shrunk to 16 wide at most
+    // (the core is 18 wide), so three digits fit and nothing clips.
+    canvas.save();
+    canvas.translate(body.dx, body.dy);
+    canvas.scale(k);
+    final old = f.old;
+    if (old != null) {
+      _number(canvas, old, colours.ink, -8 * f.roll, (1 - f.roll) * a);
+    }
+    _number(canvas, f.number, colours.ink, 8 * (1 - f.roll), f.roll * a);
+    canvas.restore();
+
+    if (p > 0) {
+      final out = Curves.easeOut.transform(p);
+      final alpha = p < 0.1 ? p / 0.1 : 1 - (p - 0.1) / 0.9;
+      final n = milestone ? 14 : 10;
+      final paint = Paint();
+      for (var i = 0; i < n; i++) {
+        final ang = i * 2 * math.pi / n;
+        final c = i.isEven ? colours.spark : colours.sparkAlt;
+        paint.color = c.withValues(alpha: c.a * alpha * a);
+        canvas.drawCircle(
+          body +
+              Offset(math.sin(ang), -math.cos(ang)) *
+                  _badgeScale *
+                  (12 + 26 * out),
+          _badgeScale * 2.2 * (1 - 0.6 * out),
+          paint,
+        );
+      }
+    }
+  }
+
+  /// [n] centred at the origin, [dy] below it, at [alpha].
+  static void _number(
+    Canvas canvas,
+    int n,
+    Color ink,
+    double dy,
+    double alpha,
+  ) {
+    if (alpha <= 0) return;
+    final (:tp, :fit) = streakNumberLayout(
+      n,
+      ink.withValues(alpha: ink.a * alpha),
+    );
+    canvas.save();
+    canvas.translate(0, dy);
+    canvas.scale(fit);
+    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+    canvas.restore();
+    tp.dispose();
+  }
+
   void _plate(
     Canvas canvas,
     double cx,
@@ -563,11 +929,17 @@ class _CoachMaxPainter extends CustomPainter {
     double oy,
     double deg,
     double led,
+    double scale,
   ) {
     canvas.save();
     canvas.translate(ox, oy);
     canvas.rotate(deg * _deg);
     canvas.translate(-ox, -oy);
+    if (scale != 1) {
+      canvas.translate(cx, cy + 9);
+      canvas.scale(scale);
+      canvas.translate(-cx, -cy - 9);
+    }
     final r = _rr(cx - 12, cy - 25, 24, 50, 11);
     canvas.drawRRect(
       r,
@@ -650,7 +1022,7 @@ class _CoachMaxPainter extends CustomPainter {
 
   void _openMouth(Canvas canvas) {
     // chatter: the mouth squashes slightly, ~2x a second
-    final sy = 1 - 0.3 * _wave(0.45);
+    final sy = 1 - 0.3 * (pose?.mouth ?? _wave(0.45));
     canvas.save();
     canvas.translate(120, 172);
     canvas.scale(1, sy);
@@ -671,5 +1043,15 @@ class _CoachMaxPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CoachMaxPainter old) => old.t != t || old.mood != mood;
+  bool shouldRepaint(_CoachMaxPainter old) =>
+      old.t != t ||
+      old.mood != mood ||
+      old.faceOnly != faceOnly ||
+      old.speakerPulse != speakerPulse ||
+      old.pose != pose ||
+      old.streak != streak ||
+      old.previousStreak != previousStreak ||
+      old.flameColours != flameColours ||
+      old.still != still ||
+      old.milestone != milestone;
 }

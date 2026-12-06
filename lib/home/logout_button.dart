@@ -20,23 +20,24 @@ class _LogoutButtonState extends State<LogoutButton> {
 
   @override
   Widget build(BuildContext context) {
+    final danger = AppColors.of(context).danger;
     return GestureDetector(
       onTap: () => _once.run(widget.onLogout),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFE53935).withValues(alpha: 0.08),
+          color: danger.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE53935).withValues(alpha: 0.3), width: 1.5),
+          border: Border.all(color: danger.withValues(alpha: 0.3), width: 1.5),
         ),
-        child: const Center(
+        child: Center(
           child: Text(
             'Log Out',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: Color(0xFFE53935),
+              color: danger,
             ),
           ),
         ),

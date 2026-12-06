@@ -219,9 +219,6 @@ class _NoticeHomeCardState extends State<NoticeHomeCard>
 
 // ── Dialog ────────────────────────────────────────────────────────────────
 
-/// Orange for the notice dialog's label and button.
-const _kOrange = Color(0xFFF97316);
-
 Future<void> _markSeen(List<String> ids) =>
     Supabase.instance.client.rpc('mark_notice_seen', params: {'p_ids': ids});
 
@@ -396,8 +393,8 @@ class _NoticeDialogState extends State<NoticeDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(label,
-                        style: const TextStyle(
-                            fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4, color: _kOrange)),
+                        style: TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.4, color: AppColors.of(context).streakOrange)),
                     const SizedBox(height: 4),
                     _TitleLine(line1, cs.onSurface),
                     _TitleLine(line2, line2Color),
@@ -418,8 +415,8 @@ class _NoticeDialogState extends State<NoticeDialog> {
                   height: 48,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: _kOrange,
-                      foregroundColor: Colors.white,
+                      backgroundColor: AppColors.of(context).streakOrange,
+                      foregroundColor: AppColors.of(context).readableForeground(AppColors.of(context).streakOrange),
                       elevation: 0,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),

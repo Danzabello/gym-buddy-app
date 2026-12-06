@@ -38,7 +38,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
             borderRadius: BorderRadius.circular(16)),
         title: Row(children: [
           Icon(Icons.edit_outlined,
-              color: const Color(0xFF3B82F6), size: 20),
+              color: appColors.info, size: 20),
           const SizedBox(width: 10),
           Text('Rename team',
               style: TextStyle(
@@ -85,12 +85,12 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
               padding: const EdgeInsets.symmetric(
                   horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF3B82F6),
+                color: appColors.info,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Text('Save',
+              child: Text('Save',
                   style: TextStyle(
-                      color: Colors.white,
+                      color: appColors.readableForeground(appColors.info),
                       fontWeight: FontWeight.w700)),
             ),
           ),
@@ -138,18 +138,12 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
             _streaks = updated;
           }
         });
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Renamed to "$newName"'),
-          backgroundColor: AppColors.of(context).success,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8)),
-        ));
+        showClayToast(context, StatusKind.success, 'Renamed to "$newName"');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to rename')));
+        showClayToast(context, StatusKind.danger,
+            'Could not rename the streak. Try again.');
       }
     }
   }
@@ -179,6 +173,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
   Widget build(BuildContext context) {
     final appColors = AppColors.of(context);
     final cs = Theme.of(context).colorScheme;
+    final headerFg = appColors.readableForeground(
+        Color.lerp(appColors.warn, appColors.streakOrange, 0.5)!);
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -203,8 +199,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    Color(0xFFF97316),
-                    AppColors.of(context).streakOrange
+                    appColors.warn,
+                    appColors.streakOrange
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -213,27 +209,27 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                     top: Radius.circular(20)),
               ),
               child: Row(children: [
-                const Text('🔥',
-                    style: TextStyle(fontSize: 20)),
+                Icon(Icons.local_fire_department_rounded,
+                    size: 22, color: headerFg),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Text('All Your Streaks',
                       style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                          color: headerFg,
                           letterSpacing: -0.3)),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
+                    color: headerFg.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text('${_streaks.length}',
-                      style: const TextStyle(
-                          color: Colors.white,
+                      style: TextStyle(
+                          color: headerFg,
                           fontWeight: FontWeight.w700,
                           fontSize: 13)),
                 ),
@@ -251,8 +247,8 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                 ),
               ),
               child: Row(children: [
-                const Text('✏️',
-                    style: TextStyle(fontSize: 12)),
+                Icon(Icons.edit_rounded,
+                    size: 13, color: appColors.subtleText),
                 const SizedBox(width: 7),
                 Text('Tap the edit icon to rename any team',
                     style: TextStyle(
@@ -295,30 +291,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
             // ── Close ─────────────────────────────────────
             Padding(
               padding: const EdgeInsets.all(12),
-              child: GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 13),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [
-                        Color(0xFF1D4ED8),
-                        Color(0xFF7C3AED)
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Center(
-                    child: Text('Close',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white)),
-                  ),
-                ),
-              ),
+              child: const QuietCloseButton(),
             ),
           ],
         ),
@@ -337,12 +310,12 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
       margin: const EdgeInsets.only(bottom: 7),
       decoration: BoxDecoration(
         color: isCoach
-            ? const Color(0xFFF97316).withValues(alpha: 0.06)
+            ? appColors.warn.withValues(alpha: 0.06)
             : appColors.sectionBackground,
         borderRadius: BorderRadius.circular(11),
         border: Border.all(
           color: isCoach
-              ? const Color(0xFFF97316).withValues(alpha: 0.2)
+              ? appColors.warn.withValues(alpha: 0.2)
               : appColors.cardBorder,
           width: 0.5,
         ),
@@ -357,24 +330,22 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
               Container(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: isCoach
-                        ? [
-                            const Color(0xFF1D4ED8),
-                            const Color(0xFF7C3AED)
-                          ]
-                        : [
-                            const Color(0xFFF97316),
+                decoration: isCoach
+                    ? coachMaxCircleDecoration(context)
+                    : BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [
+                            appColors.warn,
                             AppColors.of(context).streakOrange
                           ],
-                  ),
-                ),
+                        ),
+                      ),
+                foregroundDecoration:
+                    isCoach ? coachMaxRingDecoration(context, 40) : null,
                 child: isCoach
-                    ? const Center(
-                        child: Text('🤖',
-                            style: TextStyle(fontSize: 20)))
+                    ? const ClipOval(
+                        child: AnimatedCoachMax(size: 40, animate: false))
                     : ClipOval(
                         child: UserAvatar(
                             avatarId: _buddyAvatar(streak),
@@ -429,7 +400,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                     letterSpacing: -0.5,
                     color: isComplete
                         ? appColors.success
-                        : const Color(0xFFF97316)),
+                        : Theme.of(context).colorScheme.onSurface),
               ),
               Text('day streak',
                   style: TextStyle(

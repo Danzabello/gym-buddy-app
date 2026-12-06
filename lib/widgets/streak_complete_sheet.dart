@@ -49,16 +49,17 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return SlideTransition(
       position: _slide,
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: colors.cardBackground,
           borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.12),
+              color: AppColors.of(context).shadowSoft12,
               blurRadius: 24,
               offset: const Offset(0, -4),
             ),
@@ -74,7 +75,7 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey[300],
+                  color: colors.divider,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -87,8 +88,11 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                   width: 72,
                   height: 72,
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF10B981), Color(0xFF059669)],
+                    gradient: LinearGradient(
+                      colors: [
+                        colors.success,
+                        Color.lerp(colors.success, Colors.black, 0.2)!,
+                      ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -101,20 +105,21 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                       ),
                     ],
                   ),
-                  child: const Center(
-                    child: Text('🔥', style: TextStyle(fontSize: 32)),
+                  child: Center(
+                    child: Icon(Icons.local_fire_department_rounded,
+                        size: 40, color: colors.readableForeground(colors.success)),
                   ),
                 ),
               ),
               const SizedBox(height: 16),
 
               // Title
-              const Text(
+              Text(
                 'Streak Completed!',
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF111827),
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
               const SizedBox(height: 6),
@@ -122,7 +127,7 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                 'Both buddies checked in today',
                 style: TextStyle(
                   fontSize: 14,
-                  color: Colors.grey[600],
+                  color: colors.subtleText,
                 ),
               ),
               const SizedBox(height: 20),
@@ -131,10 +136,10 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
+                  color: colors.claySurface,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                    color: colors.warn.withValues(alpha: 0.4),
                   ),
                 ),
                 child: Row(
@@ -145,19 +150,19 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           '+5 Bonus Coins',
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 16,
-                            color: Color(0xFF92400E),
+                            color: colors.warn,
                           ),
                         ),
                         Text(
                           'Partner bonus awarded',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.amber[700],
+                            color: colors.subtleText,
                           ),
                         ),
                       ],
@@ -174,7 +179,7 @@ class _StreakCompleteSheetState extends State<StreakCompleteSheet>
                   onPressed: () => Navigator.pop(context),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.of(context).success,
-                    foregroundColor: Colors.white,
+                    foregroundColor: colors.readableForeground(colors.success),
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),

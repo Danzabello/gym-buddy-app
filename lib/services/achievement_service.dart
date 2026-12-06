@@ -110,6 +110,22 @@ class AchievementUnlockResult {
 // SERVICE
 // ══════════════════════════════════════════════════════════════
 
+/// The streak achievements checked after a streak moves. personal_best was
+/// removed on 2026-12-04 (owner: it punished consistent users, who would have
+/// to break a streak to beat their record; migration 20261204120000).
+@visibleForTesting
+const kStreakAchievementIds = [
+  'first_flame',
+  'week_warrior',
+  'two_weeks_strong',
+  'month_machine',
+  'unstoppable',
+  'century_club',
+  'half_year_hero',
+  'year_of_the_beast',
+  'comeback_king',
+];
+
 class AchievementService {
   static final AchievementService _instance =
       AchievementService._internal(Supabase.instance.client);
@@ -210,18 +226,7 @@ class AchievementService {
 
     // Server-verified — re-derives real best_streak from team_streaks
     // itself rather than trusting currentStreak/bestStreak params.
-    for (final id in [
-      'first_flame',
-      'week_warrior',
-      'two_weeks_strong',
-      'month_machine',
-      'unstoppable',
-      'century_club',
-      'half_year_hero',
-      'year_of_the_beast',
-      'personal_best',
-      'comeback_king',
-    ]) {
+    for (final id in kStreakAchievementIds) {
       final r = await _verifyAndUnlock(id);
       if (r != null) results.add(r);
     }

@@ -3,8 +3,8 @@ import '../utils/run_once.dart';
 import 'package:flutter/services.dart';
 import '../services/workout_service.dart';
 import '../theme/app_theme.dart';
-import '../theme/accent_theme_provider.dart';
-import 'package:provider/provider.dart';
+import 'status_toast.dart';
+import '../theme/keeper_colors.dart';
 import '../utils/workout_time.dart';
 import 'duration_picker.dart';
 
@@ -64,17 +64,17 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
 
   /// Workout-type identity hues. Deliberately NOT themed: these encode which
   /// kind of session it is, the same way achievements' _categoryAccent encodes
-  /// category. Ruled a keeper alongside workout_card._getWorkoutColor.
-  /// (MaterialColor, not Color — call sites use color[400] / withOpacity.)
+  /// category.
+  /// Colours live in keeper_colors.dart (workoutColor).
   final List<Map<String, dynamic>> _workoutTypes = [
-    {'name': 'Strength',   'icon': Icons.fitness_center,    'color': Colors.blue},
-    {'name': 'Cardio',     'icon': Icons.directions_run,    'color': Colors.red},
-    {'name': 'HIIT',       'icon': Icons.flash_on,          'color': Colors.orange},
-    {'name': 'Leg Day',    'icon': Icons.directions_walk,   'color': Colors.purple},
-    {'name': 'Upper Body', 'icon': Icons.accessibility_new, 'color': Colors.teal},
-    {'name': 'Full Body',  'icon': Icons.sports_gymnastics, 'color': Colors.indigo},
-    {'name': 'Yoga',       'icon': Icons.self_improvement,  'color': Colors.green},
-    {'name': 'Other',      'icon': Icons.sports,            'color': Colors.grey},
+    {'name': 'Strength',   'icon': Icons.fitness_center,},
+    {'name': 'Cardio',     'icon': Icons.directions_run,},
+    {'name': 'HIIT',       'icon': Icons.flash_on,},
+    {'name': 'Leg Day',    'icon': Icons.directions_walk,},
+    {'name': 'Upper Body', 'icon': Icons.accessibility_new,},
+    {'name': 'Full Body',  'icon': Icons.sports_gymnastics,},
+    {'name': 'Yoga',       'icon': Icons.self_improvement,},
+    {'name': 'Other',      'icon': Icons.sports,},
   ];
 
   final List<int> _presetDurations = [30, 45, 60];
@@ -100,29 +100,13 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
       widget.onWorkoutScheduled?.call();
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 12),
-                Expanded(child: Text('Workout invite sent to ${widget.buddyDisplayName}.')),
-              ],
-            ),
-            backgroundColor: AppColors.of(context).successGreen,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        );
+        showStatusToast(context, StatusKind.success,
+            'Workout invite sent to ${widget.buddyDisplayName}.',
+            icon: Icons.check_circle);
       }
     } else {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(error),
-              backgroundColor:
-                  context.read<AccentThemeProvider>().palette.statusDanger),
-        );
+        showStatusToast(context, StatusKind.danger, error);
       }
     }
   }
@@ -226,14 +210,14 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
                       onPressed: _isCreating ? null : () => _once.run(_scheduleWorkout),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: appColors.successGreen,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppColors.of(context).readableForeground(appColors.successGreen),
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         elevation: 2,
                       ),
                       child: _isCreating
-                          ? const SizedBox(width: 24, height: 24,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          ? SizedBox(width: 24, height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.of(context).readableForeground(appColors.successGreen)))
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -265,7 +249,7 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
       itemBuilder: (context, index) {
         final type = _workoutTypes[index];
         final isSelected = _selectedType == type['name'];
-        final color = type['color'] as MaterialColor;
+        final color = workoutColor(type: type['name'] as String);
 
         return GestureDetector(
           onTap: () {
@@ -278,7 +262,7 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
               color: isSelected ? color.withValues(alpha: 0.12) : appColors.sectionBackground,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isSelected ? color[400]! : appColors.cardBorder,  // ✅
+                color: isSelected ? color : appColors.cardBorder,  // ✅
                 width: isSelected ? 2 : 1,
               ),
             ),
@@ -286,13 +270,13 @@ class _QuickScheduleSheetState extends State<QuickScheduleSheet> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(type['icon'] as IconData,
-                    color: isSelected ? color[400] : appColors.subtleText, size: 24),
+                    color: isSelected ? color : appColors.subtleText, size: 24),
                 const SizedBox(height: 4),
                 Text(type['name'] as String,
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                      color: isSelected ? color[400] : appColors.subtleText,
+                      color: isSelected ? color : appColors.subtleText,
                     ),
                     textAlign: TextAlign.center,
                     maxLines: 1,

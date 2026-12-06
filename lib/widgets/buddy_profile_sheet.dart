@@ -5,6 +5,8 @@ import '../utils/run_once.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
+import 'status_toast.dart';
+import 'streak_badge.dart';
 import 'user_avatar.dart';
 import 'workout_history_sheet.dart';
 import 'quick_schedule_sheet.dart';
@@ -21,6 +23,9 @@ class BuddyProfileSheet extends StatefulWidget {
   final String? nickname;
   final VoidCallback? onNicknameChanged;
 
+  /// The buddy's equipped ring colour (null: the accent).
+  final Color? buddyRingColor;
+
   const BuddyProfileSheet({
     super.key,
     required this.buddyDisplayName,
@@ -33,6 +38,7 @@ class BuddyProfileSheet extends StatefulWidget {
     this.memberSince,
     this.nickname,
     this.onNicknameChanged,
+    this.buddyRingColor,
   });
 
   static Future<void> show(
@@ -47,6 +53,7 @@ class BuddyProfileSheet extends StatefulWidget {
     DateTime? memberSince,
     String? nickname,
     VoidCallback? onNicknameChanged,
+    Color? buddyRingColor,
   }) {
     HapticFeedback.mediumImpact();
     return showModalBottomSheet(
@@ -64,6 +71,7 @@ class BuddyProfileSheet extends StatefulWidget {
         memberSince: memberSince,
         nickname: nickname,
         onNicknameChanged: onNicknameChanged,
+        buddyRingColor: buddyRingColor,
       ),
     );
   }
@@ -98,7 +106,7 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            Icon(Icons.edit, color: Colors.blue[600], size: 24),
+            Icon(Icons.edit_rounded, color: Theme.of(context).colorScheme.primary, size: 24),
             const SizedBox(width: 12),
             const Text('Set Nickname'),
           ],
@@ -109,7 +117,7 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
           children: [
             Text(
               'Give ${widget.buddyDisplayName} a custom nickname that only you can see.',
-              style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+              style: TextStyle(fontSize: 14, color: AppColors.of(context).subtleText),
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -128,7 +136,7 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
             const SizedBox(height: 8),
             Text(
               'Leave empty to use their display name',
-              style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+              style: TextStyle(fontSize: 12, color: AppColors.of(context).subtleText),
             ),
           ],
         ),
@@ -136,7 +144,7 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
           if (_currentNickname != null && _currentNickname!.isNotEmpty)
             TextButton(
               onPressed: () => Navigator.pop(context, ''),
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              style: TextButton.styleFrom(foregroundColor: AppColors.of(context).danger),
               child: const Text('Remove'),
             ),
           TextButton(
@@ -146,8 +154,6 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
           ElevatedButton(
             onPressed: () => Navigator.pop(context, input),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue[600],
-              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             child: const Text('Save'),
@@ -174,9 +180,8 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
             .eq('friend_id', widget.buddyUserId);
         setState(() => _currentNickname = null);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Nickname removed'), backgroundColor: Colors.grey),
-          );
+          showClayToast(context, StatusKind.neutral, 'Nickname removed',
+              icon: Icons.backspace_rounded);
         }
       } else {
         await Supabase.instance.client.from('friend_nicknames').upsert({
@@ -187,32 +192,32 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
         }, onConflict: 'user_id, friend_id');
         setState(() => _currentNickname = nickname);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Nickname set to "$nickname"'),
-              backgroundColor: Colors.green[600],
-            ),
-          );
+          showClayToast(
+              context, StatusKind.success, 'Nickname set to "$nickname"');
         }
       }
       widget.onNicknameChanged?.call();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to save nickname'), backgroundColor: Colors.red),
-        );
+        showClayToast(context, StatusKind.danger,
+            'Could not save the nickname. Try again.');
       }
     }
   }
 
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final appColors = AppColors.of(context);
-
+    final c = AppColors.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: appColors.cardBackground,  // ✅ was Colors.white
+        color: c.clayBg,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: c.claySurfaceLight)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -222,146 +227,183 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-              color: appColors.divider,  // ✅ was Colors.grey[300]
+              color: c.claySurfaceLight,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
+          const SizedBox(height: 16),
+          _buildProfileHeader(c),
           const SizedBox(height: 20),
-          _buildProfileHeader(appColors),
-          const SizedBox(height: 24),
-          _buildStatsRow(appColors),
-          const SizedBox(height: 24),
-          _buildActionsSection(appColors),
+          _buildStatsRow(c),
+          const SizedBox(height: 16),
+          _buildActionsSection(c),
           SizedBox(height: MediaQuery.of(context).padding.bottom + 16),
         ],
       ),
     );
   }
 
-  Widget _buildProfileHeader(AppColors appColors) {
-    final displayedName = _currentNickname ?? widget.buddyDisplayName;
+  Widget _buildProfileHeader(AppColors c) {
+    final cs = Theme.of(context).colorScheme;
+    final ring = widget.buddyRingColor ?? cs.primary;
+    final since = widget.memberSince;
     return Column(
       children: [
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              colors: [Colors.orange[400]!, Colors.deepOrange[400]!],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              key: const ValueKey('buddyRing'),
+              width: 108,
+              height: 108,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: c.cardBackground,
+                border: Border.all(color: ring, width: 3),
+                boxShadow: [
+                  BoxShadow(color: ring.withValues(alpha: 0.33), blurRadius: 22),
+                ],
+              ),
+              child: UserAvatar(
+                avatarId: widget.buddyAvatarId,
+                name: widget.buddyDisplayName,
+                size: 96,
+              ),
             ),
-          ),
-          child: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: appColors.cardBackground,  // ✅ was Colors.white
-              shape: BoxShape.circle,
-            ),
-            child: UserAvatar(avatarId: widget.buddyAvatarId, size: 100),
-          ),
+            if (widget.currentStreak > 0)
+              Positioned(
+                right: -14,
+                bottom: -12,
+                child: StreakBadge.flame(
+                  key: const ValueKey('buddyFlame'),
+                  streak: widget.currentStreak,
+                  size: 34,
+                ),
+              ),
+          ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Text(
-          displayedName,
+          _currentNickname ?? widget.buddyDisplayName,
           style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-            color: Theme.of(context).colorScheme.onSurface,  // ✅ theme-aware
-          ),
+              fontSize: 23, fontWeight: FontWeight.w900, color: cs.onSurface),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 1),
         Text(
           '@${widget.buddyUsername}',
-          style: TextStyle(fontSize: 16, color: Colors.blue[600], fontWeight: FontWeight.w500),
+          style: TextStyle(
+              fontSize: 14.5, fontWeight: FontWeight.w800, color: c.info),
         ),
+        if (since != null) ...[
+          const SizedBox(height: 3),
+          Text(
+            'Buddy since ${_months[since.month - 1]} ${since.year}',
+            key: const ValueKey('buddySince'),
+            style: TextStyle(fontSize: 11.5, color: c.subtleText),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _buildStatsRow(AppColors appColors) {
+  Widget _buildStatsRow(AppColors c) {
+    final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _buildStatItem('${widget.currentStreak}', 'Current\nStreak',
-              Icons.local_fire_department, Colors.orange[700]!, appColors),
-          Container(height: 50, width: 1, color: appColors.divider),  // ✅
-          _buildStatItem('${widget.bestStreak}', 'Best\nStreak',
-              Icons.emoji_events, Colors.amber[700]!, appColors),
-          Container(height: 50, width: 1, color: appColors.divider),  // ✅
-          _buildStatItem('${widget.totalWorkouts}', 'Total\nWorkouts',
-              Icons.fitness_center, Colors.blue[700]!, appColors),
+          _statTile(Icons.emoji_events_rounded, cs.primary,
+              '${widget.bestStreak}', 'Best streak', c),
+          const SizedBox(width: 8),
+          _statTile(Icons.fitness_center_rounded, c.info,
+              '${widget.totalWorkouts}', 'Workouts', c),
         ],
       ),
     );
   }
 
-  Widget _buildStatItem(String value, String label, IconData icon,
-      Color color, AppColors appColors) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, color: color, size: 24),
-        const SizedBox(height: 4),
-        Text(value,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color)),
-        Text(label,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 10, color: appColors.subtleText, height: 1.2)),  // ✅
-      ],
+  Widget _statTile(
+      IconData icon, Color tint, String value, String label, AppColors c) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        decoration: BoxDecoration(
+          color: c.cardBackground,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: c.claySurface),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 20, color: tint),
+            const SizedBox(height: 2),
+            Text(value,
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    height: 1.15,
+                    color: Theme.of(context).colorScheme.onSurface)),
+            Text(label, style: TextStyle(fontSize: 10.5, color: c.subtleText)),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildActionsSection(AppColors appColors) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+  Widget _buildActionsSection(AppColors c) {
+    final rows = <Widget>[
+      _buildActionTile(
+        icon: Icons.edit_rounded,
+        title: _currentNickname != null ? 'Change nickname' : 'Set a nickname',
+        subtitle: _currentNickname != null
+            ? 'Currently "$_currentNickname"'
+            : 'Only you see it',
+        onTap: _showSetNicknameDialog,
+        c: c,
+      ),
+      _buildActionTile(
+        icon: Icons.history_rounded,
+        title: 'Workout history',
+        subtitle: 'Everything you have done together',
+        onTap: () {
+          Navigator.pop(context);
+          return WorkoutHistorySheet.show(
+            context,
+            buddyUserId: widget.buddyUserId,
+            buddyDisplayName: widget.buddyDisplayName,
+            buddyAvatarId: widget.buddyAvatarId,
+          );
+        },
+        c: c,
+      ),
+      _buildActionTile(
+        icon: Icons.event_rounded,
+        title: 'Schedule a workout',
+        onTap: () {
+          Navigator.pop(context);
+          return QuickScheduleSheet.show(
+            context,
+            buddyUserId: widget.buddyUserId,
+            buddyDisplayName: widget.buddyDisplayName,
+          );
+        },
+        c: c,
+      ),
+    ];
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 18),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: c.cardBackground,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: c.clayBg),
+      ),
       child: Column(
         children: [
-          _buildActionTile(
-            icon: Icons.edit,
-            iconColor: Colors.blue[600]!,
-            title: _currentNickname != null ? 'Change Nickname' : 'Set Nickname',
-            subtitle: _currentNickname != null
-                ? 'Currently: "$_currentNickname"'
-                : 'Give them a custom name only you see',
-            onTap: _showSetNicknameDialog,
-            appColors: appColors,
-          ),
-          const SizedBox(height: 12),
-          _buildActionTile(
-            icon: Icons.history,
-            iconColor: Colors.purple[600]!,
-            title: 'Workout History',
-            subtitle: 'See workouts you\'ve done together',
-            onTap: () {
-              Navigator.pop(context);
-              return WorkoutHistorySheet.show(
-                context,
-                buddyUserId: widget.buddyUserId,
-                buddyDisplayName: widget.buddyDisplayName,
-                buddyAvatarId: widget.buddyAvatarId,
-              );
-            },
-            appColors: appColors,
-          ),
-          const SizedBox(height: 12),
-          _buildActionTile(
-            icon: Icons.calendar_today,
-            iconColor: Colors.green[600]!,
-            title: 'Schedule Workout',
-            subtitle: 'Plan your next session together',
-            onTap: () {
-              Navigator.pop(context);
-              return QuickScheduleSheet.show(
-                context,
-                buddyUserId: widget.buddyUserId,
-                buddyDisplayName: widget.buddyDisplayName,
-              );
-            },
-            appColors: appColors,
-          ),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, color: c.clayBg),
+            rows[i],
+          ],
         ],
       ),
     );
@@ -369,12 +411,12 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
 
   Widget _buildActionTile({
     required IconData icon,
-    required Color iconColor,
     required String title,
-    required String subtitle,
+    String? subtitle,
     required FutureOr<void> Function() onTap,
-    required AppColors appColors,
+    required AppColors c,
   }) {
+    final cs = Theme.of(context).colorScheme;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -382,42 +424,40 @@ class _BuddyProfileSheetState extends State<BuddyProfileSheet> {
           HapticFeedback.selectionClick();
           return onTap();
         }),
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: appColors.sectionBackground,  // ✅ was Colors.grey[50]
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: appColors.cardBorder),  // ✅ was Colors.grey[200]
-          ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  color: c.clayBg,
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(icon, color: iconColor, size: 24),
+                child: Icon(icon, size: 20, color: cs.primary),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title,
                         style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface,  // ✅
-                        )),
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        style: TextStyle(fontSize: 12, color: appColors.subtleText)),  // ✅
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: cs.onSurface)),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 1),
+                      Text(subtitle,
+                          style:
+                              TextStyle(fontSize: 11.5, color: c.subtleText)),
+                    ],
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: appColors.subtleText),  // ✅
+              Icon(Icons.chevron_right_rounded,
+                  size: 20, color: c.claySurfaceLight),
             ],
           ),
         ),

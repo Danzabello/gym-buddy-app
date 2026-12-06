@@ -46,7 +46,7 @@ void main() {
                       save: save, initialWorkoutDays: initial);
                   onResult?.call(r);
                   if (r != null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(weeklyPlanSnackBar(r));
+                    ScaffoldMessenger.of(context).showSnackBar(weeklyPlanSnackBar(context, r));
                   }
                 },
                 child: const Text('open'),
@@ -241,9 +241,10 @@ void main() {
       expect(calls, [1]);
       expect(find.text('Set 1 break day for this week.'), findsOneWidget);
 
-      expect(weeklyPlanSnackBar(0).content, isA<Text>());
-      expect((weeklyPlanSnackBar(0).content as Text).data, 'Set 0 break days for this week.');
-      expect((weeklyPlanSnackBar(3).content as Text).data, 'Set 3 break days for this week.');
+      final ctx = t.element(find.text('open'));
+      expect(weeklyPlanSnackBar(ctx, 0).content, isA<Text>());
+      expect((weeklyPlanSnackBar(ctx, 0).content as Text).data, 'Set 0 break days for this week.');
+      expect((weeklyPlanSnackBar(ctx, 3).content as Text).data, 'Set 3 break days for this week.');
     });
 
     testWidgets('a failed save keeps the dialog open with the message and Try again; a new number clears it', (t) async {
