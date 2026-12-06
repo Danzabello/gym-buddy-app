@@ -235,7 +235,6 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
     if (!mounted || !tabShown) return; // no snackbar over another tab
 
-
     switch (result) {
       case NudgeResult.sent:
         HapticFeedback.mediumImpact();
