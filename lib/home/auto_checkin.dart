@@ -18,6 +18,16 @@ DateTime? checkInGoalAt(Map<String, dynamic>? session) {
   );
 }
 
+/// The dashboard may auto-open: a free screen, the first load done, and no
+/// check-in starting or being credited. No per-day check: every solo session
+/// opens at its goal, also after a check-in earlier the same day.
+bool autoCheckInFree({
+  required bool screenFree,
+  required bool loading,
+  required bool checkingIn,
+  required bool crediting,
+}) => screenFree && !loading && !checkingIn && !crediting;
+
 /// Opens the check-in sheet by itself once a solo session reaches its goal,
 /// at most once per session.
 ///
@@ -28,7 +38,10 @@ DateTime? checkInGoalAt(Map<String, dynamic>? session) {
 /// nothing in flight). A session counts as seen once it was opened by itself,
 /// or once the sheet closed at or after the goal ([sheetClosed]), so a
 /// dismissed sheet never comes back by itself. The seen session is kept in
-/// [store], so a relaunch does not reopen it either.
+/// [store], so a relaunch does not reopen it either. The key is the
+/// session's own row id and start, so a new session is always eligible;
+/// [sessionEnded] clears the kept key once the session is finished or
+/// cancelled.
 class AutoCheckIn {
   AutoCheckIn({
     required this.canOpen,
@@ -73,7 +86,7 @@ class AutoCheckIn {
       _seenLoaded = true;
       _seen = await store.read();
     }
-    _key = '$uid|${session!['started_at']}';
+    _key = '$uid|${session!['id']}|${session['started_at']}';
     _goal = goal;
     final wait = goal.difference(now());
     _timer = Timer(wait.isNegative ? Duration.zero : wait, poke);
@@ -103,6 +116,18 @@ class AutoCheckIn {
     if (key == null || !due) return;
     _seen = key;
     unawaited(store.write(key));
+  }
+
+  /// The armed session was finished or cancelled. This run never opens it
+  /// again (its row can outlive the credit for a moment), and the kept key is
+  /// cleared, so nothing stale is left for the next launch.
+  void sessionEnded() {
+    _seen = _key ?? _seen;
+    _key = null;
+    _goal = null;
+    _timer?.cancel();
+    _timer = null;
+    unawaited(store.write(''));
   }
 
   void dispose() {

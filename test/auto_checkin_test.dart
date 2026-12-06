@@ -234,9 +234,11 @@ void main() {
     expect(open, contains('_autoCheckIn.arm('), reason: 'a vanished session is dropped');
 
     final free = src.substring(src.indexOf('bool _autoCheckInFree() =>'));
-    for (final g in ['!_isLoading', '!_hasCheckedInToday', '!_isCheckingIn', '!_crediting']) {
+    for (final g in ['_screenFreeForSheet()', 'loading: _isLoading', 'checkingIn: _isCheckingIn', 'crediting: _crediting']) {
       expect(free.substring(0, free.indexOf(';')), contains(g));
     }
+    expect(free.substring(0, free.indexOf(';')), isNot(contains('_hasCheckedInToday')),
+        reason: 'no per-day gate: every solo session opens');
     final screen = src.substring(src.indexOf('bool _screenFreeForSheet() =>'));
     for (final g in [
       '?? AppLifecycleState.resumed',

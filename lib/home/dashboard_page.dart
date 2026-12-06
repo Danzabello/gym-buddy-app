@@ -3586,6 +3586,8 @@ class _DashboardPageState extends State<DashboardPage>
             return false;
           },
         );
+    // Finished (true) or cancelled (false): the session is over.
+    if (completed != null) _autoCheckIn.sessionEnded();
     if (completed == false && mounted) await _loadStreakData();
   }
 
@@ -3643,14 +3645,13 @@ class _DashboardPageState extends State<DashboardPage>
       !_planWaiter.waiting &&
       !_isBreakDialogOpen;
 
-  /// The auto-open may start: a free screen, today not checked in, the first
-  /// load done, and no check-in starting or being credited.
-  bool _autoCheckInFree() =>
-      _screenFreeForSheet() &&
-      !_isLoading &&
-      !_hasCheckedInToday &&
-      !_isCheckingIn &&
-      !_crediting;
+  /// The auto-open may start (autoCheckInFree): no per-day check, so a later
+  /// session the same day opens at its goal too.
+  bool _autoCheckInFree() => autoCheckInFree(
+        screenFree: _screenFreeForSheet(),
+        loading: _isLoading,
+        checkingIn: _isCheckingIn,
+        crediting: _crediting);
 
   /// A live buddy workout involving this user may have no local session
   /// (setBuddyReady only creates one for the tapper). Create one anchored
@@ -4141,6 +4142,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     // A cancelled workout reloads here; a finished one refreshes from
     // onCheckInComplete, which is still running when the sheet closes.
+    if (completed != null) _autoCheckIn.sessionEnded();
     if (completed == false && mounted) {
       await _loadStreakData();
     }

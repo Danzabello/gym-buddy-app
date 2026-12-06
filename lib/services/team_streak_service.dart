@@ -196,6 +196,19 @@ String? finishNoopMessage(Map<String, dynamic> res) => switch (res['result']) {
       _ => null,
     };
 
+/// A later solo session on a day already checked in: nothing new to credit
+/// (the server's per-day unique key would make it a no-op, so it is not
+/// asked), but the card still shows, with today's longest streak and no tick.
+Map<String, dynamic> repeatCheckInResult(List<TeamStreak> streaks) => {
+      'success': true,
+      'teams_updated': 0,
+      'partner_bonus_earned': false,
+      'streak': streaks.isEmpty
+          ? null
+          : streaks.map((s) => s.currentStreak).reduce((a, b) => a > b ? a : b),
+      'streak_before': null,
+    };
+
 /// The celebration flame's numbers from a finish_checkin_session result
 /// [res]: the longest active streak (`streak`), and its count before this
 /// check-in (`before`) from [before] (streak id to current_streak, read before
@@ -454,7 +467,7 @@ class TeamStreakService {
       );
       
       if (alreadyCheckedIn) {
-        return {'success': false, 'message': 'Already checked in today!'};
+        return repeatCheckInResult(streaks);
       }
 
       // ✅ NEW: Log workout if template provided
