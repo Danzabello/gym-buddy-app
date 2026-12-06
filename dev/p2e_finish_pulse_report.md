@@ -70,16 +70,23 @@ The sheet is `CheckInSheetView`: a clipped `Container` (radius 24) over a `Stack
 
 Nothing scrolled. It is shown with `showModalBottomSheet(isScrollControlled: true)`, so its height is capped at the screen.
 
-The bottom first gets cut off (the AI note's bottom past the screen edge, and a column overflow):
+Where the bottom gets cut off (the AI note's bottom past the screen edge, and a column overflow), on the old sheet (52ff04d). Two fonts were measured:
+- **Roboto:** the Android default. The app bundles no font, so this was loaded from the Flutter SDK.
+- **Test font:** the widget-test font, whose glyphs are a full em wide. It is a worst case.
 
-| Text | 320 x 568 | 412 x 915 |
-|---|---|---|
-| 1x | cut, 60 px | fits |
-| 1.5x | cut, 196 px | fits |
-| 2x | cut, 352 px | fits (sheet top at 61 px) |
-| 3x | cut, 774 px | cut, 284 px |
+| Text | 320 x 568, Roboto | 412 x 915, Roboto | 320 x 568, test font | 412 x 915, test font |
+|---|---|---|---|---|
+| 1x | cut, 28 px | fits | cut, 60 px | fits |
+| 1.15x | cut, 45 px | fits | cut, 100 px | fits |
+| 1.5x | cut, 82 px | fits | cut, 196 px | fits |
+| 2x | cut, 164 px | fits | cut, 352 px | fits |
+| 3x | cut, 488 px | fits | cut, 774 px | cut, 284 px |
 
-There were three more overflows inside the sheet:
+So in Roboto, a small phone already loses 28 px at 1x, and a normal phone fits even at 3x. The normal phone fit at 3x only because the Coach Max line was silently clipped.
+
+With the new sheet in Roboto, nothing overflows at any of these scales. It scrolls on 320 x 568 at every scale (28 px at 1x). On 412 x 915 it scrolls only at 3x, by 73 px, because the bubble now grows to show its whole line.
+
+There were three more overflows inside the sheet (test font; in Roboto only at 3x on 320 x 568):
 - **Finish label:** "Finish workout" overflowed the button from 1.3x (320) and 2x (412).
 - **Coach Max bubble:** it overflowed its fixed 62 px from 2x. Its line was also clipped silently, without an error, from about 1.15x.
 - **Ring centre:** the digits and caption overflowed the 176 px ring by 9 px at 3x.
@@ -91,7 +98,7 @@ There were three more overflows inside the sheet:
 - **Finish stays in view:** when its own place is out of view, it is shifted by a translate onto the nearer edge of the scroll area, `kFinishEdge` (18 px) inside it, which is more than the glow's 14 px reach.
   - While held, a band of `cardBackground` sits behind it, under the glow, with a short fade on the open side. Content scrolls away beneath it.
   - It returns to its own place as that place scrolls into view.
-- **Footer:** Finish and its footer (the timer note, Cancel and the AI note) are one stack with Finish painted last. When the footer is taller than the scroll area (3x on 320 x 568: 782 px against 538 px), Finish is held at the top edge and the footer scrolls under it.
+- **Footer:** Finish and its footer (the timer note, Cancel and the AI note) are one stack with Finish painted last. When the footer is taller than the scroll area (3x on 320 x 568 in the test font: 782 px against 538 px), Finish is held at the top edge and the footer scrolls under it.
   - The stack hit-tests its children outside its own box, so a shifted Finish takes taps.
   - Screen readers still read in place: Finish, Cancel, then the AI note last.
 - **Coach Max bubble:** `max(62, padding + label + two lines at the text scale)`, which is exactly 62 at 1x. The "COACH MAX" label scales down if it is too wide.
@@ -103,7 +110,7 @@ There were three more overflows inside the sheet:
 
 - **Normal phone:** with Finish held in place, nothing changes. Three goldens recorded from the old code (52ff04d) still match pixel for pixel: in progress, goal, and goal with Remove animations. The goldens use the test font; the real font gets the same constraints at 1x, so it lays out the same.
 - **Paint order:** Finish now paints above its footer. During a pulse the glow's outer edge, the last 4 px of its 14 px reach, can tint the top of the timer note's line box. Before, the note drew over the glow.
-- **320 x 568 at 1x:** the sheet now scrolls by 60 px instead of cutting those 60 px off. Finish stays in its own place there.
+- **320 x 568 at 1x:** the sheet now scrolls by 28 px in Roboto (60 px in the test font) instead of cutting that much off. Finish stays in its own place there.
 
 ### Checks
 
@@ -118,13 +125,15 @@ There were three more overflows inside the sheet:
   - Cancel can be scrolled into view clear of Finish and tapped;
   - back at the top, Finish is still on screen;
 - held at the bottom edge: the band shows and Finish sits 18 px from the edge;
+- held at the top edge over its footer (3x on 320 x 568, scrolled to the end): the band shows, and a tap lands on Finish, not on the footer under it;
+- every size case also taps Finish at the end of the scroll. Without the stack's loose hit test, the held-at-the-bottom tap fails.
 - at 3x, the glow's reach stays inside the scroll area and the sheet: held, part-scrolled and at the end.
 
 Two older checks were rewritten to test what they mean:
 - **AI note:** it is last in screen-reader traversal order, and nothing above it has an opacity below 1. The scroll view's overscroll stretch is a transform, not a fade.
 - **Glow at 3x:** it stays inside the scroll area. The scroll view adds its own edge clip, so "one clip only" no longer held.
 
-`flutter analyze` is clean, `flutter test` passed 1200, and the palette audit is unchanged at 0 / 23 / 38 / 202.
+`flutter analyze` is clean, `flutter test` passed 1201, and the palette audit is unchanged at 0 / 23 / 38 / 202.
 
 ### Phone check (owner)
 

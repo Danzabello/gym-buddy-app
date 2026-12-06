@@ -133,6 +133,9 @@ void main() {
         onScreen();
         expect(t.getRect(find.text(kCoachMaxAiNote)).bottom,
             lessThanOrEqualTo(view.bottom));
+        await t.tap(find.text('Finish workout'));
+        await t.pump();
+        expect(finishes, 2, reason: 'tappable at the end too, held or in place');
 
         // Cancel can be brought into view clear of Finish and tapped.
         await t.runAsync(() => Scrollable.ensureVisible(
@@ -156,6 +159,24 @@ void main() {
       });
     }
   }
+
+  testWidgets('held at the top edge over its footer: on top and tappable',
+      (t) async {
+    await pumpSheet(t, size: const Size(320, 568), text: 3);
+    await t.drag(find.byType(Scrollable), const Offset(0, -3000));
+    await settle(t);
+    final b = t.getRect(finishButton);
+    final v = t.getRect(find.byType(Scrollable));
+    expect(b.top - v.top, closeTo(kFinishEdge, 0.5), reason: 'held at the top');
+    expect(band, findsOneWidget);
+    // The hit lands on Finish, not on the footer text scrolled under it.
+    finishes = 0;
+    cancels = 0;
+    await t.tapAt(b.center);
+    await t.pump();
+    expect(finishes, 1);
+    expect(cancels, 0);
+  });
 
   testWidgets('held at the bottom edge: a band behind it, and taps still land',
       (t) async {
