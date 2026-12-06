@@ -176,6 +176,44 @@ void main() {
     );
   });
 
+  testWidgets('a tap during the ring draw-in: the pulse never starts', (t) async {
+    finishes = 0;
+    await pumpSheet(
+      t,
+      elapsed: const Duration(minutes: 35),
+      settle: const Duration(milliseconds: 100),
+    );
+    expect(glowOpacity(t), 0, reason: 'still drawing the ring in');
+    await t.tap(find.text('Finish workout'));
+    await frames(t, const Duration(seconds: 1));
+    expect(finishes, 1);
+    expect(glowOpacity(t), 0);
+    expect(flash(t), 0);
+  });
+
+  testWidgets('Remove animations turned on mid-pulse snaps it; off again does not replay',
+      (t) async {
+    await pumpSheet(t, elapsed: const Duration(minutes: 35));
+    expect(glowOpacity(t), greaterThan(0.3));
+    await pumpSheet(
+      t,
+      elapsed: const Duration(minutes: 35),
+      reduce: true,
+      settle: const Duration(milliseconds: 32),
+    );
+    expect(outline, findsOneWidget);
+    expect(find.text('Goal reached'), findsOneWidget);
+    expect(glow, findsNothing);
+    await pumpSheet(
+      t,
+      elapsed: const Duration(minutes: 36),
+      settle: const Duration(milliseconds: 500),
+    );
+    expect(outline, findsNothing);
+    expect(glowOpacity(t), kFinishRestOpacity, reason: 'the steady halo, no replay');
+    expect(flash(t), 1);
+  });
+
   testWidgets('Remove animations: outline and label, nothing ticks', (t) async {
     final e = await pumpSheet(
       t,

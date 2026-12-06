@@ -29,17 +29,19 @@ All in `lib/widgets/workout_checkin_sheet.dart`:
 
 ## Checks
 
-`test/finish_pulse_test.dart` (8 tests):
+`test/finish_pulse_test.dart` (10 tests):
 - the curve has three glows, then the halo;
 - opened past the goal: the pulse and the ring flash start;
 - before the goal, nothing starts; at the goal, both start;
 - three pulses while open, then steady; later ticks never replay; a new open plays again;
 - a tap stops the pulse, clears the halo, and the button rect does not move;
+- a tap during the 600 ms ring draw-in: the pulse never starts (this test fails if `_stopPulse` does not set the once flag);
+- Remove animations turned on mid-pulse shows the outline and label; turned off again it shows the steady halo with no replay;
 - Remove animations at the goal: outline and label, no glow and no flash, no new frame callback;
 - Remove animations opened past the goal: the same;
 - at 3x text, the glow's full reach stays inside the sheet, and the sheet's own edge is the only clip above it.
 
-`flutter analyze` is clean, `flutter test` passed 1187, and the palette audit is unchanged at 0 / 23 / 38 / 202.
+`flutter analyze` is clean, `flutter test` passed 1189, and the palette audit is unchanged at 0 / 23 / 38 / 202.
 
 ## Found, not changed
 
