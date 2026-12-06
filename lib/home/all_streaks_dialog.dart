@@ -138,18 +138,12 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
             _streaks = updated;
           }
         });
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Renamed to "$newName"'),
-          backgroundColor: AppColors.of(context).success,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8)),
-        ));
+        showClayToast(context, StatusKind.success, 'Renamed to "$newName"');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to rename')));
+        showClayToast(context, StatusKind.danger,
+            'Could not rename the streak. Try again.');
       }
     }
   }
@@ -406,7 +400,7 @@ class _AllStreaksDialogState extends State<_AllStreaksDialog> {
                     letterSpacing: -0.5,
                     color: isComplete
                         ? appColors.success
-                        : appColors.warn),
+                        : Theme.of(context).colorScheme.onSurface),
               ),
               Text('day streak',
                   style: TextStyle(

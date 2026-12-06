@@ -22,13 +22,13 @@ class QuietCloseButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: c.claySurface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: c.cardBorder),
+          border: Border.all(color: c.claySurfaceLight),
         ),
         child: Center(
           child: Text('Close',
               style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   color: Theme.of(context).colorScheme.onSurface)),
         ),
       ),

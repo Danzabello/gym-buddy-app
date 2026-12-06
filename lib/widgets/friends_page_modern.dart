@@ -235,38 +235,21 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
     if (!mounted || !tabShown) return; // no snackbar over another tab
 
-    final appColors = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
 
     switch (result) {
       case NudgeResult.sent:
         HapticFeedback.mediumImpact();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Nudge sent to $name.'),
-          backgroundColor: appColors.successGreen,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10)),
-        ));
+        showClayToast(context, StatusKind.success, 'Nudge sent to $name.');
         break;
       case NudgeResult.alreadySent:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Already nudged $name today'),
-          backgroundColor: AppColors.of(context).subtleText,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10)),
-        ));
+        showClayToast(context, StatusKind.neutral, 'Already nudged $name today');
         break;
       case NudgeResult.tooEarly:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Too early to nudge — try after 10am'),
-          backgroundColor: palette.statusWarning,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(
+            context, StatusKind.warn, 'Too early to nudge — try after 10am');
         break;
       case NudgeResult.error:
-        showStatusToast(context, StatusKind.danger, 'Failed to send nudge');
+        showClayToast(context, StatusKind.danger, 'Failed to send nudge');
         break;
     }
   }
@@ -391,13 +374,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     setState(() => _removingFriendId = null);
     await _load();
     if (mounted && tabShown) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Removed $friendName'),
-        backgroundColor: appColors.successGreen,
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ));
+      showClayToast(context, StatusKind.success, 'Removed $friendName');
     }
   }
 
@@ -414,13 +391,13 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   Future<void> _shareInviteLink() async {
     HapticFeedback.mediumImpact();
-    showStatusToast(context, StatusKind.neutral, 'Generating invite link...',
+    showClayToast(context, StatusKind.neutral, 'Generating invite link...',
         busy: true, duration: const Duration(seconds: 10));
     final link = await InviteService().createInviteLink();
     if (!mounted || !tabShown) return; // no snackbar or share sheet over another tab
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (link == null) {
-      showStatusToast(
+      showClayToast(
           context, StatusKind.danger, 'Failed to generate link. Try again!');
       return;
     }
@@ -970,16 +947,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                           height: 36,
                           decoration: BoxDecoration(
                             color: hasNudged
-                                ? appColors.sectionBackground
+                                ? cs.primary.withValues(alpha: 0.12)
                                 : appColors.streakOrange
-                                    .withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(10),
+                                    .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                                 color: hasNudged
-                                    ? appColors.cardBorder
+                                    ? cs.primary.withValues(alpha: 0.45)
                                     : appColors.streakOrange
-                                        .withValues(alpha: 0.3),
-                                width: 0.5),
+                                        .withValues(alpha: 0.55)),
                           ),
                           child: Center(
                             child: isNudging
@@ -987,15 +963,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                                     width: 14,
                                     height: 14,
                                     child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                                        strokeWidth: 2.5,
                                         color: appColors.streakOrange))
                                 : Icon(
                                     hasNudged
-                                        ? Icons.check
-                                        : Icons.notifications_outlined,
-                                    size: 17,
+                                        ? Icons.check_circle_rounded
+                                        : Icons.notifications_rounded,
+                                    size: 18,
                                     color: hasNudged
-                                        ? appColors.subtleText
+                                        ? cs.primary
                                         : appColors.streakOrange,
                                   ),
                           ),
@@ -1156,12 +1132,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 void _openBuddyChat(BuildContext context, Map<String, dynamic> friend) {
   HapticFeedback.selectionClick();
   final name = friend['display_name'] as String? ?? 'Buddy';
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text('Chat with $name is coming soon.'),
-    behavior: SnackBarBehavior.floating,
-    backgroundColor: AppColors.of(context).subtleText,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-  ));
+  showClayToast(context, StatusKind.info, 'Chat with $name is coming soon.');
   // TODO: Navigator.push(context,
   //   MaterialPageRoute(builder: (_) => ChatPage(buddy: friend)));
 }
@@ -1231,10 +1202,15 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        // Inherits transparent bg + foreground from appBarTheme
+        // P2 Leftovers_Small 5: card surface, cream title.
+        backgroundColor: appColors.cardBackground,
+        foregroundColor: cs.onSurface,
+        surfaceTintColor: appColors.cardBackground,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        shape: Border(bottom: BorderSide(color: appColors.clayBg)),
         title: const Text('Message a buddy',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
       ),
       body: ListView(
         padding: const EdgeInsets.all(12),
@@ -1547,12 +1523,10 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     if (!mounted) return;
     setState(() => _sendingRequestTo = null);
 
-    final neutral = AppColors.of(context).subtleText;
-
     switch (result) {
       case FriendRequestResult.sent:
         HapticFeedback.mediumImpact();
-        showStatusToast(context, StatusKind.success, 'Friend request sent.',
+        showClayToast(context, StatusKind.success, 'Friend request sent.',
             icon: Icons.check_circle);
         _searchController.clear();
         setState(() => _searchResults = []);
@@ -1561,44 +1535,24 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
         if (mounted) AchievementToast.show(context, results);
         break;
       case FriendRequestResult.alreadyFriends:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text("You're already buddies with $displayName"),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, "You're already buddies with $displayName");
         break;
       case FriendRequestResult.requestPending:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Request already sent — waiting on them'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'Request already sent — waiting on them');
         break;
       case FriendRequestResult.theyRequestedYou:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('They already requested you — check your requests'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'They already requested you — check your requests');
         break;
       case FriendRequestResult.notSignedIn:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Sign in again to add buddies'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'Sign in again to add buddies');
         break;
       case FriendRequestResult.tooManyRequests:
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('Too many requests. Try again later.'),
-          backgroundColor: neutral,
-          behavior: SnackBarBehavior.floating,
-        ));
+        showClayToast(context, StatusKind.neutral, 'Too many requests. Try again later.');
         break;
       case FriendRequestResult.error:
         // Distinct from the informational cases above: this one means the
         // request did not land and retrying is worthwhile.
-        showStatusToast(
+        showClayToast(
             context, StatusKind.danger, 'Couldn\'t send request — try again');
         break;
     }
@@ -1612,7 +1566,7 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
 
     if (success) {
       HapticFeedback.heavyImpact();
-      showStatusToast(context, StatusKind.success, 'Buddy added.',
+      showClayToast(context, StatusKind.success, 'Buddy added.',
           icon: Icons.celebration);
       await _loadRequests();
       final results =

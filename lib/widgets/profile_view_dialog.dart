@@ -278,7 +278,8 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                 child: Row(children: [
                   Expanded(
                     child: _statTile(
-                      icon: '📅',
+                      icon: Icons.event_rounded,
+                      tint: cs.primary,
                       label: _isNewUser
                           ? 'Just joined'
                           : 'Avg check-ins',
@@ -290,7 +291,8 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: _statTile(
-                      icon: '💪',
+                      icon: Icons.fitness_center_rounded,
+                      tint: appColors.info,
                       label: 'Fitness level',
                       value: fitnessLevel,
                       appColors: appColors,
@@ -356,7 +358,8 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
   }
 
   Widget _statTile({
-    required String icon,
+    required IconData icon,
+    required Color tint,
     required String label,
     required String value,
     required AppColors appColors,
@@ -365,27 +368,26 @@ class _ProfileViewDialogState extends State<ProfileViewDialog> {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: appColors.sectionBackground,
+        color: appColors.clayBg,
         borderRadius: BorderRadius.circular(10),
-        border:
-            Border.all(color: appColors.cardBorder, width: 0.5),
+        border: Border.all(color: appColors.claySurface),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(icon, style: const TextStyle(fontSize: 16)),
-          const SizedBox(height: 4),
+          Icon(icon, size: 18, color: tint),
+          const SizedBox(height: 5),
           Text(label,
               style: TextStyle(
                   fontSize: 9,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
                   color: appColors.subtleText)),
           const SizedBox(height: 2),
           Text(value,
               style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   color: cs.onSurface)),
         ],
       ),
