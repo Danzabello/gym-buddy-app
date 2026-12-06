@@ -33,6 +33,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+# Golden test failure images (written only when a golden test fails)
+/test/failures/
 
 # Symbolication related
 app.*.symbols
