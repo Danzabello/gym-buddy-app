@@ -217,32 +217,37 @@ void main() {
       t.getRect(note).top,
       greaterThan(t.getRect(find.text('Cancel Workout')).bottom),
     );
-    final texts = find.descendant(
-      of: find.byType(CheckInSheetView),
-      matching: find.byType(Text),
+    // Last in screen-reader order (Finish paints over its footer, so it is
+    // later in the tree, but it reads in place, above the note).
+    final labels = <String>[];
+    void walk(SemanticsNode n) {
+      if (n.label.isNotEmpty) labels.add(n.label);
+      n
+          .debugListChildrenInOrder(DebugSemanticsDumpOrder.traversalOrder)
+          .forEach(walk);
+    }
+
+    walk(
+      RendererBinding.instance.renderViews.first.owner!.semanticsOwner!
+          .rootSemanticsNode!,
     );
-    expect((texts.evaluate().last.widget as Text).data, kCoachMaxAiNote);
+    expect(labels.last, kCoachMaxAiNote);
+    expect(
+      labels.indexWhere((l) => l.contains('Finish workout')),
+      lessThan(labels.indexWhere((l) => l.contains('Cancel Workout'))),
+    );
     final style = t.widget<Text>(note).style!;
     expect(style.color, c.subtleText);
     expect(style.fontSize, 10.5);
     expect(style.fontWeight, FontWeight.w700);
-    for (final fade in [Opacity, FadeTransition, AnimatedBuilder]) {
-      expect(
-        find
-            .ancestor(of: note, matching: find.byType(fade))
-            .evaluate()
-            .where(
-              (e) => find
-                  .ancestor(
-                    of: find.byWidget(e.widget),
-                    matching: find.byType(CheckInSheetView),
-                  )
-                  .evaluate()
-                  .isNotEmpty,
-            ),
-        isEmpty,
-        reason: '$fade above the note',
-      );
+    // Nothing between the note and the sheet fades it. (The scroll view's
+    // overscroll stretch is a transform, not a fade, so it does not count.)
+    final sheet = t.renderObject(find.byType(CheckInSheetView));
+    for (RenderObject? r = t.renderObject(note); r != sheet; r = r!.parent) {
+      if (r is RenderOpacity) expect(r.opacity, 1, reason: 'Opacity above the note');
+      if (r is RenderAnimatedOpacity) {
+        expect(r.opacity.value, 1, reason: 'a fade above the note');
+      }
     }
     expect(t.getSemantics(note).label, kCoachMaxAiNote);
     semantics.dispose();

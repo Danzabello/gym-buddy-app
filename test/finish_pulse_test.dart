@@ -258,9 +258,7 @@ void main() {
     t,
   ) async {
     await pumpSheet(t, elapsed: const Duration(minutes: 35), text: 3);
-    // The sheet overflows its column at 2x text and up (it did before this
-    // change too); only the glow is checked here.
-    t.takeException();
+    expect(t.takeException(), isNull, reason: 'the sheet scrolls, no overflow');
     final button = t.getRect(
       find.ancestor(
         of: find.text('Finish workout'),
@@ -271,19 +269,11 @@ void main() {
     final reach = button.inflate(kFinishGlowSpread + kFinishGlowBlur);
     expect(reach.left, greaterThanOrEqualTo(sheet.left));
     expect(reach.right, lessThanOrEqualTo(sheet.right));
-    // The only clip above the glow is the sheet's own rounded edge.
-    expect(
-      find.ancestor(
-        of: glow,
-        matching: find.byWidgetPredicate(
-          (w) => w is ClipRect || w is ClipRRect || w is ClipPath,
-        ),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.ancestor(of: glow, matching: find.byType(CheckInSheetView)),
-      findsOneWidget,
-    );
+    // The scroll area clips at its edges: the glow stays inside it too.
+    final view = t.getRect(find.byType(Scrollable));
+    expect(reach.top, greaterThanOrEqualTo(view.top));
+    expect(reach.bottom, lessThanOrEqualTo(view.bottom));
+    expect(reach.left, greaterThanOrEqualTo(view.left));
+    expect(reach.right, lessThanOrEqualTo(view.right));
   });
 }

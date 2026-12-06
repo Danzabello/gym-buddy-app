@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../pages/schedule_deps.dart';
@@ -544,11 +545,20 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
   final _sheetKey = GlobalKey();
   final _ringKey = GlobalKey();
 
+  /// The sheet scrolls when it does not fit (large text, small screens).
+  /// Finish never leaves the view: [_pin] shifts it onto the nearer edge of
+  /// the scroll area while its own place is out of view.
+  final _scroll = ScrollController();
+  final _scrollKey = GlobalKey();
+  final _finishKey = GlobalKey();
+  final _pin = ValueNotifier<double>(0);
+
   @override
   void initState() {
     super.initState();
     widget.elapsed.addListener(_onTick);
     _float.repeat(reverse: true);
+    _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
     _askCoins();
   }
@@ -605,6 +615,8 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
       c.dispose();
     }
     _rippleCenter.dispose();
+    _scroll.dispose();
+    _pin.dispose();
     super.dispose();
   }
 
@@ -698,6 +710,26 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     );
   }
 
+  void _onScroll() {
+    _measureRing(Duration.zero);
+    _measurePin();
+  }
+
+  /// How far Finish is shifted from its own place to stay [kFinishEdge] px
+  /// inside the scroll area: 0 whenever its place is in view, which is always
+  /// when the sheet fits.
+  void _measurePin() {
+    if (!mounted) return;
+    final view = _scrollKey.currentContext?.findRenderObject() as RenderBox?;
+    final own = _finishKey.currentContext?.findRenderObject() as RenderBox?;
+    if (view == null || own == null || !view.attached || !own.attached) return;
+    // The keyed box sits outside the shift, so this is Finish's own place.
+    final top = own.localToGlobal(Offset.zero, ancestor: view).dy;
+    final lowest = view.size.height - kFinishEdge - own.size.height;
+    final at = top > lowest ? lowest : max(top, min(kFinishEdge, lowest));
+    _pin.value = at - top;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -708,6 +740,7 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     MediaQuery.sizeOf(context);
     MediaQuery.textScalerOf(context);
     WidgetsBinding.instance.addPostFrameCallback(_measureRing);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measurePin());
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -733,12 +766,14 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
           ),
           SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // The handle stays put, so a drag on it still closes the
+                // sheet when the rest scrolls.
+                Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 14),
+                  child: Container(
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
@@ -746,95 +781,188 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  _coachRow(c, onSurface),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        workoutTypeIcon(type),
-                        size: 16,
-                        color: c.subtleText,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          type.isEmpty ? 'WORKOUT' : type.toUpperCase(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1,
-                            color: c.subtleText,
+                ),
+                // As tall as its content when that fits, so nothing moves
+                // and nothing scrolls; otherwise it fills the rest.
+                Flexible(
+                  child: SingleChildScrollView(
+                    key: _scrollKey,
+                    controller: _scroll,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _coachRow(c, onSurface),
+                          const SizedBox(height: 16),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                workoutTypeIcon(type),
+                                size: 16,
+                                color: c.subtleText,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  type.isEmpty ? 'WORKOUT' : type.toUpperCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1,
+                                    color: c.subtleText,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
+                          const SizedBox(height: 10),
+                          _ring(c, onSurface),
+                          const SizedBox(height: 14),
+                          _tiles(c, onSurface),
+                          const SizedBox(height: 14),
+                          if (_reduce && _reached) ...[
+                            Text(
+                              'Goal reached',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: c.success,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                          // Finish paints over its footer, so when it is held
+                          // in view the footer scrolls away beneath it.
+                          _HitAllStack(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: kFinishHeight + 10,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Timer runs in background. Close this and continue using the app!',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: c.subtleText,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: widget.onCancel,
+                                      child: Text(
+                                        'Cancel Workout',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: c.subtleText,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Container(
+                                      height: 1,
+                                      width: double.infinity,
+                                      color: c.claySurfaceLight,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    // Last in reading order, so screen readers reach it last.
+                                    Text(
+                                      kCoachMaxAiNote,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.3,
+                                        color: c.subtleText,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                child: _pinned(
+                                  c,
+                                  _FinishButton(
+                                    enabled: _reached && !widget.completing,
+                                    busy: widget.completing,
+                                    onPressed: () {
+                                      _stopPulse();
+                                      widget.onFinish();
+                                    },
+                                    glow: !_reduce && _reached ? _pulse : null,
+                                    outline: _reduce && _reached,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _ring(c, onSurface),
-                  const SizedBox(height: 14),
-                  _tiles(c, onSurface),
-                  const SizedBox(height: 14),
-                  if (_reduce && _reached) ...[
-                    Text(
-                      'Goal reached',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: c.success,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                  ],
-                  _FinishButton(
-                    enabled: _reached && !widget.completing,
-                    busy: widget.completing,
-                    onPressed: () {
-                      _stopPulse();
-                      widget.onFinish();
-                    },
-                    glow: !_reduce && _reached ? _pulse : null,
-                    outline: _reduce && _reached,
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Timer runs in background. Close this and continue using the app!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11.5, color: c.subtleText),
-                  ),
-                  TextButton(
-                    onPressed: widget.onCancel,
-                    child: Text(
-                      'Cancel Workout',
-                      style: TextStyle(fontSize: 13, color: c.subtleText),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    height: 1,
-                    width: double.infinity,
-                    color: c.claySurfaceLight,
-                  ),
-                  const SizedBox(height: 8),
-                  // Last in the sheet, so screen readers reach it last.
-                  Text(
-                    kCoachMaxAiNote,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.3,
-                      color: c.subtleText,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Finish at its own place, shifted by [_pin] when that is out of view.
+  /// While it is held at an edge, a band of the sheet colour sits behind it
+  /// (under the glow) so the content scrolls away beneath it.
+  Widget _pinned(AppColors c, Widget finish) {
+    return ValueListenableBuilder<double>(
+      valueListenable: _pin,
+      child: finish,
+      // Keyed here: the shift is this box's own transform, so its position
+      // in the sheet is Finish's own place.
+      builder: (context, pin, finish) => Transform.translate(
+        key: _finishKey,
+        offset: Offset(0, pin),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            if (pin != 0)
+              Positioned(
+                left: -18,
+                right: -18,
+                top: pin < 0 ? -14 : -kFinishEdge,
+                bottom: pin < 0 ? -kFinishEdge : -14,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    key: const ValueKey('checkin-finish-band'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: pin < 0
+                            ? Alignment.topCenter
+                            : Alignment.bottomCenter,
+                        end: pin < 0
+                            ? Alignment.bottomCenter
+                            : Alignment.topCenter,
+                        colors: [
+                          c.cardBackground.withValues(alpha: 0),
+                          c.cardBackground,
+                        ],
+                        stops: const [0, 0.2],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            finish!,
+          ],
+        ),
       ),
     );
   }
@@ -895,49 +1023,59 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
           ),
           FadeTransition(
             opacity: _openCurve,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Only the digits listen to the clock; a tick repaints this box.
-                RepaintBoundary(
-                  child: ValueListenableBuilder<Duration?>(
-                    valueListenable: widget.elapsed,
-                    builder: (context, e, _) {
-                      final d = e ?? Duration.zero;
-                      // Scales down inside the ring for long sessions.
-                      return SizedBox(
-                        width: 176 - 2 * CheckInRingPainter.stroke - 8,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                d.inMinutes.toString().padLeft(2, '0'),
-                                style: digits,
+            // The timer and caption scale down only if taller than the ring.
+            child: ConstrainedBox(
+              constraints: BoxConstraints.loose(const Size.square(176)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Only the digits listen to the clock; a tick repaints this box.
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<Duration?>(
+                        valueListenable: widget.elapsed,
+                        builder: (context, e, _) {
+                          final d = e ?? Duration.zero;
+                          // Scales down inside the ring for long sessions.
+                          return SizedBox(
+                            width: 176 - 2 * CheckInRingPainter.stroke - 8,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    d.inMinutes.toString().padLeft(2, '0'),
+                                    style: digits,
+                                  ),
+                                  FadeTransition(
+                                    opacity: _colonOpacity,
+                                    child: Text(':', style: digits),
+                                  ),
+                                  Text(
+                                    (d.inSeconds % 60).toString().padLeft(
+                                      2,
+                                      '0',
+                                    ),
+                                    style: digits,
+                                  ),
+                                ],
                               ),
-                              FadeTransition(
-                                opacity: _colonOpacity,
-                                child: Text(':', style: digits),
-                              ),
-                              Text(
-                                (d.inSeconds % 60).toString().padLeft(2, '0'),
-                                style: digits,
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Text(
+                      _reached
+                          ? 'goal reached'
+                          : 'of ${widget.goalMinutes} min goal',
+                      style: TextStyle(fontSize: 12, color: c.subtleText),
+                    ),
+                  ],
                 ),
-                Text(
-                  _reached
-                      ? 'goal reached'
-                      : 'of ${widget.goalMinutes} min goal',
-                  style: TextStyle(fontSize: 12, color: c.subtleText),
-                ),
-              ],
+              ),
             ),
           ),
         ],
@@ -1016,8 +1154,14 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
   /// speech bubble. The bubble's height is fixed, so a new line never moves
   /// the layout.
   Widget _coachRow(AppColors c, Color onSurface) {
+    // 62 at 1x; taller with larger text so the label and two lines fit.
+    final ts = MediaQuery.textScalerOf(context);
+    final height = max(
+      62.0,
+      (20 + ts.scale(11) + 1 + 2 * ts.scale(13) * 1.15).ceilToDouble(),
+    );
     return SizedBox(
-      height: 62,
+      height: height,
       child: Row(
         children: [
           AnimatedBuilder(
@@ -1050,7 +1194,7 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
           const SizedBox(width: 10),
           Expanded(
             child: Container(
-              height: 62,
+              height: height,
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
               decoration: BoxDecoration(
                 color: c.claySurface,
@@ -1065,14 +1209,18 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'COACH MAX',
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.0,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                      color: c.subtleText,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'COACH MAX',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.0,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                        color: c.subtleText,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 1),
@@ -1347,6 +1495,12 @@ const kFinishGlowSpread = 10.0;
 const kFinishGlowBlur = 4.0;
 const kFinishRestOpacity = 0.3;
 
+const kFinishHeight = 54.0;
+
+/// How far a held Finish stays inside the scroll area's edge; more than the
+/// glow's reach ([kFinishGlowSpread] + [kFinishGlowBlur]), so it is never cut.
+const kFinishEdge = 18.0;
+
 /// The glow layer at pulse value [v] (0 to 1): how far it reaches past the
 /// button and its opacity. The pulses take the first 85%, the halo fades in
 /// over the rest.
@@ -1362,6 +1516,29 @@ const kFinishRestOpacity = 0.3;
   }
   final rest = ((v - pulses) / (1 - pulses)).clamp(0.0, 1.0);
   return (spread: 3, opacity: kFinishRestOpacity * rest);
+}
+
+/// A Stack whose children take taps outside its own box: a held Finish is
+/// shifted out of it to stay in view (see `_pinned`).
+class _HitAllStack extends Stack {
+  const _HitAllStack({required super.children})
+    : super(clipBehavior: Clip.none);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderHitAllStack(
+    alignment: alignment,
+    textDirection: textDirection ?? Directionality.maybeOf(context),
+    fit: fit,
+  );
+}
+
+class _RenderHitAllStack extends RenderStack {
+  _RenderHitAllStack({super.alignment, super.textDirection, super.fit})
+    : super(clipBehavior: Clip.none);
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      hitTestChildren(result, position: position);
 }
 
 /// Finish: the warm CTA, ink picked for the fill, dips to 96% while pressed.
@@ -1425,7 +1602,7 @@ class _FinishButtonState extends State<_FinishButton> {
                 onTap: widget.enabled ? widget.onPressed : null,
                 onHighlightChanged: (v) => setState(() => _pressed = v),
                 child: SizedBox(
-                  height: 54,
+                  height: kFinishHeight,
                   width: double.infinity,
                   child: Center(
                     child: widget.busy
@@ -1441,12 +1618,18 @@ class _FinishButtonState extends State<_FinishButton> {
                             children: [
                               Icon(Icons.flag_rounded, size: 20, color: ink),
                               const SizedBox(width: 8),
-                              Text(
-                                'Finish workout',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                  color: ink,
+                              // Scales down to fit at large text sizes.
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    'Finish workout',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: ink,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
