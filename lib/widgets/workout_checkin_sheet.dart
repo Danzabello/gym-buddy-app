@@ -476,6 +476,7 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
   bool _ready = false;
   bool _reached = false;
   bool _reduce = false;
+  bool _pulsed = false;
   String? _line;
 
   // One controller per effect. The goal moment is one effect: its parts run
@@ -496,10 +497,8 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     vsync: this,
     duration: const Duration(milliseconds: 1400),
   );
-  late final _glow = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
+  // The goal pulse on Finish, once per open (see finishGlowAt).
+  late final _pulse = AnimationController(vsync: this, duration: kFinishPulse);
   late final _flame = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1300),
@@ -533,6 +532,11 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
   late final _pop = CurvedAnimation(
     parent: _goal,
     curve: const Interval(0, 250 / 1400),
+  );
+  // The ring flash: the first 840 ms of the pulse.
+  late final _flash = CurvedAnimation(
+    parent: _pulse,
+    curve: Interval(0, 840 / kFinishPulse.inMilliseconds),
   );
 
   /// The ring's centre in the sheet, measured after layout, for the ripples.
@@ -575,6 +579,8 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     if (_reduce) {
       if (_open.isAnimating) _open.value = 1;
       if (_goal.isAnimating) _goal.value = 1;
+      if (_pulse.isAnimating) _pulse.value = 1;
+      if (_reached) _startPulse();
     }
     _absorb();
     _syncLoops();
@@ -595,7 +601,7 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
   void dispose() {
     widget.elapsed.removeListener(_onTick);
     WidgetsBinding.instance.removeObserver(this);
-    for (final c in [_open, _colon, _float, _goal, _glow, _flame, _breathe]) {
+    for (final c in [_open, _colon, _float, _goal, _pulse, _flame, _breathe]) {
       c.dispose();
     }
     _rippleCenter.dispose();
@@ -621,9 +627,18 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     if (!_ready) {
       _ready = true;
       _goal.value = reached ? 1 : 0;
-      _reduce ? _open.value = 1 : _open.forward(from: 0);
+      if (_reduce) {
+        _open.value = 1;
+        if (reached) _startPulse();
+      } else {
+        // Opened past the goal: the pulse waits for the ring to draw in.
+        _open.forward(from: 0).then((_) {
+          if (mounted && _reached) _startPulse();
+        });
+      }
     } else if (reached && !_reached) {
       _reduce ? _goal.value = 1 : _goal.forward(from: 0);
+      _startPulse();
       _askCoins(); // a buddy may have checked in meanwhile (+5)
     }
     _reached = reached;
@@ -652,7 +667,22 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     loop(_colon, !_reduce && _ready && !_reached, reverse: false);
     loop(_flame, !_reduce);
     loop(_breathe, !_reduce);
-    loop(_glow, !_reduce && _reached, reverse: false);
+  }
+
+  /// Plays the Finish pulse and the ring flash once per open. Under reduced
+  /// motion it goes straight to its end (nothing ticks).
+  void _startPulse() {
+    if (_pulsed) return;
+    _pulsed = true;
+    _reduce ? _pulse.value = 1 : _pulse.forward(from: 0);
+  }
+
+  /// A tap on Finish ends the pulse and its halo for this open.
+  void _stopPulse() {
+    _pulsed = true;
+    _pulse
+      ..stop()
+      ..value = 0;
   }
 
   void _measureRing(Duration _) {
@@ -748,11 +778,26 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                   const SizedBox(height: 14),
                   _tiles(c, onSurface),
                   const SizedBox(height: 14),
+                  if (_reduce && _reached) ...[
+                    Text(
+                      'Goal reached',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: c.success,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   _FinishButton(
                     enabled: _reached && !widget.completing,
                     busy: widget.completing,
-                    onPressed: widget.onFinish,
-                    glow: !_reduce && _reached ? _glow : null,
+                    onPressed: () {
+                      _stopPulse();
+                      widget.onFinish();
+                    },
+                    glow: !_reduce && _reached ? _pulse : null,
+                    outline: _reduce && _reached,
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -822,6 +867,7 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                   size: const Size.square(300),
                   painter: _BurstPainter(
                     t: _goal,
+                    flash: _flash,
                     sparks: [
                       c.warn,
                       c.success,
@@ -1035,7 +1081,9 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                       // The old line rises 6 px and fades out while the new
                       // one comes up from 8 px below, 250 ms in all.
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 250),
+                        duration: _reduce
+                            ? Duration.zero
+                            : const Duration(milliseconds: 250),
                         layoutBuilder: (current, previous) => Stack(
                           alignment: Alignment.topLeft,
                           children: [...previous, ?current],
@@ -1086,20 +1134,24 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
 /// the progress ring while it fades) and ten sparks bursting from radius 80
 /// to 135 while they shrink and fade. Paints nothing outside the moment.
 class _BurstPainter extends CustomPainter {
-  _BurstPainter({required this.t, required this.sparks, required this.pulse})
-    : super(repaint: t);
+  _BurstPainter({
+    required this.t,
+    required this.flash,
+    required this.sparks,
+    required this.pulse,
+  }) : super(repaint: Listenable.merge([t, flash]));
 
+  /// The goal moment (sparks); [flash] drives the ring flash.
   final Animation<double> t;
+  final Animation<double> flash;
   final List<Color> sparks;
   final Color pulse;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final v = t.value;
-    if (v <= 0 || v >= 1) return;
     final o = size.center(Offset.zero);
-    final p = (v / 0.6).clamp(0.0, 1.0);
-    if (p < 1) {
+    final p = flash.value;
+    if (p > 0 && p < 1) {
       final s = 0.92 + (1.3 - 0.92) * Curves.easeOut.transform(p);
       canvas.drawCircle(
         o,
@@ -1110,6 +1162,8 @@ class _BurstPainter extends CustomPainter {
           ..color = pulse.withValues(alpha: 1 - p),
       );
     }
+    final v = t.value;
+    if (v <= 0 || v >= 1) return;
     final q = Curves.easeOutCubic.transform((v / 0.7).clamp(0.0, 1.0));
     if (q < 1) {
       final r = 80 + (135 - 80) * q;
@@ -1124,7 +1178,10 @@ class _BurstPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BurstPainter old) =>
-      old.t != t || !listEquals(old.sparks, sparks) || old.pulse != pulse;
+      old.t != t ||
+      old.flash != flash ||
+      !listEquals(old.sparks, sparks) ||
+      old.pulse != pulse;
 }
 
 /// A check-in tile: clay fill, lit edge, icon, then [body] (value over
@@ -1281,6 +1338,32 @@ class CheckInRingPainter extends CustomPainter {
       old.success != success;
 }
 
+/// The Finish pulse at the goal: [kFinishPulses] glows over [kFinishPulse],
+/// each spreading [kFinishGlowSpread] px past the button as it fades, then a
+/// faint halo at [kFinishRestOpacity] that holds until Finish is tapped.
+const kFinishPulse = Duration(milliseconds: 2500);
+const kFinishPulses = 3;
+const kFinishGlowSpread = 10.0;
+const kFinishGlowBlur = 4.0;
+const kFinishRestOpacity = 0.3;
+
+/// The glow layer at pulse value [v] (0 to 1): how far it reaches past the
+/// button and its opacity. The pulses take the first 85%, the halo fades in
+/// over the rest.
+({double spread, double opacity}) finishGlowAt(double v) {
+  if (v <= 0) return (spread: 0, opacity: 0);
+  const pulses = 0.85;
+  if (v < pulses) {
+    final p = (v / pulses * kFinishPulses) % 1;
+    return (
+      spread: kFinishGlowSpread * Curves.easeOut.transform(p),
+      opacity: 0.55 * (1 - p),
+    );
+  }
+  final rest = ((v - pulses) / (1 - pulses)).clamp(0.0, 1.0);
+  return (spread: 3, opacity: kFinishRestOpacity * rest);
+}
+
 /// Finish: the warm CTA, ink picked for the fill, dips to 96% while pressed.
 class _FinishButton extends StatefulWidget {
   const _FinishButton({
@@ -1288,14 +1371,18 @@ class _FinishButton extends StatefulWidget {
     required this.busy,
     required this.onPressed,
     this.glow,
+    this.outline = false,
   });
 
   final bool enabled;
   final bool busy;
   final VoidCallback onPressed;
 
-  /// After the goal: a slow halo, the fill at 55% fading out over 10 px.
+  /// After the goal: the pulse, drawn on a layer behind the button.
   final Animation<double>? glow;
+
+  /// Reduced motion after the goal: a still outline instead of the pulse.
+  final bool outline;
 
   @override
   State<_FinishButton> createState() => _FinishButtonState();
@@ -1373,26 +1460,71 @@ class _FinishButtonState extends State<_FinishButton> {
       ),
     );
     final glow = widget.glow;
-    if (glow == null) return button;
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        key: const ValueKey('checkin-glow'),
-        animation: glow,
-        child: button,
-        builder: (context, child) => DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            boxShadow: [
-              BoxShadow(
-                color: fill.withValues(alpha: 0.55 * (1 - glow.value)),
-                spreadRadius: 10 * glow.value,
-                blurRadius: 6,
-              ),
-            ],
+    // One tree in every state, so the button never remounts mid-press. The
+    // layers sit outside its box and take no taps.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: glow == null
+                ? const SizedBox.shrink()
+                : RepaintBoundary(
+                    child: AnimatedBuilder(
+                      key: const ValueKey('checkin-glow'),
+                      animation: glow,
+                      builder: (context, _) {
+                        final g = finishGlowAt(glow.value);
+                        if (g.opacity <= 0) return const SizedBox.shrink();
+                        return LayoutBuilder(
+                          builder: (context, box) => Opacity(
+                            opacity: g.opacity,
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.diagonal3Values(
+                                1 + 2 * g.spread / box.maxWidth,
+                                1 + 2 * g.spread / box.maxHeight,
+                                1,
+                              ),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: fill,
+                                  borderRadius: radius,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: fill,
+                                      blurRadius: kFinishGlowBlur,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
           ),
-          child: child,
         ),
-      ),
+        Positioned.fill(
+          left: -5,
+          top: -5,
+          right: -5,
+          bottom: -5,
+          child: IgnorePointer(
+            child: widget.outline
+                ? DecoratedBox(
+                    key: const ValueKey('checkin-outline'),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(23),
+                      border: Border.all(color: fill, width: 2),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+        button,
+      ],
     );
   }
 }
