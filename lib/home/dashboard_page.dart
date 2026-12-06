@@ -3733,12 +3733,23 @@ class _DashboardPageState extends State<DashboardPage>
         if (_bannerBuddy != null)
           LiveEventToastCard(
             key: ValueKey(_bannerRequestId),
-            leading: ClipOval(
-              child: UserAvatar(
-                avatarId: _bannerBuddy!.avatarId ?? 'avatar_1',
-                size: 40,
-              ),
-            ),
+            leading: _bannerBuddy!.isCoachMax
+                ? Container(
+                    key: const ValueKey('bannerCoachMax'),
+                    width: 40,
+                    height: 40,
+                    decoration: coachMaxCircleDecoration(context),
+                    foregroundDecoration: coachMaxRingDecoration(context, 40),
+                    child: const ClipOval(
+                        child: AnimatedCoachMax(size: 40, animate: false)),
+                  )
+                : ClipOval(
+                    child: UserAvatar(
+                      avatarId: _bannerBuddy!.avatarId,
+                      name: _bannerBuddy!.displayName,
+                      size: 40,
+                    ),
+                  ),
             accentPrefix: _nicknames[_bannerBuddy!.userId]?.isNotEmpty == true
                 ? _nicknames[_bannerBuddy!.userId]!
                 : _bannerBuddy!.displayName,
