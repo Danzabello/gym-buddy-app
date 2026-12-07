@@ -176,6 +176,8 @@ class _DashboardPageState extends State<DashboardPage>
   final NudgeService _nudgeService = NudgeService();
   final _once = RunOnce();
   final _trayOnce = RunOnce();
+  /// A favourite tapped but not yet reloaded, by streak id.
+  final Map<String, bool> _favOverrides = {};
   // The custom sort tile closes the sort sheet. This State outlives the sheet,
   // so a fresh latch is made each time the sheet opens.
   var _sortCustomLatch = RunOnce();
@@ -1183,6 +1185,8 @@ class _DashboardPageState extends State<DashboardPage>
         },
         child: PageView.builder(
           controller: _carouselController,
+          // The favourite star's sparks fly past the 170px box.
+          clipBehavior: Clip.none,
           onPageChanged: (index) {
             final newIndex = index % displayItems.length;
 
@@ -1997,7 +2001,8 @@ class _DashboardPageState extends State<DashboardPage>
 
                   // ⭐ Favorite toggle (non-Coach Max, focused slot only)
                   if (!streak.isCoachMaxTeam && focused)
-                    Positioned(top: 0, right: 0, child: _starBadge(streak)),
+                    // 48px tap box, 32px badge where it always sat.
+                    Positioned(top: -8, right: -8, child: _starBadge(streak)),
 
                   // ✓ Team completed today
                   if (!streak.isCoachMaxTeam && streak.isCompleteToday)
@@ -2035,31 +2040,12 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  Widget _starBadge(TeamStreak streak) {
-    final c = AppColors.of(context);
-    final on = streak.isFavorite;
-    return GestureDetector(
-      onTap: () => _once.run(() => _toggleFavorite(streak)),
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            colors: on ? _grad(c.warn) : [c.claySurfaceLight, c.claySurface],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: c.clayShadow(inset: on),
-        ),
-        child: Icon(
-          on ? Icons.star_rounded : Icons.star_border_rounded,
-          size: 18,
-          color: on ? c.readableForeground(c.warn) : c.inkMuted,
-        ),
-      ),
-    );
-  }
+  Widget _starBadge(TeamStreak streak) => _FavStarBadge(
+        key: ValueKey('fav_star_${streak.id}'),
+        on: _favOverrides[streak.id] ?? streak.isFavorite,
+        gradOn: _grad(AppColors.of(context).warn),
+        onTap: () => _once.run(() => _toggleFavorite(streak)),
+      );
 
   Widget _doneBadge() {
     final c = AppColors.of(context);
@@ -4037,44 +4023,44 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
+  /// Flips the star at once (an override over the loaded value), saves in
+  /// the background, then refreshes without the skeleton.
   Future<void> _toggleFavorite(TeamStreak streak) async {
+    HapticFeedback.mediumImpact();
+    if (Supabase.instance.client.auth.currentUser == null) return;
+
+    final id = streak.id;
+    final value = !(_favOverrides[id] ?? streak.isFavorite);
+    setState(() => _favOverrides[id] = value);
+
     try {
-      HapticFeedback.mediumImpact();
-      
-      final userId = Supabase.instance.client.auth.currentUser?.id;
-      if (userId == null) return;
-      
-      // Toggle the favorite status
-      final newFavoriteStatus = !streak.isFavorite;
-      
       await Supabase.instance.client
           .from('team_streaks')
-          .update({'is_favorite': newFavoriteStatus})
-          .eq('id', streak.id);
-      
-      // Show feedback
-      if (mounted) {
-        showStatusToast(
-          context,
-          newFavoriteStatus ? StatusKind.warn : StatusKind.neutral,
-          newFavoriteStatus
-              ? '${streak.teamName} added to favorites.'
-              : '${streak.teamName} removed from favorites',
-          duration: const Duration(seconds: 2),
-        );
-      }
-      
-      // Reload data to reflect changes
-      await _loadStreakData();
-      
+          .update({'is_favorite': value})
+          .eq('id', id);
     } catch (e) {
       debugLog('❌ Error toggling favorite: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to update favorite')),
-        );
-      }
+      if (!mounted) return;
+      setState(() => _favOverrides.remove(id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to update favorite')),
+      );
+      return;
     }
+
+    // The save landed, so a failed reload is not a failed favourite.
+    try {
+      await _loadStreakData(showLoading: false, keepFocus: true);
+    } catch (e) {
+      debugLog('⚠️ Reload after favourite failed: $e');
+    }
+    if (!mounted) return;
+    // Dropped once the loaded row agrees; a reload that missed keeps it.
+    setState(() {
+      if (_allStreaks.any((s) => s.id == id && s.isFavorite == value)) {
+        _favOverrides.remove(id);
+      }
+    });
   }
 
   Future<void> _showBuddyProfile(TeamStreak streak, TeamMember buddy) {
@@ -4179,5 +4165,197 @@ class _DashboardPageState extends State<DashboardPage>
     if (completed == false && mounted) {
       await _loadStreakData();
     }
+  }
+}
+
+enum _StarMove { add, remove, fade }
+
+/// The favourite star on the focused wheel slot: the 32px clay badge in a
+/// 48px tap box. Turning on spins the star in and throws sparks; turning
+/// off shrinks it briefly; with Remove animations on it only fades. It moves
+/// on a change of [on] only, never on first build, scroll or rebuild.
+class _FavStarBadge extends StatefulWidget {
+  const _FavStarBadge({
+    super.key,
+    required this.on,
+    required this.gradOn,
+    required this.onTap,
+  });
+
+  final bool on;
+  final List<Color> gradOn;
+  final VoidCallback onTap;
+
+  @override
+  State<_FavStarBadge> createState() => _FavStarBadgeState();
+}
+
+class _FavStarBadgeState extends State<_FavStarBadge>
+    with TickerProviderStateMixin {
+  static const _ease = Cubic(0.2, 0.8, 0.2, 1);
+  static const _sparkMs = 530; // outer 0-520ms, inner 70-530ms
+
+  // Starts finished, so the first build shows the badge at rest.
+  late final _star = AnimationController(vsync: this, value: 1);
+  late final _sparks = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: _sparkMs));
+  var _move = _StarMove.add;
+  // How far the pose on screen was from the new move's start when a change
+  // cut in; it eases out over the move, so an interrupt never jumps.
+  var _cut = (scale: 0.0, turn: 0.0, opacity: 0.0);
+
+  static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+  static ({double scale, double turn, double opacity}) _pose(
+      _StarMove move, double p) {
+    switch (move) {
+      case _StarMove.add: // -70deg at 0.6, to 1.2 at 70%, to rest
+        final scale = p < 0.7
+            ? _lerp(0.6, 1.2, _ease.transform(p / 0.7))
+            : _lerp(1.2, 1.0, _ease.transform((p - 0.7) / 0.3));
+        final turn = _lerp(-70 * math.pi / 180, 0, _ease.transform(p));
+        return (scale: scale, turn: turn, opacity: 1.0);
+      case _StarMove.remove: // 1 to 0.85 to 1
+        final scale = p < 0.5
+            ? _lerp(1, 0.85, Curves.easeIn.transform(p / 0.5))
+            : _lerp(0.85, 1, Curves.easeIn.transform((p - 0.5) / 0.5));
+        return (scale: scale, turn: 0.0, opacity: 1.0);
+      case _StarMove.fade:
+        return (scale: 1.0, turn: 0.0, opacity: _lerp(0.4, 1, p));
+    }
+  }
+
+  @override
+  void didUpdateWidget(_FavStarBadge old) {
+    super.didUpdateWidget(old);
+    if (old.on == widget.on) return;
+    final now = _pose(_move, _star.value);
+    final running = _star.isAnimating;
+    _move = MediaQuery.disableAnimationsOf(context)
+        ? _StarMove.fade
+        : widget.on
+            ? _StarMove.add
+            : _StarMove.remove;
+    final start = _pose(_move, 0);
+    _cut = running
+        ? (
+            scale: now.scale - start.scale,
+            turn: now.turn - start.turn,
+            opacity: now.opacity - start.opacity,
+          )
+        : (scale: 0.0, turn: 0.0, opacity: 0.0);
+    _star.duration = Duration(
+        milliseconds: switch (_move) {
+      _StarMove.add => 320,
+      _StarMove.remove => 180,
+      _StarMove.fade => 100,
+    });
+    _star.forward(from: 0);
+    if (_move == _StarMove.add) _sparks.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _star.dispose();
+    _sparks.dispose();
+    super.dispose();
+  }
+
+  /// One spark at [deg] around the centre; [q] is its own 0-1 progress.
+  Widget _spark(double deg, double from, double to, double size, Color color,
+      double q) {
+    final e = _ease.transform(q);
+    final r = _lerp(from, to, e);
+    final a = deg * math.pi / 180;
+    return Transform.translate(
+      offset: Offset(math.cos(a) * r, math.sin(a) * r),
+      child: Transform.scale(
+        scale: _lerp(1, 0.2, e),
+        child: Opacity(
+          opacity: q < 0.6 ? 1 : (1 - q) / 0.4,
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    final on = widget.on;
+    final innerSpark = Color.lerp(c.warn, Colors.white, 0.5)!;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_star, _sparks]),
+          builder: (context, _) {
+            final p = _star.value;
+            final pose = _pose(_move, p);
+            final ms = _sparks.value * _sparkMs;
+            final outerQ = (ms / 520).clamp(0.0, 1.0);
+            final innerQ = ((ms - 70) / 460).clamp(0.0, 1.0);
+            return Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                // Behind the badge, so they burst out from under it.
+                if (_sparks.isAnimating)
+                  IgnorePointer(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        for (var i = 0; i < 6; i++)
+                          _spark(i * 60.0, 6, 38, 8, c.warn, outerQ),
+                        for (var i = 0; i < 6; i++)
+                          _spark(30 + i * 60.0, 4, 24, 5, innerSpark, innerQ),
+                      ],
+                    ),
+                  ),
+                Opacity(
+                  opacity: (pose.opacity + _cut.opacity * (1 - p))
+                      .clamp(0.0, 1.0),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: on
+                            ? widget.gradOn
+                            : [c.claySurfaceLight, c.claySurface],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      boxShadow: c.clayShadow(inset: on),
+                    ),
+                    child: Transform.rotate(
+                      angle: pose.turn + _cut.turn * (1 - p),
+                      child: Transform.scale(
+                        scale: pose.scale + _cut.scale * (1 - p),
+                        child: Icon(
+                          on ? Icons.star_rounded : Icons.star_border_rounded,
+                          size: 18,
+                          color:
+                              on ? c.readableForeground(c.warn) : c.inkMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
   }
 }
