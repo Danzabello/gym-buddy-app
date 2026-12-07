@@ -133,7 +133,7 @@ void main() {
     await g.arm('u', s);
     await t.pump(Duration.zero);
     g.sheetClosed();
-    expect(w.kept, isNotEmpty);
+    expect(w.kept, isNull, reason: 'closing the sheet persists nothing');
     g.sessionEnded(); // cancelled: the sheet deleted the row first
     expect(w.kept, isEmpty);
     g.dispose();

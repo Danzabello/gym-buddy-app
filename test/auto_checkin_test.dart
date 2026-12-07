@@ -64,11 +64,24 @@ void main() {
     await w.wait(const Duration(minutes: 5));
     g.poke();
     expect(w.opens, 1, reason: 'never twice');
-    expect(w.kept, isNotNull);
     g.dispose();
   });
 
-  testWidgets('goal passed in the background: nothing then, once on resume, not on later resumes', (t) async {
+  testWidgets('cold start at the goal: opens, also when an earlier run showed it', (t) async {
+    final w = _World(t);
+    final s = w.session(const Duration(minutes: 40));
+    for (var launch = 1; launch <= 2; launch++) {
+      final g = w.gate();
+      await g.arm('u', s);
+      await t.pump(Duration.zero);
+      expect(w.opens, launch);
+      g.sheetClosed();
+      g.dispose();
+    }
+    expect(w.kept, isNull, reason: 'seen is not persisted');
+  });
+
+  testWidgets('goal passed in the background: opens on return, and again on the next', (t) async {
     final w = _World(t);
     final g = w.gate();
     final s = w.session(const Duration(minutes: 20));
@@ -76,17 +89,18 @@ void main() {
     w.free = false; // backgrounded at the goal
     await w.wait(const Duration(minutes: 30));
     expect(w.opens, 0);
-    w.free = true; // resumed: Home re-reads the session and re-arms
-    await g.arm('u', s);
-    await t.pump(Duration.zero);
-    expect(w.opens, 1);
-    await g.arm('u', s);
-    await t.pump(Duration.zero);
-    expect(w.opens, 1);
+    for (var back = 1; back <= 2; back++) {
+      w.free = true;
+      g.returned();
+      await g.arm('u', s); // Home re-reads the session and re-arms
+      await t.pump(Duration.zero);
+      expect(w.opens, back);
+      g.sheetClosed();
+    }
     g.dispose();
   });
 
-  testWidgets('dismissed: no reopen by itself, not even after a relaunch', (t) async {
+  testWidgets('dismissed: stays away while the app stays in the foreground', (t) async {
     final w = _World(t);
     final s = w.session(const Duration(minutes: 29));
     final g = w.gate();
@@ -99,13 +113,56 @@ void main() {
     g.poke();
     expect(w.opens, 1);
     g.dispose();
+  });
+
+  testWidgets('started from the picker and closed past the goal: no reopen', (t) async {
+    final w = _World(t);
+    final g = w.gate();
+    final s = w.session(const Duration(minutes: 40));
+    g.sheetClosed(); // not armed yet
+    await g.arm('u', s); // what _afterSheet does next
+    g.sheetClosed();
+    await w.wait(const Duration(minutes: 1));
+    g.poke();
+    expect(w.opens, 0);
+    g.dispose();
+  });
+
+  testWidgets('finished: no open on return or relaunch, even with its row left', (t) async {
+    final w = _World(t);
+    final s = w.session(const Duration(minutes: 40));
+    final g = w.gate();
+    await g.arm('u', s);
+    await t.pump(Duration.zero);
+    expect(w.opens, 1);
+    final finished = g.finishedLocally('u', s, () async => throw Exception('offline'));
+    await finished;
+    g.returned();
+    g.poke(); // before the re-read lands
+    await g.arm('u', s);
+    await t.pump(Duration.zero);
+    expect(w.opens, 1);
+    await w.wait(const Duration(seconds: 2)); // the one delete retry
+    g.dispose();
 
     final relaunched = w.gate();
     await relaunched.arm('u', s);
     await t.pump(Duration.zero);
-    relaunched.poke();
     expect(w.opens, 1);
     relaunched.dispose();
+  });
+
+  testWidgets('before the goal: a start or a return opens nothing', (t) async {
+    final w = _World(t);
+    final g = w.gate();
+    final s = w.session(const Duration(minutes: 5));
+    await g.arm('u', s);
+    g.returned();
+    await g.arm('u', s);
+    await w.wait(const Duration(minutes: 1));
+    g.poke();
+    expect(w.opens, 0);
+    g.dispose();
   });
 
   testWidgets('opened by hand past the goal and closed: never opens by itself', (t) async {
@@ -154,12 +211,11 @@ void main() {
     w.shows = false;
     await g.arm('u', w.session(const Duration(minutes: 29)));
     await w.wait(const Duration(minutes: 1));
-    expect((w.opens, w.kept), (1, null));
+    expect(w.opens, 1);
     w.shows = true;
     g.poke();
     await t.pump(Duration.zero);
     expect(w.opens, 2);
-    expect(w.kept, isNotNull);
     g.dispose();
   });
 
@@ -232,6 +288,8 @@ void main() {
     expect(open, contains('checkInGoalAt(session) == null'));
     expect(open, contains('_screenFreeForSheet()'), reason: 're-checked after the read');
     expect(open, contains('_autoCheckIn.arm('), reason: 'a vanished session is dropped');
+    expect(src, contains('if (hiddenAt != null) _autoCheckIn.returned();'),
+        reason: 'only a real return from the background re-opens');
 
     final free = src.substring(src.indexOf('bool _autoCheckInFree() =>'));
     for (final g in ['_screenFreeForSheet()', 'loading: _isLoading', 'checkingIn: _isCheckingIn', 'crediting: _crediting']) {

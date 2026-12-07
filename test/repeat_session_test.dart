@@ -150,7 +150,7 @@ void main() {
     g.dispose();
   });
 
-  testWidgets('dismissed without finishing, relaunch: not again; a new session does', (t) async {
+  testWidgets('dismissed without finishing, relaunch: again; a new session does too', (t) async {
     final w = _World(t, DateTime.utc(2026, 12, 5, 9));
     var g = w.gate();
     final a = w.session('a', const Duration(minutes: 30));
@@ -162,13 +162,13 @@ void main() {
     g = w.gate(); // relaunch
     await g.arm('u', a);
     await t.pump(Duration.zero);
-    expect(w.opens, 1, reason: 'the dismissed session stays dismissed');
+    expect(w.opens, 2, reason: 'still unfinished, so a new start shows it again');
 
-    g.sessionEnded(); // then cancelled: the stale flag goes
+    g.sessionEnded(); // then cancelled
     expect(w.kept, isEmpty);
     await g.arm('u', w.session('b', const Duration(minutes: 30)));
     await t.pump(Duration.zero);
-    expect(w.opens, 2, reason: 'a new session opens');
+    expect(w.opens, 3, reason: 'a new session opens');
     g.dispose();
   });
 

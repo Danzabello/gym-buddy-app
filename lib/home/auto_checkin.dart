@@ -31,7 +31,8 @@ bool autoCheckInFree({
 }) => screenFree && !loading && !checkingIn && !crediting;
 
 /// Opens the check-in sheet by itself once a solo session reaches its goal,
-/// at most once per session.
+/// and again on every app start or return from the background until the
+/// session is finished: at most once per foreground.
 ///
 /// [arm] with the session (on load, on resume, after the sheet closes). A
 /// timer fires at the goal; [poke] retries whenever the screen may have freed
@@ -39,12 +40,12 @@ bool autoCheckInFree({
 /// [canOpen] says so (foreground, Home showing, nothing on top, not checked in,
 /// nothing in flight). A session counts as seen once it was opened by itself,
 /// or once the sheet closed at or after the goal ([sheetClosed]), so a
-/// dismissed sheet never comes back by itself. The seen session is kept in
-/// [store], so a relaunch does not reopen it either. The key is the
-/// session's own row id and start, so a new session is always eligible.
-/// [sessionEnded] clears the kept key once the session row is gone (a cancel,
-/// or a credit the server finished). A session finished on the client only
-/// goes through [finishedLocally]: it is marked done before its row is
+/// dismissed sheet stays away while the app stays in the foreground. Seen is
+/// memory only and [returned] forgets it. The key is the session's own row id
+/// and start, so a new session is always eligible. [sessionEnded] drops the
+/// session once its row is gone (a cancel, or a credit the server finished).
+/// A session finished on the client only goes through [finishedLocally]: it
+/// is marked done in [store] before its row is
 /// deleted, and a done session found again at [arm] (the app was killed
 /// before the delete) never opens; its orphan row is deleted instead.
 class AutoCheckIn {
@@ -81,16 +82,23 @@ class AutoCheckIn {
   DateTime? _goal;
   String? _seen;
   String? _done; // finished on the client, row delete not yet confirmed
-  bool _seenLoaded = false;
+  bool _doneLoaded = false;
   bool _opening = false;
   Timer? _timer;
 
-  /// Due: the armed session is past its goal and was not seen.
+  /// Due: the armed session is past its goal, not seen and not finished.
   @visibleForTesting
   bool get due {
     final goal = _goal;
-    return _key != null && goal != null && !now().isBefore(goal) && _key != _seen;
+    return _key != null &&
+        goal != null &&
+        !now().isBefore(goal) &&
+        _key != _seen &&
+        _key != _done;
   }
+
+  /// The app came back from the background: a dismissed sheet may open again.
+  void returned() => _seen = null;
 
   /// Takes [session] (null: none) for user [uid] and times the goal.
   Future<void> arm(String? uid, Map<String, dynamic>? session) async {
@@ -102,13 +110,11 @@ class AutoCheckIn {
       _goal = null;
       return;
     }
-    if (!_seenLoaded) {
-      _seenLoaded = true;
+    if (!_doneLoaded) {
+      _doneLoaded = true;
       final kept = await store.read();
       if (kept != null && kept.startsWith(_donePrefix)) {
-        _done = _seen = kept.substring(_donePrefix.length);
-      } else {
-        _seen = kept;
+        _done = kept.substring(_donePrefix.length);
       }
     }
     final key = _keyOf(uid, session!);
@@ -133,10 +139,7 @@ class AutoCheckIn {
     _opening = true;
     _seen = key; // before the await, so a second poke cannot open it again
     open().then((shown) {
-      if (shown) {
-        _done = null;
-        unawaited(store.write(key));
-      } else if (_seen == key) {
+      if (!shown && _seen == key) {
         _seen = null; // the screen changed under the read: try again later
       }
     }, onError: (Object _) {
@@ -145,18 +148,14 @@ class AutoCheckIn {
   }
 
   /// The sheet closed (opened by hand or by itself). Open at or after the
-  /// goal, the user has seen Finish: never open this session by itself again.
+  /// goal, the user has seen Finish: not again in this foreground.
   void sheetClosed() {
-    final key = _key;
-    if (key == null || !due) return;
-    _seen = key;
-    _done = null;
-    unawaited(store.write(key));
+    if (due) _seen = _key;
   }
 
   /// The armed session's row is gone (cancelled, or credited by the server,
-  /// which deletes it). This run never opens it again, and the kept key is
-  /// cleared, so nothing stale is left for the next launch.
+  /// which deletes it). It is disarmed, and any done mark is cleared, so
+  /// nothing stale is left for the next launch.
   void sessionEnded() {
     _seen = _key ?? _seen;
     _done = null;
@@ -214,7 +213,7 @@ class AutoCheckIn {
   }
 }
 
-/// Where the last seen session key is kept.
+/// Where the done mark of a session finished on the client is kept.
 class AutoCheckInStore {
   const AutoCheckInStore({required this.read, required this.write});
 

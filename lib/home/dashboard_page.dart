@@ -395,8 +395,9 @@ class _DashboardPageState extends State<DashboardPage>
         // do not wait for the next minute.
         CoachTipRotation.session.onResumed();
         _minute.value++;
-        // Recomputed from started_at: a goal passed in the background opens
-        // the sheet now, once.
+        // Back from the background (not just a notification shade): a session
+        // still unfinished past its goal opens its sheet again.
+        if (hiddenAt != null) _autoCheckIn.returned();
         unawaited(_armAutoCheckIn());
       },
     );
@@ -3635,7 +3636,8 @@ class _DashboardPageState extends State<DashboardPage>
   /// next one (or none) is armed.
   void _afterSheet() {
     _autoCheckIn.sheetClosed();
-    unawaited(_armAutoCheckIn());
+    // A session started from the picker is only armed by this read.
+    unawaited(_armAutoCheckIn().then((_) => _autoCheckIn.sheetClosed()));
   }
 
   Future<void> _armAutoCheckIn() async {
