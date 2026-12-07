@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../pages/schedule_deps.dart';
 import '../services/coin_service.dart';
+import 'coin_glyph.dart';
 import '../services/handshake_service.dart';
 import 'dart:async';
 import 'dart:math';
@@ -477,7 +478,9 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
   bool _ready = false;
   bool _reached = false;
   bool _reduce = false;
-  bool _pulsed = false;
+  bool _flashed = false;
+  bool _finishTapped = false;
+  bool _foreground = true;
   String? _line;
 
   // One controller per effect. The goal moment is one effect: its parts run
@@ -498,8 +501,13 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     vsync: this,
     duration: const Duration(milliseconds: 1400),
   );
-  // The goal pulse on Finish, once per open (see finishGlowAt).
-  late final _pulse = AnimationController(vsync: this, duration: kFinishPulse);
+  // The ring flash at the goal, once per open.
+  late final _flash = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 840),
+  );
+  // The looping Finish pulse; only built once there is something to pulse.
+  AnimationController? _pulse;
   late final _flame = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1300),
@@ -534,12 +542,6 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     parent: _goal,
     curve: const Interval(0, 250 / 1400),
   );
-  // The ring flash: the first 840 ms of the pulse.
-  late final _flash = CurvedAnimation(
-    parent: _pulse,
-    curve: Interval(0, 840 / kFinishPulse.inMilliseconds),
-  );
-
   /// The ring's centre in the sheet, measured after layout, for the ripples.
   final _rippleCenter = ValueNotifier<Offset?>(null);
   final _sheetKey = GlobalKey();
@@ -560,12 +562,22 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     _float.repeat(reverse: true);
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     _askCoins();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _askCoins();
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _askCoins();
+      // Back in view: from the first frame again, also after a Finish that
+      // did not go through.
+      if (!widget.completing) _finishTapped = false;
+      _pulse?.value = 0;
+    }
+    _syncPulse();
   }
 
   /// One background preview call, unless one started under
@@ -589,8 +601,8 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     if (_reduce) {
       if (_open.isAnimating) _open.value = 1;
       if (_goal.isAnimating) _goal.value = 1;
-      if (_pulse.isAnimating) _pulse.value = 1;
-      if (_reached) _startPulse();
+      if (_flash.isAnimating) _flash.value = 1;
+      if (_reached) _startFlash();
     }
     _absorb();
     _syncLoops();
@@ -611,7 +623,8 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
   void dispose() {
     widget.elapsed.removeListener(_onTick);
     WidgetsBinding.instance.removeObserver(this);
-    for (final c in [_open, _colon, _float, _goal, _pulse, _flame, _breathe]) {
+    _pulse?.dispose();
+    for (final c in [_open, _colon, _float, _goal, _flash, _flame, _breathe]) {
       c.dispose();
     }
     _rippleCenter.dispose();
@@ -641,16 +654,16 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
       _goal.value = reached ? 1 : 0;
       if (_reduce) {
         _open.value = 1;
-        if (reached) _startPulse();
+        if (reached) _startFlash();
       } else {
-        // Opened past the goal: the pulse waits for the ring to draw in.
+        // Opened past the goal: the flash waits for the ring to draw in.
         _open.forward(from: 0).then((_) {
-          if (mounted && _reached) _startPulse();
+          if (mounted && _reached) _startFlash();
         });
       }
     } else if (reached && !_reached) {
       _reduce ? _goal.value = 1 : _goal.forward(from: 0);
-      _startPulse();
+      _startFlash();
       _askCoins(); // a buddy may have checked in meanwhile (+5)
     }
     _reached = reached;
@@ -679,22 +692,40 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
     loop(_colon, !_reduce && _ready && !_reached, reverse: false);
     loop(_flame, !_reduce);
     loop(_breathe, !_reduce);
+    _syncPulse();
   }
 
-  /// Plays the Finish pulse and the ring flash once per open. Under reduced
-  /// motion it goes straight to its end (nothing ticks).
-  void _startPulse() {
-    if (_pulsed) return;
-    _pulsed = true;
-    _reduce ? _pulse.value = 1 : _pulse.forward(from: 0);
+  /// The Finish pulse runs while the goal is reached, the app is in the
+  /// foreground and Finish has not been tapped. Never under reduced motion.
+  void _syncPulse() {
+    final wanted = !_reduce && _reached;
+    if (wanted) {
+      _pulse ??= AnimationController(vsync: this, duration: kFinishPulse);
+    }
+    final pulse = _pulse;
+    if (pulse == null) return;
+    if (!wanted || !_foreground || _finishTapped) {
+      pulse.value = 0; // also stops it
+    } else if (!pulse.isAnimating) {
+      pulse.repeat();
+    }
   }
 
-  /// A tap on Finish ends the pulse and its halo for this open.
-  void _stopPulse() {
-    _pulsed = true;
-    _pulse
-      ..stop()
-      ..value = 0;
+  /// Plays the ring flash once per open. Under reduced motion it goes
+  /// straight to its end (nothing ticks).
+  void _startFlash() {
+    if (_flashed) return;
+    _flashed = true;
+    _reduce ? _flash.value = 1 : _flash.forward(from: 0);
+  }
+
+  /// A tap on Finish ends the pulse and the flash.
+  void _onFinishTap() {
+    _finishTapped = true;
+    _flashed = true;
+    _flash.value = 0;
+    _syncPulse();
+    widget.onFinish();
   }
 
   void _measureRing(Duration _) {
@@ -894,10 +925,7 @@ class _CheckInSheetViewState extends State<CheckInSheetView>
                                   _FinishButton(
                                     enabled: _reached && !widget.completing,
                                     busy: widget.completing,
-                                    onPressed: () {
-                                      _stopPulse();
-                                      widget.onFinish();
-                                    },
+                                    onPressed: _onFinishTap,
                                     glow: !_reduce && _reached ? _pulse : null,
                                     outline: _reduce && _reached,
                                   ),
@@ -1394,7 +1422,7 @@ class CheckInCoinTile extends StatelessWidget {
       child: ExcludeSemantics(
         child: _tileBox(
       c,
-      Icon(Icons.toll_rounded, size: 22, color: dim ? c.subtleText : c.warn),
+      const CoinGlyph(size: 22),
       AnimatedSwitcher(
         duration:
             reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
@@ -1486,36 +1514,62 @@ class CheckInRingPainter extends CustomPainter {
       old.success != success;
 }
 
-/// The Finish pulse at the goal: [kFinishPulses] glows over [kFinishPulse],
-/// each spreading [kFinishGlowSpread] px past the button as it fades, then a
-/// faint halo at [kFinishRestOpacity] that holds until Finish is tapped.
-const kFinishPulse = Duration(milliseconds: 2500);
-const kFinishPulses = 3;
-const kFinishGlowSpread = 10.0;
-const kFinishGlowBlur = 4.0;
-const kFinishRestOpacity = 0.3;
+/// The Finish pulse at the goal, looping every [kFinishPulse]: two ripples
+/// half a loop apart reach [kFinishRipple] px past the button as they fade,
+/// over a glow that breathes behind it.
+const kFinishPulse = Duration(milliseconds: 2000);
+const kFinishRipple = 16.0;
+const kFinishGlowBlur = 14.0;
 
 const kFinishHeight = 54.0;
 
-/// How far a held Finish stays inside the scroll area's edge; more than the
-/// glow's reach ([kFinishGlowSpread] + [kFinishGlowBlur]), so it is never cut.
+/// How far a held Finish stays inside the scroll area's edge; more than
+/// [kFinishRipple], so a ripple is never cut.
 const kFinishEdge = 18.0;
 
-/// The glow layer at pulse value [v] (0 to 1): how far it reaches past the
-/// button and its opacity. The pulses take the first 85%, the halo fades in
-/// over the rest.
-({double spread, double opacity}) finishGlowAt(double v) {
-  if (v <= 0) return (spread: 0, opacity: 0);
-  const pulses = 0.85;
-  if (v < pulses) {
-    final p = (v / pulses * kFinishPulses) % 1;
-    return (
-      spread: kFinishGlowSpread * Curves.easeOut.transform(p),
-      opacity: 0.55 * (1 - p),
+class FinishPulsePainter extends CustomPainter {
+  FinishPulsePainter({required this.phase, required this.color})
+    : super(repaint: phase);
+
+  /// 0 to 1 of one loop. Nothing is painted while it is not running.
+  final Animation<double> phase;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!phase.isAnimating) return;
+    final v = phase.value;
+    final button = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      const Radius.circular(18),
     );
+
+    // 22% to 60% and back once a loop.
+    final breath = Curves.easeInOut.transform(1 - (2 * v - 1).abs());
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(6, 6, size.width - 6, size.height + 4),
+        const Radius.circular(18),
+      ),
+      BoxShadow(
+        color: color.withValues(alpha: 0.22 + 0.38 * breath),
+        blurRadius: kFinishGlowBlur,
+      ).toPaint(),
+    );
+    for (final offset in const [0.0, 0.5]) {
+      final p = Curves.easeOut.transform((v + offset) % 1);
+      // A band around the button, so the two never tint its face.
+      canvas.drawDRRect(
+        button.inflate(kFinishRipple * p),
+        button,
+        Paint()..color = color.withValues(alpha: 0.65 * (1 - p)),
+      );
+    }
   }
-  final rest = ((v - pulses) / (1 - pulses)).clamp(0.0, 1.0);
-  return (spread: 3, opacity: kFinishRestOpacity * rest);
+
+  @override
+  bool shouldRepaint(FinishPulsePainter old) =>
+      old.phase != phase || old.color != color;
 }
 
 /// A Stack whose children take taps outside its own box: a held Finish is
@@ -1653,38 +1707,9 @@ class _FinishButtonState extends State<_FinishButton> {
             child: glow == null
                 ? const SizedBox.shrink()
                 : RepaintBoundary(
-                    child: AnimatedBuilder(
+                    child: CustomPaint(
                       key: const ValueKey('checkin-glow'),
-                      animation: glow,
-                      builder: (context, _) {
-                        final g = finishGlowAt(glow.value);
-                        if (g.opacity <= 0) return const SizedBox.shrink();
-                        return LayoutBuilder(
-                          builder: (context, box) => Opacity(
-                            opacity: g.opacity,
-                            child: Transform(
-                              alignment: Alignment.center,
-                              transform: Matrix4.diagonal3Values(
-                                1 + 2 * g.spread / box.maxWidth,
-                                1 + 2 * g.spread / box.maxHeight,
-                                1,
-                              ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: fill,
-                                  borderRadius: radius,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: fill,
-                                      blurRadius: kFinishGlowBlur,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
+                      painter: FinishPulsePainter(phase: glow, color: fill),
                     ),
                   ),
           ),

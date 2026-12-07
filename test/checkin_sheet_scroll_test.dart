@@ -193,15 +193,13 @@ void main() {
   });
 
   for (final size in [const Size(320, 568), normal]) {
-    testWidgets('the glow is not clipped at 3x on ${size.width.toInt()} wide, '
+    testWidgets('the ripples are not clipped at 3x on ${size.width.toInt()} wide, '
         'held or scrolled', (t) async {
       await pumpSheet(t, size: size, text: 3);
       final view = t.getRect(find.byType(Scrollable));
       final sheet = t.getRect(find.byType(CheckInSheetView));
       void inside() {
-        final reach = t
-            .getRect(finishButton)
-            .inflate(kFinishGlowSpread + kFinishGlowBlur);
+        final reach = t.getRect(finishButton).inflate(kFinishRipple);
         for (final r in [view, sheet]) {
           expect(reach.left, greaterThanOrEqualTo(r.left));
           expect(reach.right, lessThanOrEqualTo(r.right));

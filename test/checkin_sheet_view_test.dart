@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/services/coin_service.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
+import 'package:gym_buddy_app/widgets/coin_glyph.dart';
 import 'package:gym_buddy_app/widgets/workout_checkin_sheet.dart';
 
 // The sheet's look, driven by a fake session clock (the elapsed notifier).
@@ -296,6 +297,7 @@ void main() {
         const CoinPreview(total: 0, reason: CoinPreviewReason.noTeams),
       ]) {
         await pumpTile(t, p);
+        expect(t.widget<CoinGlyph>(find.byType(CoinGlyph)).size, 22);
         expect(find.text('Coins'), findsOneWidget);
         expect(find.text('on finish'), findsOneWidget);
         expect(find.textContaining('+'), findsNothing);
@@ -311,7 +313,7 @@ void main() {
       expect(style.fontSize, 15);
       expect(style.fontWeight, FontWeight.w900);
       expect(style.color, skin.colorScheme.onSurface);
-      expect(t.widget<Icon>(find.byIcon(Icons.toll_rounded)).color, c.warn);
+      expect(t.widget<CoinGlyph>(find.byType(CoinGlyph)).size, 22);
     });
 
     testWidgets('limit and already counted are dimmed and never "+0"',
@@ -320,8 +322,7 @@ void main() {
       expect(find.text('Limit reached'), findsOneWidget);
       expect(find.text('today'), findsOneWidget);
       expect(colorOf(t, 'Limit reached'), c.subtleText);
-      expect(
-          t.widget<Icon>(find.byIcon(Icons.toll_rounded)).color, c.subtleText);
+      expect(t.widget<CoinGlyph>(find.byType(CoinGlyph)).size, 22);
       expect(find.text('+0'), findsNothing);
 
       await pumpTile(t, counted);
