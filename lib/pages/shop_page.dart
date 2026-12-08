@@ -11,6 +11,7 @@ import '../services/saved_copy.dart';
 import '../services/level_service.dart';
 import '../utils/hex_color.dart';
 import '../utils/run_once.dart';
+import '../widgets/app_header.dart';
 import '../widgets/coin_glyph.dart';
 import '../widgets/tab_keep_alive.dart';
 
@@ -65,6 +66,9 @@ class _ShopPageState extends State<ShopPage>
 
   int _userLevel = 1;
 
+  /// The header's owned-items toggle: every tab shows only what is owned.
+  bool _ownedOnly = false;
+
   /// Ends when the first refresh does (loaded or failed). While the page
   /// shows the saved copy, a tap on an item waits for it, at most about 3 s.
   final _firstRefresh = Completer<void>();
@@ -78,11 +82,14 @@ class _ShopPageState extends State<ShopPage>
     EconomySync.instance.numbers.addListener(_onEconomyChanged);
   }
 
-  /// Coins or level changed (a check-in, an achievement, a coin row). Shown,
-  /// the tab keeps what it has, as before; hidden, it is refetched on a show
-  /// once the data is more than 2 minutes old. A finished check-in marks it
-  /// stale outright (applyFinishResult).
+  /// Coins or level changed (a check-in, an achievement, a coin row). The
+  /// balance takes the same server numbers the header follows, shown or not,
+  /// so "can afford" matches the header. Hidden, the tab is also refetched on
+  /// a show once the data is more than 2 minutes old. A finished check-in
+  /// marks it stale outright (applyFinishResult).
   void _onEconomyChanged() {
+    final n = EconomySync.instance.numbers.value;
+    if (n != null && mounted) setState(() => _coinBalance = n.coins);
     if (!tabShown) markDirty({AppTab.shop});
   }
 
@@ -155,10 +162,10 @@ class _ShopPageState extends State<ShopPage>
     }
   });
 
-  List<ShopItem> _getItemsForCategory(String category) {
-    if (category == 'all') return _allItems;
-    return _allItems.where((i) => i.category == category).toList();
-  }
+  List<ShopItem> _getItemsForCategory(String category) => [
+        for (final i in _allItems)
+          if ((category == 'all' || i.category == category) && (!_ownedOnly || i.isOwned)) i
+      ];
 
   /// Ring colors have no emoji (the DB row's `emoji` is null → defaults to
   /// ⭐), so every place that shows an item's identity needs to swap in the
@@ -413,73 +420,36 @@ class _ShopPageState extends State<ShopPage>
     final colors = AppColors.of(context);
     return Scaffold(
       backgroundColor: colors.sectionBackground,
-      body: NestedScrollView(
-        headerSliverBuilder: (context, innerBoxIsScrolled) => [
-          SliverAppBar(
-            expandedHeight: 140,
-            floating: false,
-            pinned: true,
-            elevation: 0,
-            flexibleSpace: FlexibleSpaceBar(
-              background: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Shop',
-                            style: TextStyle(
-                                fontSize: 28, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
-                          decoration: BoxDecoration(
-                            // Surface is passed explicitly — the pill sits on
-                            // the Scaffold's sectionBackground, not on a card.
-                            color: colors.tint(colors.warn,
-                                surface: colors.sectionBackground),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CoinGlyph(size: 20),
-                              const SizedBox(width: 8),
-                              Text(
-                                '$_coinBalance coins',
-                                style: const TextStyle(
-                                    fontSize: 18, fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AppHeader(title: 'Shop', actions: [
+            HeaderCircleButton(
+              icon: _ownedOnly ? Icons.inventory_2_rounded : Icons.inventory_2_outlined,
+              tooltip: _ownedOnly ? 'Show all items' : 'Show owned items',
+              onTap: () => setState(() => _ownedOnly = !_ownedOnly),
             ),
-            bottom: TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              indicatorColor: cs.onSurface,
-              labelColor: cs.onSurface,
-              unselectedLabelColor: colors.subtleText,
-              labelStyle:
-                  const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-              tabs: _categories
-                  .map((c) => Tab(
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(c['icon'] as IconData, size: 18),
-                          const SizedBox(width: 6),
-                          Text(c['label'] as String),
-                        ]),
-                      ))
-                  .toList(),
-            ),
+          ]),
+          TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            indicatorColor: cs.onSurface,
+            labelColor: cs.onSurface,
+            unselectedLabelColor: colors.subtleText,
+            labelStyle:
+                const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            tabs: _categories
+                .map((c) => Tab(
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(c['icon'] as IconData, size: 18),
+                        const SizedBox(width: 6),
+                        Text(c['label'] as String),
+                      ]),
+                    ))
+                .toList(),
           ),
-        ],
-        body: _isLoading
+          Expanded(
+            child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : TabBarView(
                 controller: _tabController,
@@ -488,7 +458,7 @@ class _ShopPageState extends State<ShopPage>
                   if (items.isEmpty) {
                     return Center(
                       child: Text(
-                        'No items available',
+                        _ownedOnly ? 'No owned items here yet' : 'No items available',
                         style: TextStyle(color: colors.subtleText),
                       ),
                     );
@@ -516,6 +486,8 @@ class _ShopPageState extends State<ShopPage>
                   );
                 }).toList(),
               ),
+          ),
+        ]),
       ),
     );
   }

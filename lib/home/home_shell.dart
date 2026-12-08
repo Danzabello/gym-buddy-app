@@ -7,8 +7,14 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   int _selectedIndex = 2; // Start on Streaks (centre)
+
+  // The shared header (AppHeaderScope): the dashboard loads its numbers and
+  // decides when the motion plays; every tab but Profile shows it.
+  late final HeaderMotion _headerMotion;
+  final _headerAvatar = ValueNotifier<String?>(null);
+  final _headerOnce = RunOnce();
 
   late PageController _tabPageController;
   final GlobalKey<_DashboardPageState> _dashboardKey = GlobalKey<_DashboardPageState>();
@@ -24,10 +30,23 @@ class _HomeScreenState extends State<HomeScreen> {
     // is already visibly handling that event.
     LiveEventToast.dashboardTabActive = true;
     shownTab.value = AppTab.dashboard; // the other tabs pause and refresh by it
+    // The saved header (seeded before Home built), only for its own user.
+    // Claimed before the motion is built, as the motion reads its numbers.
+    final seed = claimHeaderSeed(Supabase.instance.client.auth.currentUser?.id);
+    _headerAvatar.value = seed?.avatar;
+    _headerMotion = HeaderMotion(
+      this,
+      onSettled: () => _dashboardKey.currentState?._announceHeader(),
+    );
     _pages = [
       const SchedulePage(),
       const FriendsPageModern(),
-      DashboardPage(key: _dashboardKey),
+      DashboardPage(
+        key: _dashboardKey,
+        headerMotion: _headerMotion,
+        headerAvatar: _headerAvatar,
+        headerSeeded: seed?.numbers ?? false,
+      ),
       const ShopPage(),
       const ProfilePage(),
     ];
@@ -56,14 +75,45 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => WorkoutPage(workoutId: id)));
   }
 
+  /// The header's avatar.
+  void _openProfile() => _onTabChanged(4);
+
+  /// The header's coins pill. Coin history pops true to go to the Shop.
+  void _openCoinHistory() => _headerOnce.run(() async {
+    final goShop = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            CoinHistoryPage(initialBalance: _headerMotion.coinTarget),
+      ),
+    );
+    if (goShop == true && mounted) _onTabChanged(3);
+  });
+
+  /// Leaving Profile: the avatar may have changed there (Wardrobe), and the
+  /// header no longer opens the Wardrobe itself, so its data is read again.
+  /// After the slide, so a jump that only crosses a tab on its way into
+  /// Profile reads nothing.
+  void _leftTab(int previous, int index) {
+    if (previous != 4 || index == 4) return;
+    Future.delayed(const Duration(milliseconds: 350), () {
+      if (mounted && shownTab.value != AppTab.profile) {
+        _dashboardKey.currentState?._loadHeaderData();
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _headerOnce.dispose();
     NotificationService.workoutRequest.removeListener(_openRequestedWorkout);
     NotificationService.tabRequest.removeListener(_openRequestedTab);
     _tabPageController.dispose();
     LiveEventToast.dashboardTabActive = false;
     // shownTab is left as it is: a new shell sets it in initState, and
     // clearing it here could undo that if the new one is built first.
+    _headerMotion.dispose();
+    _headerAvatar.dispose();
     HeaderMotion.session = null; // next sign-in sweeps again
     super.dispose();
   }
@@ -76,6 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     LiveEventToast.dashboardTabActive = index == 2;
     shownTab.value = AppTab.values[index];
+    _leftTab(previousIndex, index);
 
     // Animate tab PageView if not already on the right page
     if (_tabPageController.hasClients &&
@@ -98,23 +149,33 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: context.watch<AccentThemeProvider>().palette.background,
       extendBody: true,
-      body: PageView(
-        controller: _tabPageController,
-        physics: const PageScrollPhysics(),
-        onPageChanged: (index) {
-          if (index != _selectedIndex) {
-            setState(() => _selectedIndex = index);
-            LiveEventToast.dashboardTabActive = index == 2;
-            shownTab.value = AppTab.values[index];
-            if (index == 2) _dashboardKey.currentState?._onTabShown();
-          }
-        },
-        // A hidden tab's animations stop (a spinner left by a load that was
-        // in flight when it hid). The dashboard keeps its own rules (D9).
-        children: [
-          for (var i = 0; i < _pages.length; i++)
-            i == 2 ? _pages[i] : TickerMode(enabled: i == _selectedIndex, child: _pages[i]),
-        ],
+      body: AppHeaderScope(
+        motion: _headerMotion,
+        avatarId: _headerAvatar,
+        onAvatarTap: _openProfile,
+        onCoinsTap: _openCoinHistory,
+        child: PageView(
+          controller: _tabPageController,
+          physics: const PageScrollPhysics(),
+          onPageChanged: (index) {
+            if (index != _selectedIndex) {
+              final previousIndex = _selectedIndex;
+              setState(() => _selectedIndex = index);
+              LiveEventToast.dashboardTabActive = index == 2;
+              shownTab.value = AppTab.values[index];
+              _leftTab(previousIndex, index);
+              if (index == 2) _dashboardKey.currentState?._onTabShown();
+            }
+          },
+          // A hidden tab's animations stop (a spinner left by a load that was
+          // in flight when it hid). The dashboard keeps its own rules (D9).
+          children: [
+            for (var i = 0; i < _pages.length; i++)
+              i == 2
+                  ? _pages[i]
+                  : TickerMode(enabled: i == _selectedIndex, child: _pages[i]),
+          ],
+        ),
       ),
       bottomNavigationBar: _GymBuddyNavBar(
         selectedIndex: _selectedIndex,

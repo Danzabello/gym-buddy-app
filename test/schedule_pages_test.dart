@@ -154,7 +154,12 @@ void main() {
       final f = Fake([]);
       await t.pumpWidget(app(SchedulePage(deps: f.deps())));
       await settle(t);
-      expect(find.text('Workout Schedule'), findsOneWidget);
+      // The shared header: no visible title, a hidden heading, the plan action.
+      expect(find.text('Workout Schedule'), findsNothing);
+      expect(t.getSemantics(find.bySemanticsLabel('Schedule')),
+          isSemantics(label: 'Schedule', isHeader: true));
+      expect(t.getSemantics(find.bySemanticsLabel('Plan workout')),
+          isSemantics(label: 'Plan workout', isButton: true));
       expect(find.text('No scheduled workouts'), findsOneWidget);
       expect(find.text('Recent completed workouts'), findsOneWidget);
       expect(find.text('Invitations'), findsNothing);

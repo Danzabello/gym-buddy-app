@@ -19,6 +19,7 @@ import 'user_avatar.dart';
 import 'profile_view_dialog.dart';
 import 'schedule_workout_sheet.dart';
 import 'achievement_toast.dart';
+import 'app_header.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/invite_service.dart';
@@ -634,86 +635,75 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        // Inherits transparent bg + foreground from appBarTheme
-        elevation: 0,
-        centerTitle: true,
-        // ── Left: search → opens dedicated finder page ──
-        leading: !kShowChatEntryPoints
-            ? null
-            : IconButton(
-          icon: const Icon(Icons.search),
-          tooltip: 'Search buddies',
-          onPressed: () => _once.run(() => Navigator.push(
-            context,
-            MaterialPageRoute(
-                builder: (_) => _SearchBuddiesPage(
-                    friends: _friends,
-                    streaks: _buddyStreaks)),
-          )),
-        ),
-        // ── Center: title ──
-        title: const Text('Gym Buddies',
-            style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5)),
-        // ── Right: add + requests (badge = pending count) ──
-        actions: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.person_add_outlined, size: 22),
-                        tooltip: 'Add buddies & requests',
-                        onPressed: () => _once.run(() async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => const _AddBuddiesPage()),
-                          );
-                          _load(); // refresh badge + any new buddies
-                        }),
-                      ),
-                      if (_pendingRequests.isNotEmpty)
-                        Positioned(
-                          right: 6,
-                          top: 6,
-                          child: Container(
-                            padding: const EdgeInsets.all(2),
-                            constraints: const BoxConstraints(
-                                minWidth: 16, minHeight: 16),
-                            decoration: BoxDecoration(
-                              color: palette.statusDanger,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                  color: Theme.of(context)
-                                      .scaffoldBackgroundColor,
-                                  width: 1.5),
-                            ),
-                            child: Center(
-                              child: Text('${_pendingRequests.length}',
-                                  style: TextStyle(
-                                      color: AppColors.of(context).readableForeground(palette.statusDanger),
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w800)),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AppHeader(title: 'Buddies', actions: [
+            if (kShowChatEntryPoints)
+              HeaderCircleButton(
+                icon: Icons.search,
+                tooltip: 'Search buddies',
+                onTap: () => _once.run(() => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => _SearchBuddiesPage(
+                              friends: _friends, streaks: _buddyStreaks)),
+                    )),
+              ),
+            // Add + requests (badge = pending count)
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                HeaderCircleButton(
+                  icon: Icons.person_add_outlined,
+                  tooltip: 'Add buddies & requests',
+                  onTap: () => _once.run(() async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const _AddBuddiesPage()),
+                    );
+                    _load(); // refresh badge + any new buddies
+                  }),
                 ),
+                if (_pendingRequests.isNotEmpty)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: Container(
+                      padding: const EdgeInsets.all(2),
+                      constraints:
+                          const BoxConstraints(minWidth: 16, minHeight: 16),
+                      decoration: BoxDecoration(
+                        color: palette.statusDanger,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            width: 1.5),
+                      ),
+                      child: Center(
+                        child: Text('${_pendingRequests.length}',
+                            style: TextStyle(
+                                color: AppColors.of(context)
+                                    .readableForeground(palette.statusDanger),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  ),
               ],
-      ),
-      body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: cs.primary))
-          : RefreshIndicator(
-              onRefresh: _load,
-              color: cs.primary,
-              child: _buildBuddiesFeed(),
             ),
+          ]),
+          Expanded(
+            child: _isLoading
+                ? Center(child: CircularProgressIndicator(color: cs.primary))
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    color: cs.primary,
+                    child: _buildBuddiesFeed(),
+                  ),
+          ),
+        ]),
+      ),
     );
   }
 

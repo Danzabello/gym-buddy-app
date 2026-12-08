@@ -140,7 +140,21 @@ Widget coachMaxWheelFace(double size, bool focused) =>
 
 // Dashboard/Home Page with Real Streak Data
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({super.key, this.clock = DateTime.now});
+  const DashboardPage({
+    super.key,
+    required this.headerMotion,
+    required this.headerAvatar,
+    this.headerSeeded = false,
+    this.clock = DateTime.now,
+  });
+
+  /// The shared header's numbers and avatar, owned by the shell (AppHeaderScope);
+  /// this page loads them and decides when the motion plays.
+  final HeaderMotion headerMotion;
+  final ValueNotifier<String?> headerAvatar;
+
+  /// The shell claimed a saved header seed with numbers (claimHeaderSeed).
+  final bool headerSeeded;
 
   /// The time the clock-dependent parts of the page are built from (the coach
   /// tip, the week card, the danger countdown, the feed ages).
@@ -250,12 +264,11 @@ class _DashboardPageState extends State<DashboardPage>
   // wheel via _loadHeaderData() so a slow query can't block it.
   LevelInfo? _levelInfo;
   int _coinBalance = 0;
-  String? _myAvatarId;
 
-  // Count-up motion for the header numbers. What it last showed lives in
-  // HeaderMotion.session, so a new HomeScreen (after sign-in) starts from
-  // the last shown numbers.
-  late final HeaderMotion _motion;
+  // Count-up motion for the header numbers, owned by the shell so every tab's
+  // header shows it. What it last showed lives in HeaderMotion.session, so a
+  // new HomeScreen (after sign-in) starts from the last shown numbers.
+  HeaderMotion get _motion => widget.headerMotion;
   /// The header was seeded from the saved copy and no server answer has
   /// reached it yet (seededSyncMode, seedSettled).
   bool _seeded = false;
@@ -358,12 +371,10 @@ class _DashboardPageState extends State<DashboardPage>
     );
     
     _initializeHomePage();
-    // The saved header (seeded before Home built), only for its own user.
-    final seed = claimHeaderSeed(_supabase.auth.currentUser?.id);
-    _myAvatarId = seed?.avatar;
-    _seeded = seed?.numbers ?? false;
+    // The saved header was claimed by the shell before it built the motion.
+    _seeded = widget.headerSeeded;
     _loadHeaderData();
-    _motion = HeaderMotion(this, onSettled: _announceHeader);
+    shownTab.addListener(_onShownTab);
     // Resuming from the background updates the numbers silently.
     _refreshOsPermission();
     _headerLifecycle = AppLifecycleListener(
@@ -448,7 +459,7 @@ class _DashboardPageState extends State<DashboardPage>
       shownCoins: _levelInfo != null ? _coinBalance : (_motion.ready ? _motion.coinTarget : null),
     );
     setState(() {
-      if (avatar != null) _myAvatarId = avatar.id;
+      if (avatar != null) widget.headerAvatar.value = avatar.id;
       if (shown != null) {
         _levelInfo = shown.level;
         _coinBalance = shown.coins;
@@ -525,7 +536,7 @@ class _DashboardPageState extends State<DashboardPage>
       foreground: life == null || life == AppLifecycleState.resumed,
       reduceMotion: _reduceMotion,
       covered: covered,
-      tabReady: LiveEventToast.dashboardTabActive && slidIn,
+      tabReady: _headerShown && slidIn,
     );
     // Seeded from the saved copy: lower snaps rather than counting down from
     // the saved numbers, until a server answer is applied or found equal.
@@ -537,10 +548,10 @@ class _DashboardPageState extends State<DashboardPage>
           answered: _headerAnswered, mode: mode, matches: _motion.matches(level, _coinBalance));
     }
     _motion.sync(level, _coinBalance, mode);
-    // A hidden tab does not poll: _onTabShown retries when it comes back.
+    // A hidden header does not poll: _onShownTab retries when it comes back.
     if (mode == HeaderSyncMode.hold &&
         !pageCovered &&
-        LiveEventToast.dashboardTabActive &&
+        _headerShown &&
         !_motion.matches(level, _coinBalance)) {
       _headerGate = Timer(_tabSettle, _syncHeader); // the route listener covers the rest
     }
@@ -548,12 +559,20 @@ class _DashboardPageState extends State<DashboardPage>
 
   static const _tabSettle = Duration(milliseconds: 350);
 
-  /// The shell switched to this tab (a tap, a swipe, or a tap that crosses
-  /// it on the way to another tab). Restarts the slide-in gate so the header
-  /// waits for the slide as it did when the tab was rebuilt on every visit.
-  void _onTabShown() {
+  /// The shared header is on every tab but Profile.
+  bool get _headerShown => shownTab.value != AppTab.profile;
+
+  /// The shell switched tabs. A tab with the header restarts the slide-in
+  /// gate, so the header waits for the slide before it plays a credit.
+  void _onShownTab() {
+    if (!_headerShown) return;
     _shownAt = DateTime.now();
     _syncHeader();
+  }
+
+  /// The shell switched to this tab (a tap, a swipe, or a tap that crosses
+  /// it on the way to another tab). The header gate is _onShownTab's.
+  void _onTabShown() {
     // After the slide, so a tap that only passes this tab (0 to 4) fetches
     // nothing: by then the shell has moved dashboardTabActive on.
     Future.delayed(_tabSettle, () {
@@ -643,10 +662,10 @@ class _DashboardPageState extends State<DashboardPage>
     _carouselEntranceController.dispose();
     EconomySync.instance.numbers.removeListener(_onEconomyChanged);
     HeaderHold.instance.removeListener(_onHeaderHold);
+    shownTab.removeListener(_onShownTab);
     _headerGate?.cancel();
     _route?.secondaryAnimation?.removeStatusListener(_onRouteCover);
     _headerLifecycle.dispose();
-    _motion.dispose();
     _trayController.dispose();
     _countdownTimer?.cancel();
     _autoCheckIn.dispose();
@@ -905,211 +924,67 @@ class _DashboardPageState extends State<DashboardPage>
   /// every clay gradient is derived from one role colour, never a second hex.
   List<Color> _grad(Color base) => [Color.lerp(base, Colors.white, 0.15)!, base];
 
-  /// The raised clay pill/disc treatment, shared by every round control.
-  Widget _clayCircleButton({
-    required double size,
-    required Widget child,
-    VoidCallback? onTap,
-    String? tooltip,
-  }) {
-    final c = AppColors.of(context);
-    final button = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: [c.claySurfaceLight, c.claySurface],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Center(child: child),
-    );
-    return GestureDetector(
-      onTap: onTap,
-      child: tooltip == null ? button : Tooltip(message: tooltip, child: button),
-    );
-  }
-
-  /// Avatar · coins, spacer, sort · bell — then, once level info has loaded,
-  /// a thin XP bar with the LV progress row underneath.
+  /// The shared header with Home's actions: sort/filter and the bell.
   Widget _buildDashboardHeader() {
     final c = AppColors.of(context);
-    final accentPalette = context.watch<AccentThemeProvider>().palette;
-    // The header sits directly on the Scaffold body, not a clay slab, so
-    // ink is measured against the true background, not the clay step.
-    final ink = c.readableForeground(accentPalette.background);
-    final levelInfo = _levelInfo;
-
-    // What the header shows and announces: the newest numbers when loaded,
-    // else what the session record last showed.
-    final shownLevel = levelInfo ?? _motion.target;
-    final shownCoins = levelInfo != null ? _coinBalance : _motion.coinTarget;
-
-    void openCoinHistory() => _once.run(() async {
-          final goShop = await Navigator.push<bool>(
-            context,
-            MaterialPageRoute(
-                builder: (_) => CoinHistoryPage(initialBalance: shownCoins)),
-          );
-          if (goShop != true || !mounted) return;
-          final homeState = context.findAncestorStateOfType<_HomeScreenState>();
-          homeState?._onTabChanged(3);
-        });
-
-    return RepaintBoundary(
-      child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              _clayCircleButton(
-                size: 38,
-                tooltip: 'Wardrobe',
-                onTap: () => _once.run(() async {
-                  final saved = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute(builder: (_) => const WardrobePage()),
-                  );
-                  if (saved == true) _loadHeaderData();
-                }),
-                child: ClipOval(
-                  child: UserAvatar(avatarId: _myAvatarId ?? 'lion', size: 32),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Semantics(
-                button: true,
-                label: 'Coins $shownCoins. Opens coin history',
-                excludeSemantics: true,
-                onTap: openCoinHistory,
-                child: GestureDetector(
-                  onTap: openCoinHistory,
-                  behavior: HitTestBehavior.opaque,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [c.claySurfaceLight, c.claySurface],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(999),
-                          boxShadow: c.clayShadow(),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            HeaderCoinFlip(
-                              motion: _motion,
-                              child: CoinGlyph(size: 16),
-                            ),
-                            const SizedBox(width: 7),
-                            HeaderCoinCount(
-                              motion: _motion,
-                              fallback: _coinBalance,
-                              style: TextStyle(
-                                color: ink,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Credit pulse: a 2 px outline just outside the pill.
+    final ink = headerInk(context);
+    return AppHeader(
+      title: 'Streaks',
+      actions: [
+        // Sort/filter lived in the old carousel header, which this
+        // replaces; it keeps its own control so the modes stay reachable.
+        StreakSortButton(
+          controller: _sortCtl,
+          onTap: () => _once.run(_showSortBottomSheet),
+        ),
+        ValueListenableBuilder<bool?>(
+          valueListenable: NotificationService.osPermission,
+          builder: (context, permission, _) {
+            final off = bellDotVisible(permission);
+            return HeaderCircleButton(
+              size: 46,
+              tooltip: off ? 'Notifications, turned off' : 'Notifications',
+              onTap: () => _once.run(_onBellTap),
+              child: SizedBox(
+                width: 46,
+                height: 46,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(Icons.notifications_none_rounded,
+                        color: ink, size: 22),
+                    if (off)
+                      // 11 px gold dot, 9 px from the top and 10 from
+                      // the right, with a 2 px ring in the button's fill.
                       Positioned(
-                        left: -2,
-                        top: -2,
-                        right: -2,
-                        bottom: -2,
-                        child: HeaderCoinRing(
-                          motion: _motion,
-                          color: accentPalette.accentIcon,
+                        top: 7,
+                        right: 8,
+                        child: ExcludeSemantics(
+                          child: Container(
+                            width: 15,
+                            height: 15,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color.lerp(
+                                  c.claySurfaceLight, c.claySurface, 0.5),
+                            ),
+                            child: Container(
+                              width: 11,
+                              height: 11,
+                              decoration: BoxDecoration(
+                                  shape: BoxShape.circle, color: c.warn),
+                            ),
+                          ),
                         ),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
-              const Spacer(),
-              // Sort/filter lived in the old carousel header, which this
-              // replaces; it keeps its own control so the modes stay reachable.
-              StreakSortButton(
-                controller: _sortCtl,
-                onTap: () => _once.run(_showSortBottomSheet),
-              ),
-              const SizedBox(width: 10),
-              ValueListenableBuilder<bool?>(
-                valueListenable: NotificationService.osPermission,
-                builder: (context, permission, _) {
-                  final off = bellDotVisible(permission);
-                  return _clayCircleButton(
-                    size: 46,
-                    tooltip: off ? 'Notifications, turned off' : 'Notifications',
-                    onTap: () => _once.run(_onBellTap),
-                    child: SizedBox(
-                      width: 46,
-                      height: 46,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Icon(Icons.notifications_none_rounded,
-                              color: ink, size: 22),
-                          if (off)
-                            // 11 px gold dot, 9 px from the top and 10 from
-                            // the right, with a 2 px ring in the button's fill.
-                            Positioned(
-                              top: 7,
-                              right: 8,
-                              child: ExcludeSemantics(
-                                child: Container(
-                                  width: 15,
-                                  height: 15,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Color.lerp(
-                                        c.claySurfaceLight, c.claySurface, 0.5),
-                                  ),
-                                  child: Container(
-                                    width: 11,
-                                    height: 11,
-                                    decoration: BoxDecoration(
-                                        shape: BoxShape.circle, color: c.warn),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-          if (_motion.ready && shownLevel != null) ...[
-            const SizedBox(height: 10),
-            HeaderXpRow(
-              motion: _motion,
-              semanticLabel: headerSemanticLabel(shownCoins, shownLevel),
-              track: c.claySurface,
-              fill: c.streakOrange,
-              textColor: c.inkMuted,
-              popColor: c.warn, // gold stand-in
-            ),
-          ],
-        ],
-      ),
-      ),
+            );
+          },
+        ),
+      ],
     );
   }
 

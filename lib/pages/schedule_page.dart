@@ -6,6 +6,7 @@ import '../services/handshake_service.dart';
 import '../services/saved_copy.dart';
 import '../services/tab_refresh.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_header.dart';
 import '../widgets/schedule_rows.dart';
 import '../widgets/schedule_workout_sheet.dart';
 import '../widgets/tab_keep_alive.dart';
@@ -293,10 +294,18 @@ class _SchedulePageState extends State<SchedulePage>
     final c = AppColors.of(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Workout Schedule', style: TextStyle(fontWeight: FontWeight.bold)),
-      ),
-      body: !_loaded
+      body: SafeArea(
+        bottom: false,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AppHeader(title: 'Schedule', actions: [
+            HeaderCircleButton(
+              icon: Icons.edit_calendar_rounded,
+              tooltip: 'Plan workout',
+              onTap: () => _once.run(() => ScheduleWorkoutSheet.show(context, onWorkoutScheduled: _refresh)),
+            ),
+          ]),
+          Expanded(
+            child: !_loaded
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: () async {
@@ -343,6 +352,9 @@ class _SchedulePageState extends State<SchedulePage>
                 _deps.completed(_completedTrigger),
               ]),
             ),
+          ),
+        ]),
+      ),
     );
   }
 
