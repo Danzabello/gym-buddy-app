@@ -208,7 +208,7 @@ class _DashboardPageState extends State<DashboardPage>
   bool _hasCheckedInToday = false;
   /// Equipped `ring_color` shop item per team member (userId → color),
   /// covering every visible buddy plus the signed-in user. A member absent
-  /// from this map falls back to `_memberColor`'s hashed identity color.
+  /// from this map gets the Default ring (see `_memberColor`).
   Map<String, Color> _memberRingColors = {};
   bool _isLoading = true;
   bool _isCheckingIn = false;
@@ -1113,23 +1113,9 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// A member's identifying colour for the check-in ring. Picked from the
-  /// accent's own identity roles by a stable hash of the user id, so a person
-  /// keeps the same colour across rebuilds and every skin stays on-palette.
-  Color _memberColor(String userId, AccentPalette p) {
-    final roles = [
-      p.avatarRing,
-      p.secondaryAccent,
-      p.statusInfo,
-      p.statusSuccess,
-      p.statusWarning,
-    ];
-    var h = 0;
-    for (final unit in userId.codeUnits) {
-      h = (h * 31 + unit) & 0x7fffffff;
-    }
-    return roles[h % roles.length];
-  }
+  /// A member's check-in ring colour: their equipped ring, else the Default.
+  Color _memberColor(String userId) =>
+      _memberRingColors[userId] ?? AppColors.of(context).avatarRing;
 
   /// The "Your Active Streaks (N)" entry point. The old header pill is gone, so
   /// it takes over the section label directly above the wheel — same position,
@@ -1982,8 +1968,7 @@ class _DashboardPageState extends State<DashboardPage>
                           size: size + 14,
                           segmentColors: [
                             for (final m in orderedMembers)
-                              _memberRingColors[m.userId] ??
-                                  _memberColor(m.userId, accentPalette),
+                              _memberColor(m.userId),
                           ],
                           checkedIn: [
                             for (final m in orderedMembers)
@@ -3304,8 +3289,8 @@ class _DashboardPageState extends State<DashboardPage>
 
     // Equipped ring colors for every visible member (buddies + self), one
     // batched query rather than one per carousel slot. Members with nothing
-    // equipped are simply absent from the map — _buildCarouselAvatar falls
-    // back to _memberColor's hash for those.
+    // equipped are simply absent from the map — _memberColor gives those the
+    // Default ring.
     final allMemberIds = uniqueStreaks
         .where((s) => !s.isCoachMaxTeam)
         .expand((s) => s.members)
