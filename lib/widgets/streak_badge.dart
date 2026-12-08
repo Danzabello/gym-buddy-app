@@ -258,7 +258,7 @@ class _StreakBadgeState extends State<StreakBadge>
             top: s * 0.10,
             child: CustomPaint(
               size: Size(s * 0.28, s * 0.35),
-              painter: _FlamePainter(onBadge.withValues(alpha: flameAlpha)),
+              painter: FlamePainter(onBadge.withValues(alpha: flameAlpha)),
             ),
           ),
           Align(
@@ -486,8 +486,8 @@ class _BuddyDot extends StatelessWidget {
 }
 
 /// The flame glyph, drawn in a 30x38 box and scaled to fit.
-class _FlamePainter extends CustomPainter {
-  _FlamePainter(this.color);
+class FlamePainter extends CustomPainter {
+  FlamePainter(this.color);
   final Color color;
 
   @override
@@ -504,7 +504,7 @@ class _FlamePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FlamePainter old) => old.color != color;
+  bool shouldRepaint(FlamePainter old) => old.color != color;
 }
 
 /// A jagged crack down the right side of the badge (kept clear of the number).
