@@ -123,6 +123,10 @@ Set<String> unreadBuddyIds(List<Map<String, dynamic>> received, List<Map<String,
   };
 }
 
+/// D39: some buddy has an unread message (the Buddies nav dot). Whoever loads
+/// unread ids last sets it: Home at start and on resume, and the Buddies tab.
+final buddiesUnread = ValueNotifier<bool>(false);
+
 typedef ChatLeave = void Function();
 
 /// Joins the private broadcast topic [topic]. [onEvent] on any message or
@@ -220,11 +224,29 @@ class ChatService {
 
   /// D32: buddy ids with an unread message. Reads only, never mark_read.
   // ponytail: reads every unexpired received row (no body); an RPC if that grows.
+  /// Also sets [buddiesUnread].
   Future<Set<String>> loadUnreadBuddyIds() async {
     final reads = await _client.from('chat_reads').select('friendship_id, last_read_at').eq('user_id', _uid);
     final received =
         await _client.from('chat_messages').select('friendship_id, sender_id, created_at').eq('recipient_id', _uid);
-    return unreadBuddyIds(received, reads);
+    final ids = unreadBuddyIds(received, reads);
+    buddiesUnread.value = ids.isNotEmpty;
+    return ids;
+  }
+
+  /// Newest message time per conversation (friendship id), whoever sent it.
+  /// RLS returns only unexpired rows, so a conversation missing here had no
+  /// message in the last 24 hours. Ids and times only, never a body.
+  // ponytail: reads every unexpired row of mine; an RPC if that grows.
+  Future<Map<String, DateTime>> loadNewestMessageTimes() async {
+    final rows =
+        await _client.from('chat_messages').select('friendship_id, created_at').order('created_at', ascending: false);
+    final newest = <String, DateTime>{};
+    for (final r in rows) {
+      final id = r['friendship_id'] as String?;
+      if (id != null) newest.putIfAbsent(id, () => DateTime.parse(r['created_at'] as String));
+    }
+    return newest;
   }
 
   /// D42: silences chat push from [buddyId]. False when it failed.

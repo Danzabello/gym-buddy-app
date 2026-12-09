@@ -271,14 +271,15 @@ class FriendService {
 
       if (kDebugMode) debugLog('📊 Found ${response.length} accepted friendships');
 
-      // Extract friend IDs
+      // Extract friend IDs, and each one's friendship id (the chat conversation)
       final friendIds = <String>[];
+      final friendshipOf = <String, String>{};
       for (final friendship in response) {
-        if (friendship['user_id'] == currentUserId) {
-          friendIds.add(friendship['friend_id']);
-        } else {
-          friendIds.add(friendship['user_id']);
-        }
+        final id = friendship['user_id'] == currentUserId
+            ? friendship['friend_id'] as String
+            : friendship['user_id'] as String;
+        friendIds.add(id);
+        friendshipOf[id] = friendship['id'] as String;
       }
 
 
@@ -292,7 +293,9 @@ class FriendService {
 
       if (kDebugMode) debugLog('✅ Loaded ${profiles.length} friend profiles');
 
-      return List<Map<String, dynamic>>.from(profiles);
+      return [
+        for (final p in profiles) {...p, 'friendship_id': friendshipOf[p['id']]},
+      ];
     } catch (e) {
       if (kDebugMode) debugLog('❌ Error getting friends: $e');
       if (strict) rethrow;

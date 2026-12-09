@@ -20,6 +20,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final GlobalKey<_DashboardPageState> _dashboardKey = GlobalKey<_DashboardPageState>();
 
   late final List<Widget> _pages;
+  AppLifecycleListener? _chatLife;
+
+  // A failed read leaves the dot as it is.
+  void _loadBuddiesUnread() => ChatService().loadUnreadBuddyIds().ignore();
 
   @override
   void initState() {
@@ -52,6 +56,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     ];
     NotificationService.tabRequest.addListener(_openRequestedTab);
     NotificationService.workoutRequest.addListener(_openRequestedWorkout);
+    // The Buddies nav dot, before that tab is first built (D39).
+    if (kShowChatEntryPoints) {
+      buddiesUnread.value = false; // never the last account's dot
+      _loadBuddiesUnread();
+      _chatLife = AppLifecycleListener(onResume: _loadBuddiesUnread);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _openRequestedTab();
       _openRequestedWorkout();
@@ -105,6 +115,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _chatLife?.dispose();
     _headerOnce.dispose();
     NotificationService.workoutRequest.removeListener(_openRequestedWorkout);
     NotificationService.tabRequest.removeListener(_openRequestedTab);
@@ -177,7 +188,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           ],
         ),
       ),
-      bottomNavigationBar: _GymBuddyNavBar(
+      bottomNavigationBar: GymBuddyNavBar(
         selectedIndex: _selectedIndex,
         onTabSelected: _onTabChanged,
       ),
