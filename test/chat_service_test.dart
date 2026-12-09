@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/services/chat_service.dart';
 import 'package:gym_buddy_app/services/handshake_service.dart' show ServerClock;
@@ -11,13 +12,19 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 const me = '11111111-1111-4111-8111-111111111111';
 const buddy = '22222222-2222-4222-8222-222222222222';
-const other = '33333333-3333-4333-8333-333333333333';
+const conv = '44444444-4444-4444-8444-444444444444';
 
-/// A Supabase client whose HTTP goes to [reply]. Every request is kept.
+/// A server-side error reply.
+class _Err {
+  final int status;
+  final String message;
+  const _Err(this.status, this.message);
+}
+
+/// A Supabase client whose HTTP goes to [routes] by RPC name (or table).
 class _Server {
   final calls = <http.Request>[];
-  Object? Function(http.Request) reply = (_) => {};
-  int status = 200;
+  final routes = <String, Object? Function(Map<String, dynamic> params)>{};
   bool down = false;
 
   late final SupabaseClient client = SupabaseClient(
@@ -26,458 +33,484 @@ class _Server {
     httpClient: MockClient((req) async {
       calls.add(req);
       if (down) throw const SocketException('down');
-      return http.Response(jsonEncode(reply(req)), status,
+      final name = req.url.pathSegments.last;
+      final params = req.body.isEmpty ? <String, dynamic>{} : jsonDecode(req.body) as Map<String, dynamic>;
+      final r = (routes[name] ?? (_) => null)(params);
+      final (status, body) = r is _Err ? (r.status, {'message': r.message, 'code': 'P0001'}) : (200, r);
+      return http.Response(jsonEncode(body), status,
           request: req, headers: {'content-type': 'application/json; charset=utf-8'});
     }),
   );
 
-  Map<String, dynamic> body(int i) => jsonDecode(calls[i].body) as Map<String, dynamic>;
+  List<http.Request> to(String name) => calls.where((c) => c.url.pathSegments.last == name).toList();
+  Map<String, dynamic> params(http.Request r) => jsonDecode(r.body) as Map<String, dynamic>;
 }
 
-/// Stands in for Realtime: the test pushes rows through [insert].
+/// Stands in for Realtime.
 class _Feed {
-  String? userId;
-  void Function(Map<String, dynamic>)? insert;
-  int subscribed = 0, unsubscribed = 0;
+  final topics = <String>[];
+  int left = 0;
+  final subs = <void Function()>[];
+  void Function()? event, subscribed;
 
-  ChatUnsubscribe call(String uid, void Function(Map<String, dynamic>) onInsert) {
-    subscribed++;
-    userId = uid;
-    insert = onInsert;
-    return () {
-      unsubscribed++;
-      insert = null;
-    };
+  int get open => topics.length - left;
+
+  ChatLeave call(String topic, void Function() onEvent, void Function() onSubscribed) {
+    topics.add(topic);
+    event = onEvent;
+    subscribed = onSubscribed;
+    subs.add(onSubscribed);
+    return () => left++;
   }
 }
 
-Map<String, dynamic> _msg(String id, DateTime created,
-        {String from = buddy, String to = me, String body = 'hi', bool withExpiry = true}) =>
-    {
+String _iso(DateTime t) => t.toUtc().toIso8601String();
+
+Map<String, dynamic> _msg(String id, DateTime created, {String from = buddy, String to = me, String body = 'hi'}) => {
       'id': id,
       'sender_id': from,
       'recipient_id': to,
       'body': body,
-      'created_at': created.toUtc().toIso8601String(),
-      if (withExpiry) 'expires_at': created.toUtc().add(chatLifetime).toIso8601String(),
-    };
-
-Map<String, dynamic> _conversation(DateTime serverNow, List<Map<String, dynamic>> messages,
-        {bool isBuddy = true, bool blockedByMe = false}) =>
-    {
-      'server_now': serverNow.toUtc().toIso8601String(),
-      'is_buddy': isBuddy,
-      'blocked_by_me': blockedByMe,
-      'messages': messages,
+      'created_at': _iso(created),
+      'expires_at': _iso(created.add(chatLifetime)),
     };
 
 void main() {
-  final t0 = DateTime.utc(2026, 11, 14, 12);
+  final t0 = DateTime.utc(2026, 12, 9, 12);
 
-  (ChatService, _Server, _Feed) make({DateTime Function()? local, Duration? resyncEvery}) {
-    final server = _Server();
-    final feed = _Feed();
-    final service = ChatService(
-      client: server.client,
-      userId: me,
-      subscribe: feed.call,
-      clock: ServerClock(local),
-      resyncEvery: resyncEvery ?? const Duration(seconds: 60),
-    );
-    return (service, server, feed);
+  late _Server server;
+  late _Feed feed;
+  late ChatService svc;
+  // What get_chat_messages answers; tests change it.
+  late Map<String, dynamic> conversation;
+
+  ChatService make({Duration firstRetry = const Duration(milliseconds: 20)}) => ChatService(
+        client: server.client,
+        userId: me,
+        join: feed.call,
+        clock: ServerClock(() => t0),
+        resyncEvery: const Duration(hours: 1),
+        retryWindow: const Duration(milliseconds: 300),
+        firstRetry: firstRetry,
+      );
+
+  setUp(() {
+    server = _Server();
+    feed = _Feed();
+    conversation = {
+      'server_now': _iso(t0),
+      'is_buddy': true,
+      'conversation_id': conv,
+      'buddy_last_read_at': null,
+      'blocked_by_me': false,
+      'messages': <Map<String, dynamic>>[],
+    };
+    server.routes['get_chat_messages'] = (_) => conversation;
+    server.routes['mark_read'] = (_) => _iso(t0);
+    server.routes['send_chat_message'] = (p) => {
+          'ok': true,
+          'duplicate': false,
+          'server_now': _iso(t0),
+          'message': _msg(p['p_id'] as String, t0, from: me, to: buddy, body: (p['p_body'] as String).trim()),
+        };
+    svc = make();
+  });
+
+  Future<void> settle([int ms = 0]) async {
+    if (ms > 0) await Future<void>.delayed(Duration(milliseconds: ms));
+    await pumpEventQueue();
   }
 
-  group('newMessageId', () {
-    test('is a version 4 UUID and differs every time', () {
-      final v4 = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
-      final ids = {for (var i = 0; i < 200; i++) ChatService.newMessageId()};
-      expect(ids.length, 200);
-      expect(ids.every(v4.hasMatch), isTrue);
+  Future<ChatThread> opened() async {
+    final t = svc.open(buddy);
+    await settle();
+    return t;
+  }
+
+  group('limit (D21)', () {
+    test('counts like the server: 500 is fine, 501 is refused, blank is empty', () {
+      expect(chatTextCheck('a' * 500), ChatSendCheck.ok);
+      expect(chatTextCheck('a' * 501), ChatSendCheck.tooLong);
+      expect(chatTextCheck(' \n\t '), ChatSendCheck.empty);
+      expect(chatTextCheck('  ${'a' * 500}\n'), ChatSendCheck.ok, reason: 'edges the server strips do not count');
+      expect(chatLength('😀' * 500), 500, reason: 'code points, like char_length');
+    });
+
+    test('an over-long text adds nothing and calls nothing; ok text goes as typed', () async {
+      final t = await opened();
+      expect(t.send('a' * 501), ChatSendCheck.tooLong);
+      expect(t.messages, isEmpty);
+      expect(server.to('send_chat_message'), isEmpty);
+
+      expect(t.send('  hello \n'), ChatSendCheck.ok);
+      await settle();
+      expect(server.params(server.to('send_chat_message').single)['p_body'], '  hello \n');
+      expect(t.messages.single.body, 'hello', reason: 'the stored body is what the server returned');
     });
   });
 
   group('send', () {
-    test('calls send_chat_message with the id, the buddy and the trimmed text', () async {
-      final (s, server, _) = make();
-      server.reply = (_) => {
-            'ok': true,
-            'duplicate': false,
-            'server_now': t0.toIso8601String(),
-            'message': _msg('m1', t0, from: me, to: buddy, body: 'done, your turn'),
-          };
-      final r = await s.send(buddyId: buddy, body: '  done, your turn \n', id: 'm1');
-      expect(server.calls.single.url.path, '/rest/v1/rpc/send_chat_message');
-      expect(server.calls.single.method, 'POST');
-      expect(server.body(0), {'p_id': 'm1', 'p_recipient_id': buddy, 'p_body': 'done, your turn'});
-      expect(r.status, ChatSendStatus.sent);
-      expect(r.id, 'm1');
-      expect(r.message!.body, 'done, your turn');
-      expect(r.message!.createdAt, t0);
-      expect(r.message!.expiresAt, t0.add(chatLifetime));
+    test('starts as sending and becomes sent with the server time and deletes-at', () async {
+      final t = await opened();
+      t.send('on my way');
+      expect(t.messages.single.delivery, ChatDelivery.sending);
+      await settle();
+      final m = t.messages.single;
+      expect(m.delivery, ChatDelivery.sent);
+      expect(m.createdAt, t0);
+      expect(m.deletesAt, t0.add(chatLifetime));
+      final p = server.params(server.to('send_chat_message').single);
+      expect(p['p_recipient_id'], buddy);
+      expect(p['p_id'], m.id);
     });
 
-    test('makes an id when none is given and returns it for the retry', () async {
-      final (s, server, _) = make();
+    test('a server error fails it; a manual retry reuses the id and sends', () async {
+      final t = await opened();
+      final ok = server.routes['send_chat_message']!;
+      server.routes['send_chat_message'] = (_) => const _Err(500, 'boom');
+      t.send('x');
+      await settle();
+      final id = t.messages.single.id;
+      expect(t.messages.single.delivery, ChatDelivery.failed);
+      expect(server.to('send_chat_message'), hasLength(1), reason: 'no auto-retry on a server error');
+
+      server.routes['send_chat_message'] = ok;
+      expect(t.retry(id), isTrue);
+      await settle();
+      expect(t.messages.single.delivery, ChatDelivery.sent);
+      expect(server.to('send_chat_message').map((r) => server.params(r)['p_id']), [id, id]);
+    });
+
+    test('offline: keeps sending, retries with the same id, and is sent once back', () async {
+      final t = await opened();
       server.down = true;
-      final first = await s.send(buddyId: buddy, body: 'hello');
-      expect(first.status, ChatSendStatus.offline);
-      expect(server.body(0)['p_id'], first.id);
-      expect(first.id, matches(RegExp(r'^[0-9a-f-]{36}$')));
+      t.send('x');
+      await settle(80);
+      expect(t.messages.single.delivery, ChatDelivery.sending);
+      final tries = server.to('send_chat_message').length;
+      expect(tries, greaterThan(1));
+      server.down = false;
+      await settle(200);
+      expect(t.messages.single.delivery, ChatDelivery.sent);
+      expect(server.to('send_chat_message').map((r) => server.params(r)['p_id']).toSet(), {t.messages.single.id});
+    });
+
+    test('offline: a realtime rejoin retries at once', () async {
+      svc = make(firstRetry: const Duration(seconds: 10)); // only the rejoin can deliver it
+      final t = await opened();
+      server.down = true;
+      t.send('x');
+      await settle();
+      server.down = false;
+      feed.subscribed!();
+      await settle();
+      expect(t.messages.single.delivery, ChatDelivery.sent);
+    });
+
+    test('offline: fails after the window, backoff capped, then stops; manual retry works', () async {
+      final t = await opened();
+      server.down = true;
+      t.send('x');
+      await settle(400);
+      expect(t.messages.single.delivery, ChatDelivery.failed);
+      final n = server.to('send_chat_message').length;
+      // 20, 40, 80, 160, 160 ms inside 300 ms: no tight loop.
+      expect(n, inInclusiveRange(3, 6));
+      await settle(300);
+      expect(server.to('send_chat_message').length, n, reason: 'no retries once failed');
 
       server.down = false;
-      server.reply = (_) => {
-            'ok': true,
-            'duplicate': true,
-            'server_now': t0.toIso8601String(),
-            'message': _msg(first.id, t0, from: me, to: buddy, body: 'hello'),
-          };
-      final retry = await s.send(buddyId: buddy, body: 'hello', id: first.id);
-      expect(server.body(1)['p_id'], first.id, reason: 'the retry reuses the id, so nothing is stored twice');
-      expect(retry.status, ChatSendStatus.sent);
-      expect(retry.message!.id, first.id);
-    });
-
-    test('empty and too long are answered without calling the server', () async {
-      final (s, server, _) = make();
-      expect((await s.send(buddyId: buddy, body: '')).status, ChatSendStatus.empty);
-      expect((await s.send(buddyId: buddy, body: ' \n\t ')).status, ChatSendStatus.empty);
-      expect((await s.send(buddyId: buddy, body: 'x' * 501)).status, ChatSendStatus.tooLong);
-      expect(server.calls, isEmpty);
-    });
-
-    test('the limit is 500 code points, counted like the server counts them', () async {
-      final (s, server, _) = make();
-      server.reply = (_) => {'ok': false, 'reason': 'not_buddies'};
-      await s.send(buddyId: buddy, body: 'x' * 500);
-      await s.send(buddyId: buddy, body: '\u{1F4AA}' * 500); // 1000 UTF-16 units, 500 code points
-      expect(server.calls.length, 2);
-      expect((await s.send(buddyId: buddy, body: '\u{1F4AA}' * 501)).status, ChatSendStatus.tooLong);
-      expect(server.calls.length, 2);
-    });
-
-    test('every server reason maps to its status', () {
-      ChatSendStatus of(Map<String, dynamic> j) => chatSendResultFromJson(j, 'm1').status;
-      expect(of({'ok': false, 'reason': 'not_buddies'}), ChatSendStatus.notBuddies);
-      expect(of({'ok': false, 'reason': 'blocked'}), ChatSendStatus.blocked);
-      expect(of({'ok': false, 'reason': 'rate_limited', 'retry_after_seconds': 42}), ChatSendStatus.rateLimited);
-      expect(of({'ok': false, 'reason': 'too_long'}), ChatSendStatus.tooLong);
-      expect(of({'ok': false, 'reason': 'empty'}), ChatSendStatus.empty);
-      expect(of({'ok': false, 'reason': 'id_taken'}), ChatSendStatus.error);
-      expect(of({'ok': false, 'reason': 'something_new'}), ChatSendStatus.error);
-      expect(of({'ok': false}), ChatSendStatus.error);
-    });
-
-    test('a refusal carries no message, and the rate limit carries its wait', () async {
-      final (s, server, _) = make();
-      server.reply = (_) => {'ok': false, 'reason': 'rate_limited', 'retry_after_seconds': 37, 'server_now': t0.toIso8601String()};
-      final limited = await s.send(buddyId: buddy, body: 'hi', id: 'm1');
-      expect(limited.status, ChatSendStatus.rateLimited);
-      expect(limited.retryAfter, const Duration(seconds: 37));
-      expect(limited.message, isNull);
-
-      server.reply = (_) => {'ok': false, 'reason': 'rate_limited'};
-      expect((await s.send(buddyId: buddy, body: 'hi')).retryAfter, const Duration(seconds: 60));
-
-      server.reply = (_) => {'ok': false, 'reason': 'blocked', 'server_now': t0.toIso8601String()};
-      final blocked = await s.send(buddyId: buddy, body: 'hi', id: 'm2');
-      expect(blocked.status, ChatSendStatus.blocked);
-      expect(blocked.message, isNull);
-      expect(blocked.retryAfter, isNull);
-    });
-
-    test('a server error is error, no answer at all is offline, and neither throws', () async {
-      final (s, server, _) = make();
-      server.status = 400;
-      server.reply = (_) => {'message': 'not_authenticated', 'code': 'P0001'};
-      expect((await s.send(buddyId: buddy, body: 'hi')).status, ChatSendStatus.error);
-
-      server.down = true;
-      expect((await s.send(buddyId: buddy, body: 'hi')).status, ChatSendStatus.offline);
+      expect(t.retry(t.messages.single.id), isTrue);
+      await settle();
+      expect(t.messages.single.delivery, ChatDelivery.sent);
     });
   });
 
-  group('loadConversation', () {
-    test('calls get_chat_messages and returns the messages oldest first with the two flags', () async {
-      final (s, server, _) = make(local: () => t0);
-      server.reply = (_) => _conversation(t0, [
-            _msg('b', t0.subtract(const Duration(minutes: 1)), body: 'second'),
-            _msg('a', t0.subtract(const Duration(minutes: 2)), from: me, to: buddy, body: 'first'),
-          ]);
-      final c = await s.loadConversation(buddy);
-      expect(server.calls.single.url.path, '/rest/v1/rpc/get_chat_messages');
-      expect(server.body(0), {'p_buddy_id': buddy});
-      expect(c.messages.map((m) => m.body), ['first', 'second']);
-      expect((c.isBuddy, c.blockedByMe, c.canSend), (true, false, true));
-      expect(c.messages.first.senderId, me);
-      expect(c.messages.first.recipientId, buddy);
+  group('rate limit (D45)', () {
+    test('exposes until when, greys every thread, and never auto-retries', () async {
+      final t = await opened();
+      server.routes['send_chat_message'] =
+          (_) => {'ok': false, 'reason': 'rate_limited', 'retry_after_seconds': 42, 'server_now': _iso(t0)};
+      t.send('x');
+      await settle();
+      expect(t.messages.single.delivery, ChatDelivery.failed);
+      expect(t.rateLimitedUntil, t0.add(const Duration(seconds: 42)));
+      expect(svc.rateLimitedUntil, t0.add(const Duration(seconds: 42)));
+      expect(t.send('y'), ChatSendCheck.rateLimited);
+      expect(t.retry(t.messages.single.id), isFalse);
+      await settle(100);
+      expect(server.to('send_chat_message'), hasLength(1));
+      expect(t.messages, hasLength(1));
     });
 
-    test('messages sent in the same instant are ordered by id on every phone', () async {
-      final (s, server, _) = make(local: () => t0);
-      server.reply = (_) => _conversation(t0, [_msg('z', t0), _msg('a', t0)]);
-      expect((await s.loadConversation(buddy)).messages.map((m) => m.id), ['a', 'z']);
-    });
-
-    test('not buddies and blocked by me are passed on, and neither can send', () async {
-      final (s, server, _) = make(local: () => t0);
-      server.reply = (_) => _conversation(t0, [], isBuddy: false);
-      var c = await s.loadConversation(buddy);
-      expect((c.isBuddy, c.canSend, c.messages.isEmpty), (false, false, true));
-      server.reply = (_) => _conversation(t0, [], blockedByMe: true);
-      c = await s.loadConversation(buddy);
-      expect((c.blockedByMe, c.canSend), (true, false));
-    });
-
-    test('a failed load throws, so a screen can show its error state', () async {
-      final (s, server, _) = make();
-      server.status = 403;
-      server.reply = (_) => {'message': 'permission denied', 'code': '42501'};
-      await expectLater(s.loadConversation(buddy), throwsA(isA<PostgrestException>()));
+    test('a message waiting to retry is failed, not sent, once another send hits the limit', () async {
+      svc = make(firstRetry: const Duration(seconds: 10));
+      final a = await opened();
       server.down = true;
-      await expectLater(s.loadConversation(buddy), throwsA(isA<SocketException>()));
-    });
-
-    test('expiry follows the server clock: a phone clock 5 hours off changes nothing', () async {
-      // The server says it is t0. One message expires a minute after t0, one expired a minute before.
-      Map<String, dynamic> reply() => _conversation(t0, [
-            _msg('live', t0.subtract(chatLifetime).add(const Duration(minutes: 1))),
-            _msg('dead', t0.subtract(chatLifetime).subtract(const Duration(minutes: 1))),
-          ]);
-      for (final skew in const [Duration(hours: -5), Duration.zero, Duration(hours: 5)]) {
-        final (s, server, _) = make(local: () => t0.add(skew));
-        server.reply = (_) => reply();
-        final c = await s.loadConversation(buddy);
-        expect(c.messages.map((m) => m.id), ['live'], reason: 'phone clock off by $skew');
-        expect(s.serverNow(), t0, reason: 'serverNow is the server\'s clock, not the phone\'s');
-      }
-    });
-  });
-
-  group('watchConversation', () {
-    /// Listens and collects every emission and error.
-    (List<ChatConversation>, List<Object>, StreamSubscription<ChatConversation>) listen(ChatService s) {
-      final seen = <ChatConversation>[];
-      final errors = <Object>[];
-      final sub = s.watchConversation(buddy).listen(seen.add, onError: errors.add);
-      return (seen, errors, sub);
-    }
-
-    test('emits the loaded conversation first and subscribes for this user', () async {
-      final (s, server, feed) = make(local: () => t0);
-      server.reply = (_) => _conversation(t0, [_msg('a', t0.subtract(const Duration(minutes: 5)))]);
-      final (seen, errors, sub) = listen(s);
-      await pumpEventQueue();
-      expect(errors, isEmpty);
-      expect(seen.single.messages.single.id, 'a');
-      expect((feed.subscribed, feed.userId), (1, me));
-      await sub.cancel();
-    });
-
-    test('a Realtime row from this buddy is added; one from someone else is ignored; a repeat is not doubled', () async {
-      final (s, server, feed) = make(local: () => t0);
-      server.reply = (_) => _conversation(t0, [_msg('a', t0.subtract(const Duration(minutes: 5)))]);
-      final (seen, _, sub) = listen(s);
-      await pumpEventQueue();
-
-      feed.insert!(_msg('b', t0, body: 'new', withExpiry: false));
-      await pumpEventQueue();
-      expect(seen.last.messages.map((m) => m.id), ['a', 'b']);
-      expect(seen.last.messages.last.expiresAt, t0.add(chatLifetime), reason: 'Realtime rows carry no expires_at');
-
-      final count = seen.length;
-      feed.insert!(_msg('x', t0, from: other));
-      await pumpEventQueue();
-      expect(seen.length, count, reason: 'a row from another sender does not touch this conversation');
-
-      feed.insert!(_msg('b', t0, body: 'new', withExpiry: false));
-      await pumpEventQueue();
-      expect(seen.last.messages.map((m) => m.id), ['a', 'b']);
-      await sub.cancel();
-    });
-
-    test('a message leaves the list at its expiry time, without a reload', () async {
-      final now = DateTime.now().toUtc();
-      final (s, server, _) = make();
-      server.reply = (_) => _conversation(now, [
-            _msg('soon', now.subtract(chatLifetime).add(const Duration(milliseconds: 150))),
-            _msg('later', now.subtract(const Duration(hours: 1))),
-          ]);
-      final (seen, _, sub) = listen(s);
-      await pumpEventQueue();
-      expect(seen.last.messages.map((m) => m.id), ['soon', 'later']);
-      final calls = server.calls.length;
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      expect(seen.last.messages.map((m) => m.id), ['later']);
-      expect(server.calls.length, calls, reason: 'the phone drops it by itself');
-      await sub.cancel();
-    });
-
-    test('the reload brings in what Realtime missed and keeps a row that beat its answer', () async {
-      final (s, server, feed) = make(local: () => t0, resyncEvery: const Duration(milliseconds: 60));
-      server.reply = (_) => _conversation(t0, [_msg('a', t0.subtract(const Duration(minutes: 5)))]);
-      final (seen, _, sub) = listen(s);
-      await pumpEventQueue();
-      feed.insert!(_msg('rt', t0.subtract(const Duration(minutes: 1))));
-      server.reply = (_) => _conversation(t0, [
-            _msg('a', t0.subtract(const Duration(minutes: 5))),
-            _msg('missed', t0.subtract(const Duration(minutes: 3))),
-          ]);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(seen.last.messages.map((m) => m.id), ['a', 'missed', 'rt']);
-      expect(server.calls.length, greaterThan(1));
-      await sub.cancel();
-    });
-
-    test('buddy removed while open: sending closes, what is on screen stays so it can be reported', () async {
-      final (s, server, feed) = make(local: () => t0, resyncEvery: const Duration(milliseconds: 60));
-      server.reply = (_) => _conversation(t0, [_msg('abuse', t0.subtract(const Duration(minutes: 1)))]);
-      final (seen, _, sub) = listen(s);
-      await pumpEventQueue();
-      server.reply = (_) => _conversation(t0, [], isBuddy: false);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect((seen.last.isBuddy, seen.last.canSend), (false, false));
-      expect(seen.last.messages.map((m) => m.id), ['abuse']);
-
-      final count = seen.last.messages.length;
-      feed.insert!(_msg('late', t0));
-      await pumpEventQueue();
-      expect(seen.last.messages.length, count, reason: 'nothing new is shown once they are not buddies');
-      await sub.cancel();
-    });
-
-    test('blocked by me: the view is cleared', () async {
-      final (s, server, _) = make(local: () => t0, resyncEvery: const Duration(milliseconds: 60));
-      server.reply = (_) => _conversation(t0, [_msg('a', t0.subtract(const Duration(minutes: 1)))]);
-      final (seen, _, sub) = listen(s);
-      await pumpEventQueue();
-      server.reply = (_) => _conversation(t0, [], blockedByMe: true);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect((seen.last.blockedByMe, seen.last.canSend, seen.last.messages.isEmpty), (true, false, true));
-      await sub.cancel();
-    });
-
-    test('a message this user sends shows up in the open conversation', () async {
-      final (s, server, _) = make(local: () => t0);
-      server.reply = (req) => req.url.path.endsWith('get_chat_messages')
-          ? _conversation(t0, [])
-          : {
-              'ok': true,
-              'duplicate': false,
-              'server_now': t0.toIso8601String(),
-              'message': _msg('mine', t0, from: me, to: buddy, body: 'on my way'),
-            };
-      final (seen, _, sub) = listen(s);
-      await pumpEventQueue();
-      expect(seen.last.messages, isEmpty);
-      await s.send(buddyId: buddy, body: 'on my way', id: 'mine');
-      await pumpEventQueue();
-      expect(seen.last.messages.single.body, 'on my way');
-      await sub.cancel();
-    });
-
-    test('a failed first load is a stream error; a failed reload later is skipped', () async {
-      final (s, server, _) = make(local: () => t0, resyncEvery: const Duration(milliseconds: 60));
-      server.down = true;
-      final (seen, errors, sub) = listen(s);
-      await pumpEventQueue();
-      expect(seen, isEmpty);
-      expect(errors.single, isA<SocketException>());
-
+      a.send('x');
+      await settle();
       server.down = false;
-      server.reply = (_) => _conversation(t0, [_msg('a', t0.subtract(const Duration(minutes: 1)))]);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(seen.last.messages.single.id, 'a');
-
-      server.down = true;
-      final errorCount = errors.length;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(errors.length, errorCount);
-      expect(seen.last.messages.single.id, 'a');
-      await sub.cancel();
-    });
-
-    test('cancelling stops the reloads and the subscription', () async {
-      final (s, server, feed) = make(local: () => t0, resyncEvery: const Duration(milliseconds: 50));
-      server.reply = (_) => _conversation(t0, [_msg('a', t0.subtract(const Duration(minutes: 1)))]);
-      final (seen, _, sub) = listen(s);
-      await pumpEventQueue();
-      await sub.cancel();
-      final calls = server.calls.length, emitted = seen.length;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(feed.unsubscribed, 1);
-      expect(server.calls.length, calls);
-      expect(seen.length, emitted);
+      server.routes['send_chat_message'] =
+          (_) => {'ok': false, 'reason': 'rate_limited', 'retry_after_seconds': 42, 'server_now': _iso(t0)};
+      final b = svc.open('55555555-5555-4555-8555-555555555555');
+      await settle();
+      b.send('y');
+      await settle();
+      expect(svc.rateLimitedUntil, isNotNull);
+      final n = server.to('send_chat_message').length;
+      feed.subs.first(); // a's rejoin
+      await settle();
+      expect(server.to('send_chat_message'), hasLength(n));
+      expect(a.messages.single.delivery, ChatDelivery.failed);
     });
   });
 
-  group('block', () {
-    test('block and unblock call set_chat_block and say true when it worked', () async {
-      final (s, server, _) = make();
-      server.reply = (_) => true;
-      expect(await s.block(buddy), isTrue);
-      server.reply = (_) => false;
-      expect(await s.unblock(buddy), isTrue);
-      expect(server.calls.map((c) => c.url.path).toSet(), {'/rest/v1/rpc/set_chat_block'});
-      expect(server.body(0), {'p_user_id': buddy, 'p_blocked': true});
-      expect(server.body(1), {'p_user_id': buddy, 'p_blocked': false});
+  group('load', () {
+    test('expired messages are not shown (server clock), deletes-at is exposed', () async {
+      // The phone is 5 hours fast; the server clock decides.
+      svc = ChatService(
+          client: server.client, userId: me, join: feed.call, clock: ServerClock(() => t0.add(const Duration(hours: 5))));
+      conversation['messages'] = [
+        _msg('old', t0.subtract(const Duration(hours: 24))),
+        _msg('new', t0.subtract(const Duration(hours: 23))),
+      ];
+      final t = await opened();
+      expect(t.messages.map((m) => m.id), ['new']);
+      expect(t.messages.single.deletesAt, t0.add(const Duration(hours: 1)));
+      expect(t.status, ChatThreadStatus.open);
     });
 
-    test('a refusal or no connection is false, never an exception', () async {
-      final (s, server, _) = make();
-      server.status = 400;
-      server.reply = (_) => {'message': 'too_many_blocks', 'code': 'P0001'};
-      expect(await s.block(buddy), isFalse);
+    test('a failed first load says so, and reload recovers', () async {
       server.down = true;
-      expect(await s.unblock(buddy), isFalse);
+      final t = await opened();
+      expect(t.status, ChatThreadStatus.loadFailed);
+      server.down = false;
+      await t.reload();
+      expect(t.status, ChatThreadStatus.open);
+    });
+  });
+
+  group('read state (D29, D32)', () {
+    test('seen is created_at <= buddy last_read_at, for my sent messages only', () async {
+      conversation['messages'] = [
+        _msg('a', t0.subtract(const Duration(minutes: 3)), from: me, to: buddy),
+        _msg('b', t0.subtract(const Duration(minutes: 2)), from: buddy, to: me),
+        _msg('c', t0.subtract(const Duration(minutes: 1)), from: me, to: buddy),
+      ];
+      conversation['buddy_last_read_at'] = _iso(t0.subtract(const Duration(minutes: 2)));
+      final t = await opened();
+      final byId = {for (final m in t.messages) m.id: m};
+      expect(t.seen(byId['a']!), isTrue);
+      expect(t.seen(byId['b']!), isFalse);
+      expect(t.seen(byId['c']!), isFalse);
+
+      // A read broadcast reloads; an older answer never moves it back.
+      conversation['buddy_last_read_at'] = _iso(t0);
+      feed.event!();
+      await settle();
+      expect(t.seen(byId['c']!), isTrue);
+      conversation['buddy_last_read_at'] = _iso(t0.subtract(const Duration(hours: 1)));
+      feed.event!();
+      await settle();
+      expect(t.buddyLastReadAt, t0);
     });
 
-    test('loadBlockedIds reads the caller\'s block list and throws on failure', () async {
-      final (s, server, _) = make();
-      server.reply = (_) => [
-            {'blocked_id': buddy},
-            {'blocked_id': other},
+    test('mark_read on open and on a new buddy message, not on my own read echo', () async {
+      conversation['messages'] = [_msg('b1', t0.subtract(const Duration(minutes: 1)))];
+      await opened();
+      expect(server.to('mark_read').map(server.params), [
+        {'p_conversation_id': conv}
+      ]);
+      feed.event!(); // my own read broadcast
+      await settle();
+      expect(server.to('mark_read'), hasLength(1));
+      conversation['messages'] = [...conversation['messages'] as List, _msg('b2', t0)];
+      feed.event!();
+      await settle();
+      expect(server.to('mark_read'), hasLength(2));
+    });
+
+    test('no buddy message, no mark_read', () async {
+      await opened();
+      expect(server.to('mark_read'), isEmpty);
+    });
+
+    test('unread per buddy, from reads and received rows, without the body or mark_read', () async {
+      expect(
+          unreadBuddyIds([
+            {'friendship_id': 'f1', 'sender_id': 'b1', 'created_at': _iso(t0)},
+            {'friendship_id': 'f2', 'sender_id': 'b2', 'created_at': _iso(t0)},
+            {'friendship_id': 'f3', 'sender_id': 'b3', 'created_at': _iso(t0)},
+          ], [
+            {'friendship_id': 'f1', 'last_read_at': _iso(t0)},
+            {'friendship_id': 'f2', 'last_read_at': _iso(t0.subtract(const Duration(seconds: 1)))},
+          ]),
+          {'b2', 'b3'});
+
+      server.routes['chat_reads'] = (_) => [];
+      server.routes['chat_messages'] = (_) => [
+            {'friendship_id': conv, 'sender_id': buddy, 'created_at': _iso(t0)}
           ];
-      expect(await s.loadBlockedIds(), {buddy, other});
-      expect(server.calls.single.url.path, '/rest/v1/chat_blocks');
-      expect(server.calls.single.url.queryParameters['select'], 'blocked_id');
-      server.status = 403;
-      server.reply = (_) => {'message': 'permission denied', 'code': '42501'};
-      await expectLater(s.loadBlockedIds(), throwsA(isA<PostgrestException>()));
+      expect(await svc.loadUnreadBuddyIds(), {buddy});
+      final select = server.to('chat_messages').single.url.queryParameters['select']!;
+      expect(select.contains('body'), isFalse);
+      expect(server.to('mark_read'), isEmpty);
     });
   });
 
-  group('report', () {
-    test('calls report_chat_message with the id, the reason name and the note, and never the text', () async {
-      final (s, server, _) = make();
-      server.reply = (_) => {'ok': true, 'duplicate': false};
-      final r = await s.report(messageId: 'm1', reason: ChatReportReason.harassment, note: 'again and again');
-      expect(r, ChatReportStatus.reported);
-      expect(server.calls.single.url.path, '/rest/v1/rpc/report_chat_message');
-      expect(server.body(0), {'p_message_id': 'm1', 'p_reason': 'harassment', 'p_note': 'again and again'});
+  group('realtime channel', () {
+    test('one private topic per conversation, joined on open and left on close', () async {
+      final t = await opened();
+      expect(feed.topics, ['chat:$conv']);
+      final again = svc.open(buddy);
+      expect(identical(again, t), isTrue);
+      await settle();
+      expect(feed.topics, hasLength(1), reason: 'opening twice shares the channel');
+      again.close();
+      expect(feed.open, 1);
+      t.close();
+      t.close();
+      expect(feed.open, 0);
+      expect(feed.left, 1);
     });
 
-    test('every reason is one the server accepts', () {
-      expect(ChatReportReason.values.map((r) => r.name).toSet(),
-          {'harassment', 'spam', 'sexual', 'hate', 'threat', 'other'});
+    test('closed before the first load returns: never joins', () async {
+      final t = svc.open(buddy);
+      t.close();
+      await settle();
+      expect(feed.topics, isEmpty);
     });
 
-    test('every server answer maps to its status', () {
-      expect(chatReportStatusFromJson({'ok': true, 'duplicate': false}), ChatReportStatus.reported);
-      expect(chatReportStatusFromJson({'ok': true, 'duplicate': true}), ChatReportStatus.alreadyReported);
-      expect(chatReportStatusFromJson({'ok': false, 'reason': 'message_not_found'}), ChatReportStatus.messageGone);
-      expect(chatReportStatusFromJson({'ok': false, 'reason': 'rate_limited'}), ChatReportStatus.rateLimited);
-      expect(chatReportStatusFromJson({'ok': false, 'reason': 'invalid_reason'}), ChatReportStatus.error);
-      expect(chatReportStatusFromJson({'ok': false, 'reason': 'note_too_long'}), ChatReportStatus.error);
-      expect(chatReportStatusFromJson({}), ChatReportStatus.error);
+    test('a message broadcast is a poke: the data comes from get_chat_messages', () async {
+      final t = await opened();
+      conversation['messages'] = [_msg('b1', t0)];
+      feed.event!();
+      await settle();
+      expect(t.messages.single.body, 'hi');
+      expect(server.to('get_chat_messages').length, greaterThanOrEqualTo(2));
+    });
+  });
+
+  group('ended (D46)', () {
+    test('a load that says not buddies ends the thread and never joins', () async {
+      conversation['is_buddy'] = false;
+      conversation['conversation_id'] = null;
+      final t = await opened();
+      expect(t.status, ChatThreadStatus.ended);
+      expect(feed.topics, isEmpty);
+      expect(t.send('x'), ChatSendCheck.ended);
     });
 
-    test('a server error is error, no answer at all is offline, and neither throws', () async {
-      final (s, server, _) = make();
-      server.status = 400;
-      server.reply = (_) => {'message': 'not_authenticated', 'code': 'P0001'};
-      expect(await s.report(messageId: 'm1', reason: ChatReportReason.spam), ChatReportStatus.error);
+    test('a reload that finds the pair gone ends it and keeps what was shown (reportable)', () async {
+      conversation['messages'] = [_msg('b1', t0)];
+      final t = await opened();
+      conversation['is_buddy'] = false;
+      conversation['conversation_id'] = null;
+      conversation['messages'] = <Map<String, dynamic>>[];
+      feed.event!();
+      await settle();
+      expect(t.status, ChatThreadStatus.ended);
+      expect(t.messages.map((m) => m.id), ['b1']);
+      expect(feed.open, 0);
+    });
+
+    test('a send refused as not buddies ends it and leaves the channel', () async {
+      final t = await opened();
+      server.routes['send_chat_message'] = (_) => {'ok': false, 'reason': 'not_buddies', 'server_now': _iso(t0)};
+      t.send('x');
+      await settle();
+      expect(t.status, ChatThreadStatus.ended);
+      expect(t.messages.single.delivery, ChatDelivery.failed);
+      expect(feed.open, 0);
+      expect(t.retry(t.messages.single.id), isFalse);
+    });
+
+    test('mark_read refused as not_a_member ends it', () async {
+      conversation['messages'] = [_msg('b1', t0)];
+      server.routes['mark_read'] = (_) => const _Err(400, 'not_a_member');
+      final t = await opened();
+      await settle();
+      expect(t.status, ChatThreadStatus.ended);
+    });
+  });
+
+  group('safety', () {
+    test('mute, unmute, block, unblock call the v1 functions; never set_chat_block', () async {
+      for (final fn in ['set_chat_mute', 'clear_chat_mute', 'block_buddy', 'unblock_user']) {
+        server.routes[fn] = (_) => fn.endsWith('mute') ? null : true;
+      }
+      final t = await opened();
+      expect(await svc.mute(buddy, ChatMuteFor.eightHours), isTrue);
+      expect(await svc.mute(buddy, ChatMuteFor.oneWeek), isTrue);
+      expect(await svc.mute(buddy, ChatMuteFor.untilOff), isTrue);
+      expect(server.to('set_chat_mute').map((r) => server.params(r)['p_until']),
+          [_iso(t0.add(const Duration(hours: 8))), _iso(t0.add(const Duration(days: 7))), null]);
+      expect(await svc.unmute(buddy), isTrue);
+      expect(server.params(server.to('clear_chat_mute').single), {'p_buddy_id': buddy});
+
+      expect(await svc.block(buddy), isTrue);
+      expect(server.params(server.to('block_buddy').single), {'p_user_id': buddy});
+      expect(t.status, ChatThreadStatus.ended, reason: 'block removes the buddy (D40)');
+      expect(await svc.unblock(buddy), isTrue);
+      expect(server.params(server.to('unblock_user').single), {'p_user_id': buddy});
+      expect(server.to('set_chat_block'), isEmpty);
+    });
+
+    test('failures answer false, not a throw', () async {
+      server.routes['block_buddy'] = (_) => const _Err(400, 'invalid_user');
+      expect(await svc.block(buddy), isFalse);
       server.down = true;
-      expect(await s.report(messageId: 'm1', reason: ChatReportReason.spam), ChatReportStatus.offline);
+      expect(await svc.mute(buddy, ChatMuteFor.untilOff), isFalse);
+      expect(await svc.unblock(buddy), isFalse);
     });
+
+    test('report maps each answer', () async {
+      for (final (reply, want) in [
+        ({'ok': true, 'duplicate': false}, ChatReportStatus.reported),
+        ({'ok': true, 'duplicate': true}, ChatReportStatus.alreadyReported),
+        ({'ok': false, 'reason': 'message_not_found'}, ChatReportStatus.messageGone),
+        ({'ok': false, 'reason': 'rate_limited'}, ChatReportStatus.rateLimited),
+        ({'ok': false, 'reason': 'invalid_reason'}, ChatReportStatus.error),
+      ]) {
+        server.routes['report_chat_message'] = (_) => reply;
+        expect(await svc.report(messageId: 'm', reason: ChatReportReason.spam), want);
+      }
+      expect(server.params(server.to('report_chat_message').first),
+          {'p_message_id': 'm', 'p_reason': 'spam', 'p_note': null});
+      server.down = true;
+      expect(await svc.report(messageId: 'm', reason: ChatReportReason.spam), ChatReportStatus.offline);
+    });
+  });
+
+  test('privacy: no message text in logs, through every path', () async {
+    const secret = 'my-secret-message-text';
+    final out = <String>[];
+    final oldDebugPrint = debugPrint;
+    debugPrint = (String? m, {int? wrapWidth}) => out.add(m ?? '');
+    try {
+      await runZoned(() async {
+        conversation['messages'] = [_msg('b1', t0, body: secret)];
+        final t = await opened();
+        t.send(secret); // sent
+        await settle();
+        server.routes['send_chat_message'] = (_) => const _Err(500, 'boom');
+        t.send(secret); // failed
+        await settle();
+        server.down = true;
+        t.send(secret); // offline, then failed
+        await settle(400);
+        server.down = false;
+        server.routes['send_chat_message'] = (_) => {'ok': false, 'reason': 'not_buddies'};
+        t.retry(t.messages.last.id); // ended
+        await settle();
+        await svc.report(messageId: 'b1', reason: ChatReportReason.other);
+        expect(t.messages.map((m) => m.toString()).any((s) => s.contains(secret)), isFalse);
+        t.close();
+      }, zoneSpecification: ZoneSpecification(print: (_, _, _, line) => out.add(line)));
+    } finally {
+      debugPrint = oldDebugPrint;
+    }
+    expect(out.where((l) => l.contains(secret)), isEmpty);
+    expect(out, isEmpty, reason: 'the chat service prints nothing at all');
   });
 }
