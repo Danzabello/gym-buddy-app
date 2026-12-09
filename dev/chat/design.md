@@ -6,13 +6,15 @@ The UI brief is in [mockup_brief.md](mockup_brief.md).
 
 Status: server and service layer are written, nothing is applied or deployed, and there is no UI. `kShowChatEntryPoints` stays `false`.
 
+**P7 phase 4 (2026-12-08).** The migration is now `supabase/migrations/20261208230000_chat_v1.sql`, not applied. It overrides this document where the P7 decisions differ: block removes the buddy (D40, D43; see D13), read receipts and the unread marker are in v1 (D29, D30, D32; see D19), mute per buddy (D42), and one private broadcast topic per conversation (DB-8; see 7). §1, D13, D19, §7 and §8 carry short notes; where any other section (for example 3, 4.2, 11, 15, 16) disagrees, this note and the migration win.
+
 ## 1. Scope
 
 - **In:** text messages between two people who are accepted buddies (`friendships.status = 'accepted'`), a push when a message arrives, block, report.
 - **Who is a buddy** is decided by the flows that exist today and is not changed here: a friend request the other person accepted, or an invite code that was redeemed. Whoever is a buddy can chat.
-- **Out:** team chat, photos, voice, reactions, read receipts, typing indicators, deleting a sent message, an unread marker. Team chat is a separate feature with different rules (who can read, who can remove) and is not started here.
+- **Out:** team chat, photos, voice, reactions, typing indicators, deleting a sent message. (Read receipts and the unread marker moved into v1: D29, D30, D32.) Team chat is a separate feature with different rules (who can read, who can remove) and is not started here.
 - **Coach Max** and any account with `user_profiles.is_bot = true` cannot send or receive chat messages. The send function refuses both directions.
-- Chat awards nothing: no coins, XP, streak credit or rest tokens. No existing function body is changed. Chat takes none of the credit-path locks.
+- Chat awards nothing: no coins, XP, streak credit or rest tokens. Chat takes none of the credit-path locks. (P7 phase 4: `accept_invite` and `create_invite_team` gain a block check for D43; nothing else in them changes.)
 
 ## 2. Decisions
 
@@ -33,14 +35,14 @@ Each row is the default taken for this build. Rows marked **confirm** are choice
 | D10 | Open app gets new messages through Supabase Realtime (INSERT changes under RLS on a private channel), with a 60-second reload as a safety net | Polling only | A few seconds of delay on every message and one request every few seconds per open chat | |
 | D11 | Removing a buddy hides the conversation at once for both people. The rows stay stored, readable by no client, until their 24 hours are up, so the receiver can still report them. Becoming buddies again starts empty | Delete the rows at the moment of removal | Someone could send an abusive message and remove the buddy to erase it before it is reported | confirm |
 | D12 | Account deletion deletes the user's messages (both directions) and block rows at once. Report copies stay until their 30 days are up; the report's account columns are cleared, the copy inside it keeps the ids and names as they were | Delete reports with the account | Deleting the account would erase the evidence against it | confirm |
-| D13 | Block is chat-only, stops sending in both directions, hides the conversation from the blocker, and can be undone | Block also removes the buddy | Loses the shared streak without asking; the user can remove the buddy separately | confirm |
+| D13 | ~~Block is chat-only~~ **Overridden by D40/D43:** block removes the buddy (friendship gone, shared streak ended through `remove_friend`) and writes a block, in one transaction (`block_buddy`). While a block exists either way: no buddy request, no invite link accept, no team invite. Unblock (`unblock_user`) deletes the block only; buddy and streak do not come back | Chat-only block (the original default) | Kept a buddy and a streak with someone you blocked | decided |
 | D14 | A blocked sender is told "You can't message this buddy" and nothing is stored | Accept and silently drop | The sender is misled, and a retry looks like a bug | confirm |
 | D15 | Only the receiver of a message can report it. The report stores a server-made copy of the message, the 5 messages before it and the 2 after it | Client sends the text; or a wider copy | A report could be forged; a wide copy keeps more of an ordinary conversation for 30 days than a review needs | |
 | D15b | Report limits: 20 a day per reporter, 5 a day about one person. Block list limit: 200 | No limits | Reports could be used to keep a whole conversation, or to flood the review queue | |
 | D16 | Reports are deleted 30 days after they are made | 90 days or longer | Would outlast the public promise that account data is deleted within 30 days | confirm |
 | D17 | Moderation is by hand in the Supabase dashboard. Actions: dismiss, warn by email, delete the account (existing runbook) | A chat suspension table checked by the send function | One more table and check; add it when deleting the account is too blunt | confirm |
 | D18 | A conversation load returns the newest 300 unexpired messages | Paging | More client code; 300 is far above normal use in 24 hours | |
-| D19 | No unsend, read receipts or unread marker in this version | Build them now | Each needs new state (stories L1, L2, L5) | |
+| D19 | No unsend in this version. **Overridden in part by D29/D30/D32:** read receipts (one tick sent, two ticks seen) and the unread dot on the buddy row are in v1, from `chat_reads.last_read_at` per member per conversation, set by `mark_read` | Build unsend now | Needs new state (story L5) | decided |
 
 ## 3. Data model
 
@@ -171,6 +173,8 @@ The `send-notification` change needs a deploy before chat pushes follow the Soci
 
 ## 7. Delivery to the open app (D10)
 
+> **Superseded by DB-8 (P7 phase 4).** No `postgres_changes` and no `chat:<user id>` topic. Each conversation is the private broadcast topic `chat:<friendship id>` (`conversation_id` from `get_chat_messages`), joinable only by its two accepted parties. `send_chat_message` broadcasts `message` with the id, sender and time, never the text (broadcasts stay in `realtime.messages` for about 3 days); the app reads the row itself. `mark_read` broadcasts `read` with the reader and time. The client still has to move to this (later phase).
+
 - `chat_messages` is added to the `supabase_realtime` publication.
 - The app joins one private channel, `chat:<own user id>`, and listens for INSERT changes on `chat_messages` where `recipient_id` is the user. Realtime checks the SELECT policy for that user before sending the row, so only the two parties ever receive it.
 - Private channels need a SELECT policy on `realtime.messages`. The new policy lets a signed-in user join only the topic that ends in their own id, read-only, the same shape as the two existing topic policies. The topic policy only decides who may open the channel. Which rows a user receives is decided by the `chat_messages` SELECT policy alone.
@@ -183,6 +187,8 @@ The `send-notification` change needs a deploy before chat pushes follow the Soci
 Polling alone was the other option. It was not chosen because every message would arrive late and each open chat would cost a request every few seconds; the 60-second reload keeps its one advantage, which is that it cannot miss anything for long.
 
 ## 8. Block (D13, D14)
+
+> **Superseded by D40/D43 (P7 phase 4).** `set_chat_block` is not built. `block_buddy(user)` writes the block and removes the buddy through `remove_friend`; `unblock_user(user)` deletes the block only. The table below describes the old chat-only block: the "Buddy status", "Undo" and "Later" rows no longer hold. A block either way also refuses a buddy request, an invite link accept and a team invite, with one generic answer.
 
 `set_chat_block(user, true)` adds a row `(caller, user)`; `set_chat_block(user, false)` removes it. Both take the pair lock. The target must be an existing account and not the caller (`invalid_user` otherwise), and a block list holds at most 200 people (`too_many_blocks`). The target does not have to be a buddy: a block on someone who is not one takes effect if the two become buddies.
 
