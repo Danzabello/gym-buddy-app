@@ -2,13 +2,19 @@ part of '../home_screen.dart';
 
   // ── Custom nav bar ─────────────────────────────────────────────────────────
 
-class _GymBuddyNavBar extends StatelessWidget {
+class GymBuddyNavBar extends StatelessWidget {
     final int selectedIndex;
     final ValueChanged<int> onTabSelected;
 
-    const _GymBuddyNavBar({
+    /// D39: the Buddies unread dot ([buddiesUnread]). Tests set it; the app
+    /// uses the flag.
+    final bool showChat;
+
+    const GymBuddyNavBar({
+      super.key,
       required this.selectedIndex,
       required this.onTabSelected,
+      @visibleForTesting this.showChat = kShowChatEntryPoints,
     });
 
     @override
@@ -50,15 +56,22 @@ class _GymBuddyNavBar extends StatelessWidget {
                 },
               ),
               // Buddies (logical 1)
-              _NavIcon(
-                icon: Icons.people_outline,
-                activeIcon: Icons.people,
-                isActive: selectedIndex == 1,
-                color: selectedIndex == 1 ? activeColor : inactiveColor,
-                semanticLabel: 'Buddies',
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onTabSelected(1);
+              ValueListenableBuilder<bool>(
+                valueListenable: buddiesUnread,
+                builder: (_, unread, _) {
+                  final dot = showChat && unread;
+                  return _NavIcon(
+                    icon: Icons.people_outline,
+                    activeIcon: Icons.people,
+                    isActive: selectedIndex == 1,
+                    color: selectedIndex == 1 ? activeColor : inactiveColor,
+                    semanticLabel: dot ? 'Buddies, unread messages' : 'Buddies',
+                    dot: dot,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onTabSelected(1);
+                    },
+                  );
                 },
               ),
               // 🔥 Streaks — centre hero (logical 2)
@@ -109,6 +122,7 @@ class _NavIcon extends StatelessWidget {
     final Color color;
     final String semanticLabel;
     final VoidCallback onTap;
+    final bool dot;
 
     const _NavIcon({
       required this.icon,
@@ -117,10 +131,16 @@ class _NavIcon extends StatelessWidget {
       required this.color,
       required this.semanticLabel,
       required this.onTap,
+      this.dot = false,
     });
 
     @override
     Widget build(BuildContext context) {
+      final glyph = Icon(
+        isActive ? activeIcon : icon,
+        color: color,
+        size: 26,
+      );
       return Semantics(
         label: semanticLabel,
         button: true,
@@ -130,13 +150,28 @@ class _NavIcon extends StatelessWidget {
           child: SizedBox(
             width: 48,
             height: 48,
-            child: Center(
-              child: Icon(
-                isActive ? activeIcon : icon,
-                color: color,
-                size: 26,
-              ),
-            ),
+            child: !dot
+                ? Center(child: glyph)
+                : Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      glyph,
+                      // The label already says it; the dot is not read twice.
+                      Positioned(
+                        top: 9,
+                        right: 8,
+                        child: ExcludeSemantics(
+                          child: KeyedSubtree(
+                            key: const ValueKey('buddyNavDot'),
+                            child: UnreadDot(
+                              color: AppColors.of(context).successGreen,
+                              border: AppColors.of(context).claySurface,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
       );

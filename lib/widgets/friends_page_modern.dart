@@ -26,13 +26,28 @@ import '../services/invite_service.dart';
 import '../services/team_streak_service.dart';
 import '../services/tab_refresh.dart';
 import '../services/saved_copy.dart';
+import '../services/chat_service.dart';
+import '../services/coin_service.dart';
+import '../utils/hex_color.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'buddy_chat_row.dart';
 import 'tab_keep_alive.dart';
 
 /// Messaging isn't built yet; flip to bring back the chat entry points.
 const kShowChatEntryPoints = false;
 
 class FriendsPageModern extends StatefulWidget {
-  const FriendsPageModern({super.key});
+  const FriendsPageModern({
+    super.key,
+    @visibleForTesting this.showChat = kShowChatEntryPoints,
+    @visibleForTesting this.now,
+  });
+
+  /// The chat list (board 15). Tests set it; the app uses the flag.
+  final bool showChat;
+
+  /// The clock for the 18:00 at-risk rule and "Messages today".
+  final DateTime Function()? now;
 
   @override
   State<FriendsPageModern> createState() => _FriendsPageModernState();
@@ -75,6 +90,13 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   // buddy userId → our shared team streak (for search-page sublines/sort)
   Map<String, TeamStreak> _buddyStreaks = {};
+  bool _hasCoachMax = false;
+
+  // Chat list only (widget.showChat): never read with the flag off.
+  late final _chat = ChatService();
+  Set<String> _unread = {};
+  Map<String, DateTime> _newest = {}; // friendship id → newest message
+  Map<String, Color> _ringColors = {}; // user id → equipped ring colour
 
   bool _isLoading = true;
   String? _removingFriendId;
@@ -134,17 +156,18 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     if (showLoading) setState(() => _isLoading = true);
 
     // Two stages: the per-friend reads need the friend ids from the first.
-    final (friends, pending, buddyStreaks) = await (
+    final (friends, pending, (buddyStreaks, hasCoachMax)) = await (
       _friendService.getFriends(strict: true),
       _friendService.getPendingRequests(),
       _loadBuddyStreaks(),
     ).wait;
 
     final friendIds = friends.map((f) => f['id'] as String).toList();
-    final (checkedIn, nudged, onBreak) = await (
+    final (checkedIn, nudged, onBreak, _) = await (
       _getCheckedInToday(friendIds),
       _nudgeService.getNudgedTodaySet(friendIds),
       _getOnBreakToday(friendIds),
+      _loadChat(friendIds),
     ).wait;
 
     if (!mounted) return;
@@ -155,6 +178,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
       _onBreakToday = onBreak;
       _nudgedToday = nudged;
       _buddyStreaks = buddyStreaks;
+      _hasCoachMax = hasCoachMax;
       _isLoading = false;
     });
     // An empty list is retried on the next show (as every visit did before
@@ -173,21 +197,55 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   // Map each buddy's userId → our shared team streak (skips Coach Max).
   // Reuses the dashboard's service — no new query or FriendService change.
-  Future<Map<String, TeamStreak>> _loadBuddyStreaks() async {
+  // The bool: the user has a Coach Max team (his row in the chat list).
+  Future<(Map<String, TeamStreak>, bool)> _loadBuddyStreaks() async {
     try {
       final me = Supabase.instance.client.auth.currentUser?.id;
       final streaks = await TeamStreakService().getAllUserStreaks();
       final map = <String, TeamStreak>{};
+      var coach = false;
       for (final s in streaks) {
-        if (s.isCoachMaxTeam) continue;
+        if (s.isCoachMaxTeam) {
+          coach = true;
+          continue;
+        }
         for (final m in s.members) {
           if (m.userId != me) map[m.userId] = s;
         }
       }
-      return map;
+      return (map, coach);
     } catch (_) {
-      return {};
+      return (<String, TeamStreak>{}, false);
     }
+  }
+
+  /// Chat list extras: unread buddies, newest message per pair, ring colours.
+  /// Nothing with the flag off. A failed read keeps what is shown.
+  Future<void> _loadChat(List<String> buddyIds) async {
+    if (!widget.showChat) return;
+    final me = Supabase.instance.client.auth.currentUser?.id;
+    Future<T?> soft<T>(Future<T> f) => f.then<T?>((v) => v, onError: (_) => null);
+    final (unread, newest, rings) = await (
+      soft(_chat.loadUnreadBuddyIds()),
+      soft(_chat.loadNewestMessageTimes()),
+      soft(CoinService().getEquippedColorHexForUsers([if (me != null) me, ...buddyIds], strict: true)),
+    ).wait;
+    if (!mounted) return;
+    setState(() {
+      _unread = unread ?? _unread;
+      _newest = newest ?? _newest;
+      if (rings != null) {
+        _ringColors = {for (final e in rings.entries) e.key: hexToColor(e.value)};
+      }
+    });
+  }
+
+  void _reloadChat() => _loadChat([for (final f in _friends) f['id'] as String]);
+
+  /// Every show of the tab and every resume (not throttled like the refresh).
+  @override
+  void onTabSettled() {
+    if (!_isLoading) _reloadChat();
   }
 
   Future<Set<String>> _getCheckedInToday(List<String> friendIds) async {
@@ -643,12 +701,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
               HeaderCircleButton(
                 icon: Icons.search,
                 tooltip: 'Search buddies',
-                onTap: () => _once.run(() => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => _SearchBuddiesPage(
-                              friends: _friends, streaks: _buddyStreaks)),
-                    )),
+                onTap: () => _once.run(() async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => _SearchBuddiesPage(
+                            friends: _friends, streaks: _buddyStreaks)),
+                  );
+                  _reloadChat();
+                }),
               ),
             // Add + requests (badge = pending count)
             Stack(
@@ -712,6 +773,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   // ══════════════════════════════════════════════════════════
   Widget _buildBuddiesFeed() {
     if (_friends.isEmpty) return _buildEmptyBuddies();
+    if (widget.showChat) return _buildChatList();
     final appColors = AppColors.of(context);
 
     final checkedIn = _checkedInFriends;
@@ -750,6 +812,76 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         ],
 
         // ── Ghost invite link ──────────────────────────────
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: _inviteGhost(),
+        ),
+      ],
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // CHAT LIST (board 15, flag on): one list, newest message first, pairs with
+  // no message after in today's order, Coach Max last.
+  // ══════════════════════════════════════════════════════════
+  Widget _buildChatList() {
+    final me = Supabase.instance.client.auth.currentUser?.id;
+    final now = widget.now?.call() ?? DateTime.now();
+    final zone = profileZone;
+    final evening = (zone == null ? now : tz.TZDateTime.from(now, zone)).hour >= 18;
+    final dayAgo = now.subtract(chatLifetime);
+    DateTime? newest(Map<String, dynamic> f) {
+      final t = _newest[f['friendship_id']];
+      return t != null && t.isAfter(dayAgo) ? t : null;
+    }
+
+    final order = [..._notCheckedInFriends, ..._checkedInFriends];
+    final talked = [for (final f in order) if (newest(f) != null) f];
+    // Ties keep today's order (List.sort is not stable).
+    talked.sort((a, b) {
+      final c = newest(b)!.compareTo(newest(a)!);
+      return c != 0 ? c : order.indexOf(a) - order.indexOf(b);
+    });
+    final rows = [...talked, for (final f in order) if (newest(f) == null) f];
+    final ringDefault = AppColors.of(context).avatarRing;
+
+    Widget row(Map<String, dynamic> f) {
+      final id = f['id'] as String;
+      final s = _buddyStreaks[id];
+      final meIn = s?.todayCheckIns.any((c) => c.userId == me) ?? false;
+      final buddyIn = s?.todayCheckIns.any((c) => c.userId == id) ?? false;
+      final onBreak = _onBreakToday.contains(id);
+      return BuddyChatRow(
+        name: f['display_name'] as String? ?? 'Buddy',
+        avatar: _avatarWidget(f, 40, _borderColor(f['avatar_border'] as String?)),
+        streak: s?.currentStreak,
+        meIn: meIn,
+        buddyIn: buddyIn,
+        meColor: _ringColors[me] ?? ringDefault,
+        buddyColor: _ringColors[id] ?? ringDefault,
+        unread: _unread.contains(id),
+        messagesToday: newest(f) != null,
+        atRisk: s != null && evening && !(meIn && buddyIn) && !onBreak,
+        onBreak: onBreak,
+        onTap: () => _openChat(f),
+        onLongPress: () {
+          HapticFeedback.mediumImpact();
+          _once.run(() async {
+            await _showBuddySheet(f);
+            _reloadChat();
+          });
+        },
+      );
+    }
+
+    return ListView(
+      padding: EdgeInsets.only(
+        top: 12,
+        bottom: 20 + 62 + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: [
+        for (final f in rows) row(f),
+        if (_hasCoachMax) const CoachMaxChatRow(),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: _inviteGhost(),
@@ -1015,7 +1147,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(Icons.add, size: 18, color: appColors.subtleText),
           const SizedBox(width: 8),
-          Text('Invite a friend',
+          Text('Invite a buddy',
               style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
@@ -1515,7 +1647,7 @@ class _AddBuddiesPageState extends State<_AddBuddiesPage> {
     switch (result) {
       case FriendRequestResult.sent:
         HapticFeedback.mediumImpact();
-        showClayToast(context, StatusKind.success, 'Friend request sent.',
+        showClayToast(context, StatusKind.success, 'Buddy request sent.',
             icon: Icons.check_circle);
         _searchController.clear();
         setState(() => _searchResults = []);

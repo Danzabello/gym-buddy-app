@@ -1992,7 +1992,7 @@ class _DashboardPageState extends State<DashboardPage>
           // Navigate to Buddies tab. Was only mutating _selectedIndex
           // directly, which re-highlights the bottom nav bar but never
           // moves the PageView -- _onTabChanged() is the method that
-          // actually does both (confirmed via _GymBuddyNavBar's own
+          // actually does both (confirmed via GymBuddyNavBar's own
           // onTabSelected wiring).
           HapticFeedback.selectionClick();
           final homeState = context.findAncestorStateOfType<_HomeScreenState>();

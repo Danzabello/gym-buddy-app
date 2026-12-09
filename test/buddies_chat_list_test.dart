@@ -1,0 +1,429 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
+import 'package:gym_buddy_app/theme/app_theme.dart';
+import 'package:gym_buddy_app/home_screen.dart' show GymBuddyNavBar;
+import 'package:gym_buddy_app/services/chat_service.dart' show buddiesUnread;
+import 'package:gym_buddy_app/services/tab_refresh.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:gym_buddy_app/widgets/buddy_chat_row.dart';
+import 'package:gym_buddy_app/widgets/friends_page_modern.dart';
+import 'package:gym_buddy_app/widgets/pair_ring.dart';
+
+import 'support/fake_supabase_instance.dart';
+
+const _me = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const _sam = 'bbbbbbbb-0001-4aaa-8aaa-aaaaaaaaaaaa'; // checked in, I am not
+const _alex = 'bbbbbbbb-0002-4aaa-8aaa-aaaaaaaaaaaa'; // nobody in
+const _jo = 'bbbbbbbb-0003-4aaa-8aaa-aaaaaaaaaaaa'; // on break
+const _coach = '00000000-0000-0000-0000-000000000001';
+
+Map<String, dynamic> _team(String id, String buddy, String name, int streak, List<String> inToday) => {
+      'team_id': 't$id',
+      'streak_id': 's$id',
+      'team_name': 'Team $id',
+      'team_emoji': 'x',
+      'current_streak': streak,
+      'best_streak': streak,
+      'is_coach_max_team': buddy == _coach,
+      'members': [
+        {'user_id': _me, 'display_name': 'Me'},
+        {'user_id': buddy, 'display_name': name},
+      ],
+      'today_check_ins': [
+        for (final u in inToday) {'user_id': u, 'checked_in_at': '2026-12-09T09:00:00Z'},
+      ],
+    };
+
+/// The fake server: three buddies, Coach Max's team, Sam in today, Jo on a
+/// break. Chat (flag on only): Jo's chat has my message an hour before [now],
+/// Sam's has his unread one three hours before; Alex's is empty.
+Object? _server(http.Request req) => _serverWith()(req);
+
+Object? Function(http.Request) _serverWith({
+  DateTime? now,
+  bool samBothIn = false,
+  String alexName = 'Alex',
+}) => (req) {
+  final q = req.url.queryParameters;
+  final at = now ?? DateTime(2026, 12, 9, 12);
+  String ago(int h) => at.subtract(Duration(hours: h)).toUtc().toIso8601String();
+  final messages = [
+    {'friendship_id': 'f3', 'sender_id': _me, 'recipient_id': _jo, 'created_at': ago(1)},
+    {'friendship_id': 'f1', 'sender_id': _sam, 'recipient_id': _me, 'created_at': ago(3)},
+  ];
+  switch (req.url.pathSegments.last) {
+    case 'chat_messages':
+      if (q['select']!.contains('sender_id')) {
+        return [for (final m in messages) if (m['recipient_id'] == _me) m];
+      }
+      return [for (final m in messages) {'friendship_id': m['friendship_id'], 'created_at': m['created_at']}];
+    case 'user_inventory':
+      return [
+        {'user_id': _sam, 'shop_items': {'color_hex': '#3366FF'}},
+      ];
+    case 'friendships':
+      if (q['status'] == 'eq.pending') return [];
+      return [
+        {'id': 'f1', 'user_id': _me, 'friend_id': _sam, 'status': 'accepted'},
+        {'id': 'f2', 'user_id': _alex, 'friend_id': _me, 'status': 'accepted'},
+        {'id': 'f3', 'user_id': _me, 'friend_id': _jo, 'status': 'accepted'},
+      ];
+    case 'user_profiles':
+      return [
+        {'id': _sam, 'display_name': 'Sam', 'avatar_id': null, 'avatar_border': null},
+        {'id': _alex, 'display_name': alexName, 'avatar_id': null, 'avatar_border': null},
+        {'id': _jo, 'display_name': 'Jo', 'avatar_id': null, 'avatar_border': null},
+      ];
+    case 'get_user_streaks':
+      return [
+        _team('c', _coach, 'Coach Max', 9, []),
+        _team('1', _sam, 'Sam', 14, [_sam, if (samBothIn) _me]),
+        _team('2', _alex, 'Alex', 3, []),
+        _team('3', _jo, 'Jo', 5, []),
+      ];
+    case 'daily_team_checkins':
+      return [
+        {'user_id': _sam},
+      ];
+    case 'are_on_break_today':
+      return [
+        {'user_id': _jo, 'on_break': true},
+      ];
+    default:
+      return [];
+  }
+};
+
+Widget _host(Widget page) => ChangeNotifierProvider(
+      create: (_) => AccentThemeProvider(),
+      child: MaterialApp(
+        theme: ThemeData(extensions: [AppColors.fromAccent(AccentPalette.emeraldInk)]),
+        home: page,
+      ),
+    );
+
+/// Every semantics label on screen, in traversal order.
+List<String> _labels(WidgetTester t) {
+  final out = <String>[];
+  void walk(SemanticsNode n) {
+    if (n.label.isNotEmpty) out.add(n.label);
+    n.visitChildren((c) {
+      walk(c);
+      return true;
+    });
+  }
+
+  walk(t.getSemantics(find.byType(Scaffold).first));
+  return out;
+}
+
+List<String?> _texts(WidgetTester t) => [for (final w in t.widgetList<Text>(find.byType(Text))) w.data];
+List<IconData?> _icons(WidgetTester t) => [for (final w in t.widgetList<Icon>(find.byType(Icon))) w.icon];
+List<double> _opacities(WidgetTester t) => [for (final w in t.widgetList<Opacity>(find.byType(Opacity))) w.opacity];
+
+const _chatTables = {'chat_messages', 'chat_reads', 'user_inventory'};
+
+void main() {
+  setUpAll(() => FakeSupabaseInstance.init(_me));
+  setUp(() {
+    FakeSupabaseInstance.calls.clear();
+    FakeSupabaseInstance.reply = _server;
+    buddiesUnread.value = false;
+  });
+
+  testWidgets('flag off: the Buddies tab is unchanged and reads no chat data', (t) async {
+    final sem = t.ensureSemantics();
+    await t.pumpWidget(_host(const FriendsPageModern()));
+    await t.pumpAndSettle();
+
+    // Recorded from the page before 6a touched it; only the invite copy moved.
+    expect(_texts(t), [
+      '1 / 3', 'CHECKED IN TODAY',
+      'NOT CHECKED IN YET',
+      '🦁', 'Alex', 'Not checked in today', 'Streak at risk',
+      '🦁', 'Jo', 'Not checked in today', 'On break',
+      'CHECKED IN TODAY',
+      '🦁', 'Sam', 'Checked in today', 'On streak',
+      'Invite a buddy',
+    ]);
+    expect(_icons(t), [
+      Icons.person_add_outlined,
+      Icons.notifications_rounded,
+      Icons.shield,
+      Icons.notifications_rounded,
+      Icons.local_fire_department_rounded,
+      Icons.chevron_right,
+      Icons.add,
+    ]);
+    expect(_opacities(t), [0.5, 0.5, 1.0]);
+    expect(_labels(t), [
+      'Buddies',
+      'Add buddies & requests',
+      '1 / 3\nCHECKED IN TODAY',
+      'NOT CHECKED IN YET',
+      '🦁\nAlex\nNot checked in today\nStreak at risk',
+      '🦁\nJo\nNot checked in today\nOn break',
+      'CHECKED IN TODAY',
+      '🦁\nSam\nChecked in today\nOn streak',
+      'Invite a buddy',
+    ]);
+    expect(find.byKey(const ValueKey('buddyNavDot')), findsNothing);
+    expect(FakeSupabaseInstance.targets,
+        ['friendships', 'friendships', 'get_user_streaks', 'user_profiles', 'daily_team_checkins', 'buddy_nudges', 'are_on_break_today']);
+    expect(FakeSupabaseInstance.targets.where(_chatTables.contains), isEmpty);
+    sem.dispose();
+  });
+
+  group('flag on', () {
+    final noon = DateTime(2026, 12, 9, 12);
+    final c = AppColors.fromAccent(AccentPalette.emeraldInk);
+
+    Future<void> pumpChat(WidgetTester t, DateTime now, {bool samBothIn = false, String alexName = 'Alex'}) async {
+      FakeSupabaseInstance.reply = _serverWith(now: now, samBothIn: samBothIn, alexName: alexName);
+      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => now)));
+      await t.pumpAndSettle();
+    }
+
+    Finder rowOf(String name) => find.ancestor(of: find.text(name), matching: find.byType(BuddyChatRow));
+    List<String> names(WidgetTester t) => [for (final r in t.widgetList<BuddyChatRow>(find.byType(BuddyChatRow))) r.name];
+
+    testWidgets('one list, newest message first, no-message pairs after, Coach Max last', (t) async {
+      await pumpChat(t, noon);
+      // Jo (1 h ago) before Sam (3 h ago); Alex has none.
+      expect(names(t), ['Jo', 'Sam', 'Alex']);
+      final lastBuddy = t.getTopLeft(rowOf('Alex')).dy;
+      expect(t.getTopLeft(find.byType(CoachMaxChatRow)).dy, greaterThan(lastBuddy));
+      expect(find.text('AI coach · always on'), findsOneWidget);
+      // D53: no section labels, no check-in text.
+      for (final gone in ['NOT CHECKED IN YET', 'CHECKED IN TODAY', 'Not checked in today', 'Checked in today', 'Not checked in yet']) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
+      expect(find.text('Invite a buddy'), findsOneWidget);
+    });
+
+    testWidgets('pairs with no message keep today\'s order (not checked in, then checked in)', (t) async {
+      FakeSupabaseInstance.reply = (req) =>
+          req.url.pathSegments.last == 'chat_messages' ? [] : _serverWith(now: noon)(req);
+      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+      await t.pumpAndSettle();
+      expect(names(t), ['Alex', 'Jo', 'Sam']);
+    });
+
+    testWidgets('the unread dot shows only beside a buddy with unread messages', (t) async {
+      await pumpChat(t, noon);
+      final dot = find.byKey(const ValueKey('unreadDot'));
+      expect(find.descendant(of: rowOf('Sam'), matching: dot), findsOneWidget);
+      expect(find.descendant(of: rowOf('Jo'), matching: dot), findsNothing, reason: 'my own message is not unread');
+      expect(find.descendant(of: rowOf('Alex'), matching: dot), findsNothing);
+      expect(find.descendant(of: find.byType(CoachMaxChatRow), matching: dot), findsNothing);
+      expect(buddiesUnread.value, isTrue);
+    });
+
+    testWidgets('"Messages today" with a message in the last 24 h, else "Tap to chat"', (t) async {
+      await pumpChat(t, noon);
+      expect(find.descendant(of: rowOf('Jo'), matching: find.text('Messages today')), findsOneWidget);
+      expect(find.descendant(of: rowOf('Sam'), matching: find.text('Messages today')), findsOneWidget);
+      expect(find.descendant(of: rowOf('Alex'), matching: find.text('Tap to chat')), findsOneWidget);
+    });
+
+    group('at-risk chip', () {
+      final chip = find.byKey(const ValueKey('atRiskChip'));
+
+      testWidgets('none before 18:00', (t) async {
+        await pumpChat(t, DateTime(2026, 12, 9, 17, 59));
+        expect(chip, findsNothing);
+      });
+
+      testWidgets('from 18:00 on pairs not both in; never on a break day', (t) async {
+        await pumpChat(t, DateTime(2026, 12, 9, 18));
+        expect(find.descendant(of: rowOf('Alex'), matching: chip), findsOneWidget);
+        expect(find.descendant(of: rowOf('Sam'), matching: chip), findsOneWidget, reason: 'Sam is in, I am not');
+        expect(find.descendant(of: rowOf('Jo'), matching: chip), findsNothing, reason: 'on break');
+      });
+
+      testWidgets('18:00 is in the user\'s own zone, not the device\'s', (t) async {
+        tzdata.initializeTimeZones();
+        addTearDown(() => profileZone = null);
+        final noonUtc = DateTime.utc(2026, 12, 9, 12);
+        profileZone = tz.getLocation('Asia/Tokyo'); // 21:00 there
+        await pumpChat(t, noonUtc);
+        expect(find.descendant(of: rowOf('Alex'), matching: chip), findsOneWidget);
+        profileZone = tz.getLocation('Pacific/Auckland'); // 01:00 there
+        await t.pumpWidget(_host(FriendsPageModern(key: UniqueKey(), showChat: true, now: () => noonUtc)));
+        await t.pumpAndSettle();
+        expect(chip, findsNothing);
+      });
+
+      testWidgets('none once both are in', (t) async {
+        await pumpChat(t, DateTime(2026, 12, 9, 18), samBothIn: true);
+        expect(find.descendant(of: rowOf('Sam'), matching: chip), findsNothing);
+      });
+    });
+
+    testWidgets('ring inputs: halves, streak and each owner\'s ring colour', (t) async {
+      await pumpChat(t, noon);
+      final sam = t.widget<PairRing>(find.descendant(of: rowOf('Sam'), matching: find.byType(PairRing)));
+      expect((sam.meIn, sam.buddyIn, sam.streak, sam.ended, sam.size), (false, true, 14, false, 44.0));
+      expect(sam.buddyColor, const Color(0xFF3366FF));
+      expect(sam.meColor, c.avatarRing, reason: 'nothing equipped is the Default ring');
+    });
+
+    testWidgets('spoken labels: one item per row, the ring, the dot, Coach Max', (t) async {
+      final sem = t.ensureSemantics();
+      await pumpChat(t, DateTime(2026, 12, 9, 18));
+      expect(
+          find.bySemanticsLabel('Sam. Streak 14 days. You haven\'t checked in yet. Sam is in. '
+              'Streak at risk. Unread messages. Messages today.'),
+          findsOneWidget);
+      expect(find.bySemanticsLabel('Jo. Streak 5 days. Neither of you has checked in yet. On break. Messages today.'),
+          findsOneWidget);
+      expect(find.bySemanticsLabel('Coach Max. AI coach, always on.'), findsOneWidget);
+      final ring = t.widget<PairRing>(find.descendant(of: rowOf('Sam'), matching: find.byType(PairRing)));
+      expect(ring.semanticLabel, "Streak 14 days. You haven't checked in yet. Sam is in.");
+      expect(pairRingLabel('Sam', 14, meIn: true, buddyIn: false), "Streak 14 days. You're in. Sam hasn't checked in yet.");
+      expect(pairRingLabel('Sam', 1, meIn: true, buddyIn: true), "Streak 1 day. You're both in.");
+      expect(
+          find.descendant(
+              of: rowOf('Sam'),
+              matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Unread messages')),
+          findsOneWidget);
+      sem.dispose();
+    });
+
+    testWidgets('largest text: no overflow, names cut to one line, the ring stays 44', (t) async {
+      t.view.physicalSize = const Size(320, 640);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      FakeSupabaseInstance.reply = _serverWith(now: DateTime(2026, 12, 9, 18), alexName: 'Alexandra Montgomery-Featherstonehaugh');
+      await t.pumpWidget(_host(MediaQuery(
+        data: const MediaQueryData(size: Size(320, 640), textScaler: TextScaler.linear(2)),
+        child: FriendsPageModern(showChat: true, now: () => DateTime(2026, 12, 9, 18)),
+      )));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      for (final r in t.widgetList<PairRing>(find.byType(PairRing))) {
+        expect(r.size, 44);
+      }
+      for (final e in find.byType(PairRing).evaluate()) {
+        expect(e.size, const Size(44, 44));
+      }
+      final name = t.widget<Text>(find.text('Alexandra Montgomery-Featherstonehaugh'));
+      expect((name.maxLines, name.overflow), (1, TextOverflow.ellipsis));
+      for (final r in find.byType(BuddyChatRow).evaluate()) {
+        expect(r.size!.height, greaterThanOrEqualTo(48));
+      }
+    });
+
+    testWidgets('dots are emerald and the chip gold, never the orange CTA colour', (t) async {
+      await pumpChat(t, DateTime(2026, 12, 9, 18));
+      final dot = t.widget<UnreadDot>(find.byType(UnreadDot));
+      expect(dot.color, c.successGreen);
+      expect(dot.color, isNot(c.streakOrange));
+      final chip = t.widget<Container>(find.byKey(const ValueKey('atRiskChip')).first);
+      final border = (chip.decoration! as BoxDecoration).border! as Border;
+      expect(border.top.color, c.warn);
+      expect(border.top.color, isNot(c.streakOrange));
+    });
+
+    testWidgets('loading the list prints no buddy name and no message text', (t) async {
+      final out = <String>[];
+      final saved = debugPrint;
+      debugPrint = (m, {wrapWidth}) => out.add(m ?? '');
+      try {
+        await runZoned(() => pumpChat(t, DateTime(2026, 12, 9, 18)),
+            zoneSpecification: ZoneSpecification(print: (_, _, _, line) => out.add(line)));
+      } finally {
+        debugPrint = saved;
+      }
+      expect(out, isNotEmpty, reason: 'the capture works: the services log in debug');
+      expect(find.text('Sam'), findsOneWidget, reason: 'the list did load');
+      final printed = out.join('\n');
+      for (final name in ['Sam', 'Alex', 'Jo']) {
+        expect(RegExp('\\b$name\\b').hasMatch(printed), isFalse, reason: '$name was printed');
+      }
+      expect(FakeSupabaseInstance.calls.where((r) => r.url.pathSegments.last == 'chat_messages').map((r) => r.url.queryParameters['select']),
+          everyElement(isNot(contains('body'))));
+    });
+  });
+
+  group('showing the tab again', () {
+    int chatReads() => FakeSupabaseInstance.targets.where(_chatTables.contains).length;
+
+    Future<void> showAgain(WidgetTester t) async {
+      shownTab.value = AppTab.dashboard;
+      await t.pump();
+      shownTab.value = AppTab.friends;
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pumpAndSettle();
+    }
+
+    tearDown(() => shownTab.value = null);
+
+    testWidgets('flag on: reloads unread and newest message', (t) async {
+      final now = DateTime(2026, 12, 9, 12);
+      FakeSupabaseInstance.reply = _serverWith(now: now);
+      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => now)));
+      await t.pumpAndSettle();
+      final before = FakeSupabaseInstance.targets.where((x) => x == 'chat_messages').length;
+      await showAgain(t);
+      expect(FakeSupabaseInstance.targets.where((x) => x == 'chat_messages').length, before + 2);
+    });
+
+    testWidgets('flag off: still no chat reads', (t) async {
+      await t.pumpWidget(_host(const FriendsPageModern()));
+      await t.pumpAndSettle();
+      await showAgain(t);
+      expect(chatReads(), 0);
+    });
+  });
+
+  group('Buddies nav dot', () {
+    Future<void> pumpNav(WidgetTester t, {required bool showChat}) => t.pumpWidget(MaterialApp(
+          theme: ThemeData(extensions: [AppColors.fromAccent(AccentPalette.emeraldInk)]),
+          home: Scaffold(bottomNavigationBar: GymBuddyNavBar(selectedIndex: 2, onTabSelected: (_) {}, showChat: showChat)),
+        ));
+    final navDot = find.byKey(const ValueKey('buddyNavDot'));
+
+    testWidgets('shows with unread messages, with its spoken label', (t) async {
+      final sem = t.ensureSemantics();
+      buddiesUnread.value = true;
+      await pumpNav(t, showChat: true);
+      expect(navDot, findsOneWidget);
+      expect(find.bySemanticsLabel('Buddies, unread messages'), findsOneWidget);
+      final dot = t.widget<UnreadDot>(find.descendant(of: navDot, matching: find.byType(UnreadDot)));
+      final c = AppColors.fromAccent(AccentPalette.emeraldInk);
+      expect((dot.color == c.successGreen, dot.color == c.streakOrange), (true, false));
+      sem.dispose();
+    });
+
+    testWidgets('hides with nothing unread', (t) async {
+      final sem = t.ensureSemantics();
+      await pumpNav(t, showChat: true);
+      expect(navDot, findsNothing);
+      expect(find.bySemanticsLabel('Buddies'), findsOneWidget);
+      buddiesUnread.value = true;
+      await t.pump();
+      expect(navDot, findsOneWidget);
+      sem.dispose();
+    });
+
+    testWidgets('flag off: never, even with unread messages', (t) async {
+      final sem = t.ensureSemantics();
+      buddiesUnread.value = true;
+      await t.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: [AppColors.fromAccent(AccentPalette.emeraldInk)]),
+        home: Scaffold(bottomNavigationBar: GymBuddyNavBar(selectedIndex: 2, onTabSelected: (_) {})),
+      ));
+      expect(navDot, findsNothing);
+      expect(find.bySemanticsLabel('Buddies'), findsOneWidget);
+      sem.dispose();
+    });
+  });
+}
