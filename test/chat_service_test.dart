@@ -150,6 +150,30 @@ void main() {
   });
 
   group('send', () {
+    test('a refusal retrying cannot fix is not retryable; a server error is', () async {
+      final t = await opened();
+      for (final reason in ['empty', 'too_long', 'id_taken']) {
+        server.routes['send_chat_message'] = (_) => {'ok': false, 'reason': reason, 'server_now': _iso(t0)};
+        t.send('x');
+        await settle();
+        expect((t.messages.last.delivery, t.messages.last.retryable), (ChatDelivery.failed, false), reason: reason);
+      }
+      server.routes['send_chat_message'] = (_) => const _Err(500, 'boom');
+      t.send('x');
+      await settle();
+      expect((t.messages.last.delivery, t.messages.last.retryable), (ChatDelivery.failed, true));
+    });
+
+    test('session: one shared instance until it is reset', () {
+      ChatService.session = svc;
+      expect(ChatService.session, same(svc));
+      expect(ChatService.session.open(buddy), same(svc.open(buddy)), reason: 'one thread for the pair');
+      ChatService.session = null;
+      ChatService.session = make();
+      expect(ChatService.session, isNot(same(svc)));
+      ChatService.session = null;
+    });
+
     test('starts as sending and becomes sent with the server time and deletes-at', () async {
       final t = await opened();
       t.send('on my way');
@@ -333,6 +357,25 @@ void main() {
     test('no buddy message, no mark_read', () async {
       await opened();
       expect(server.to('mark_read'), isEmpty);
+    });
+
+    test('paused: a new buddy message is not marked read, sends go on; resume marks it', () async {
+      final t = await opened();
+      t.pause();
+      conversation['messages'] = [_msg('b1', t0)];
+      feed.event!();
+      t.send('from the lock screen');
+      await settle();
+      expect(t.messages.map((m) => m.id), contains('b1'));
+      expect(server.to('mark_read'), isEmpty, reason: 'nothing is read in the background');
+      expect(t.messages.last.delivery, ChatDelivery.sent);
+
+      t.resume();
+      await settle();
+      expect(server.to('mark_read'), hasLength(1));
+      t.resume(); // not paused: nothing more
+      await settle();
+      expect(server.to('get_chat_messages'), hasLength(3));
     });
 
     test('unread per buddy, from reads and received rows, without the body or mark_read', () async {

@@ -31,6 +31,7 @@ import '../services/coin_service.dart';
 import '../utils/hex_color.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'buddy_chat_row.dart';
+import '../pages/chat_thread_page.dart';
 import 'tab_keep_alive.dart';
 
 /// Messaging isn't built yet; flip to bring back the chat entry points.
@@ -93,7 +94,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   bool _hasCoachMax = false;
 
   // Chat list only (widget.showChat): never read with the flag off.
-  late final _chat = ChatService();
+  ChatService get _chat => ChatService.session;
   Set<String> _unread = {};
   Map<String, DateTime> _newest = {}; // friendship id → newest message
   Map<String, Color> _ringColors = {}; // user id → equipped ring colour
@@ -466,9 +467,33 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     ));
   }
 
-  // ── Open chat (tap a buddy) → single touchpoint below. ──
-  void _openChat(Map<String, dynamic> friend) =>
-      _openBuddyChat(context, friend);
+  // ── Open chat: list row, options sheet and search all come here. Back on
+  // the list, unread (row and nav dot) and the order reload. ──
+  Future<void> _openChat(Map<String, dynamic> friend) async {
+    HapticFeedback.selectionClick();
+    final me = Supabase.instance.client.auth.currentUser?.id;
+    final id = friend['id'] as String;
+    final s = _buddyStreaks[id];
+    final ringDefault = AppColors.of(context).avatarRing;
+    final thread = _chat.open(id); // the page closes it when it goes away
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ChatThreadPage(
+          thread: thread,
+          buddy: friend,
+          avatar: _avatarWidget(friend, 36, _borderColor(friend['avatar_border'] as String?)),
+          streak: s?.currentStreak,
+          meIn: s?.todayCheckIns.any((c) => c.userId == me) ?? false,
+          buddyIn: s?.todayCheckIns.any((c) => c.userId == id) ?? false,
+          meColor: _ringColors[me] ?? ringDefault,
+          buddyColor: _ringColors[id] ?? ringDefault,
+          userId: me,
+        ),
+      ),
+    );
+    if (mounted) _reloadChat();
+  }
 
   // ══════════════════════════════════════════════════════════
   // BUDDY OPTIONS SHEET (long-press)
@@ -706,7 +731,9 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                     context,
                     MaterialPageRoute(
                         builder: (_) => _SearchBuddiesPage(
-                            friends: _friends, streaks: _buddyStreaks)),
+                            friends: _friends,
+                            streaks: _buddyStreaks,
+                            onOpenChat: _openChat)),
                   );
                   _reloadChat();
                 }),
@@ -863,7 +890,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         messagesToday: newest(f) != null,
         atRisk: s != null && evening && !(meIn && buddyIn) && !onBreak,
         onBreak: onBreak,
-        onTap: () => _openChat(f),
+        onTap: () => _once.run(() => _openChat(f)),
         onLongPress: () {
           HapticFeedback.mediumImpact();
           _once.run(() async {
@@ -881,7 +908,10 @@ class _FriendsPageModernState extends State<FriendsPageModern>
       ),
       children: [
         for (final f in rows) row(f),
-        if (_hasCoachMax) const CoachMaxChatRow(),
+        if (_hasCoachMax)
+          CoachMaxChatRow(
+            onTap: () => showClayToast(context, StatusKind.info, 'Chat with Coach Max is coming soon'),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: _inviteGhost(),
@@ -1245,29 +1275,17 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 }
 
 // ════════════════════════════════════════════════════════════
-// Single touchpoint for opening a buddy chat. Messaging isn't
-// built yet → stub. Swap the snackbar for a Navigator.push to
-// your ChatPage when it ships; tap, search and the options
-// sheet all route through here.
-// ════════════════════════════════════════════════════════════
-void _openBuddyChat(BuildContext context, Map<String, dynamic> friend) {
-  HapticFeedback.selectionClick();
-  final name = friend['display_name'] as String? ?? 'Buddy';
-  showClayToast(context, StatusKind.info, 'Chat with $name is coming soon.');
-  // TODO: Navigator.push(context,
-  //   MaterialPageRoute(builder: (_) => ChatPage(buddy: friend)));
-}
-
-// ════════════════════════════════════════════════════════════
 // SEARCH BUDDIES PAGE — find one of your buddies and message
 // them. Reached via the search icon on the buddies header.
 // ════════════════════════════════════════════════════════════
 class _SearchBuddiesPage extends StatefulWidget {
   final List<Map<String, dynamic>> friends;
   final Map<String, TeamStreak> streaks;
+  final Future<void> Function(Map<String, dynamic> friend) onOpenChat;
   const _SearchBuddiesPage(
       {required this.friends,
-      required this.streaks});
+      required this.streaks,
+      required this.onOpenChat});
 
   @override
   State<_SearchBuddiesPage> createState() => _SearchBuddiesPageState();
@@ -1498,7 +1516,7 @@ class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
     }
 
     return GestureDetector(
-      onTap: () => _openBuddyChat(context, friend),
+      onTap: () => widget.onOpenChat(friend),
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(

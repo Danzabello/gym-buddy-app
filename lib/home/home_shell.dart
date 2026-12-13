@@ -23,7 +23,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   AppLifecycleListener? _chatLife;
 
   // A failed read leaves the dot as it is.
-  void _loadBuddiesUnread() => ChatService().loadUnreadBuddyIds().ignore();
+  void _loadBuddiesUnread() => ChatService.session.loadUnreadBuddyIds().ignore();
 
   @override
   void initState() {
@@ -116,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void dispose() {
     _chatLife?.dispose();
+    ChatService.session = null; // the next sign-in gets its own (never built with the flag off)
     _headerOnce.dispose();
     NotificationService.workoutRequest.removeListener(_openRequestedWorkout);
     NotificationService.tabRequest.removeListener(_openRequestedTab);
