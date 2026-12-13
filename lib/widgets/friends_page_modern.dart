@@ -27,6 +27,7 @@ import '../services/team_streak_service.dart';
 import '../services/tab_refresh.dart';
 import '../services/saved_copy.dart';
 import '../services/chat_service.dart';
+import '../services/chat_cards.dart' show loadChatCards;
 import '../services/coin_service.dart';
 import '../utils/hex_color.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -489,6 +490,13 @@ class _FriendsPageModernState extends State<FriendsPageModern>
           meColor: _ringColors[me] ?? ringDefault,
           buddyColor: _ringColors[id] ?? ringDefault,
           userId: me,
+          loadCards: () => loadChatCards(
+            buddyId: id,
+            streakId: s?.id,
+            teamId: s?.teamId,
+            now: thread.serverNow(),
+            zone: profileZone,
+          ),
         ),
       ),
     );

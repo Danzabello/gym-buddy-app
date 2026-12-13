@@ -411,7 +411,7 @@ void main() {
     });
     test('specific copy', () {
       expect(msg('already_in_workout'), 'Finish or leave your current workout first.');
-      expect(msg('invite_cap_reached', name: 'Sam'), 'Sam has too many invites waiting. Try again later.');
+      expect(msg('invite_cap_reached', name: 'Sam'), 'You have too many invites waiting. Try again later.');
       expect(msg('nudge_too_soon', detail: '125'), 'You can nudge again in 02:05.');
       expect(msg('nudge_too_soon'), contains('Try again soon'));
       expect(msg('something_new'), 'Something went wrong. Try again.');

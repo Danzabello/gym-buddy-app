@@ -33,7 +33,6 @@ class HandshakeError implements Exception {
   int? get secondsLeft => int.tryParse(detail ?? '');
 
   String message({String? name}) {
-    final who = name ?? 'Your buddy';
     switch (code) {
       case 'nudge_too_soon':
         final s = secondsLeft;
@@ -41,7 +40,8 @@ class HandshakeError implements Exception {
             ? 'You nudged a moment ago. Try again soon.'
             : 'You can nudge again in ${clockText(Duration(seconds: s))}.';
       case 'invite_cap_reached':
-        return '$who has too many invites waiting. Try again later.';
+        // The cap counts the sender's own open invites, not the buddy's.
+        return 'You have too many invites waiting. Try again later.';
       default:
         return _messages[code] ?? 'Something went wrong. Try again.';
     }
