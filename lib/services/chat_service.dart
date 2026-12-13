@@ -38,6 +38,10 @@ class ChatMessage {
   final DateTime deletesAt;
   ChatDelivery delivery;
 
+  /// False once the server refused it for good (empty, too_long, id_taken):
+  /// sending the same id again cannot help, so the screen offers no retry.
+  bool retryable = true;
+
   ChatMessage({
     required this.id,
     required this.senderId,
@@ -136,7 +140,7 @@ typedef ChatJoin = ChatLeave Function(
     String topic, void Function() onEvent, void Function() onSubscribed);
 
 class ChatService {
-  /// One instance per signed-in session.
+  /// One instance per signed-in session: use [session].
   ChatService({
     SupabaseClient? client,
     String? userId,
@@ -166,6 +170,14 @@ class ChatService {
   final Duration firstRetry;
 
   String get _uid => _userId ?? _client.auth.currentUser?.id ?? '';
+
+  static ChatService? _session;
+
+  /// The instance the Buddies page, Home and every thread share, so they share
+  /// the rate limit and the open threads. Made on first use (never with the
+  /// chat flag off); Home sets it to null when it goes away (sign-out).
+  static ChatService get session => _session ??= ChatService();
+  static set session(ChatService? s) => _session = s;
 
   DateTime serverNow() => _clock.now();
 
@@ -338,7 +350,8 @@ class _Pending {
 }
 
 /// One open conversation. Listen for changes; call [close] when the screen
-/// goes away (and on app pause, so nothing is marked read in the background).
+/// goes away. On app pause call [pause], not [close]: sending and failed
+/// messages stay, and nothing is marked read in the background.
 class ChatThread extends ChangeNotifier {
   ChatThread._(this._svc, this.buddyId);
 
@@ -360,6 +373,9 @@ class ChatThread extends ChangeNotifier {
 
   DateTime? get rateLimitedUntil => _svc.rateLimitedUntil;
 
+  /// The server's clock, which the message times and the rate limit use.
+  DateTime serverNow() => _svc.serverNow();
+
   /// D29: my sent message the buddy has seen.
   bool seen(ChatMessage m) =>
       m.senderId != buddyId &&
@@ -372,6 +388,17 @@ class ChatThread extends ChangeNotifier {
   Timer? _resync;
   DateTime? _markedUpTo;
   bool _reloading = false, _again = false;
+  bool _paused = false;
+
+  /// The app went to the background: mark-read waits; sends and retries go on.
+  void pause() => _paused = true;
+
+  /// Back on screen: reloads, which marks read what is now shown.
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    reload();
+  }
 
   void _start() {
     _resync = Timer.periodic(_svc.resyncEvery, (_) => reload());
@@ -472,7 +499,7 @@ class ChatThread extends ChangeNotifier {
     }
     final newest = server.where((m) => m.senderId == buddyId).map((m) => m.createdAt).fold<DateTime?>(
         null, (a, b) => a == null || b.isAfter(a) ? b : a);
-    if (newest != null && (_markedUpTo == null || newest.isAfter(_markedUpTo!))) _markRead(newest);
+    if (!_paused && newest != null && (_markedUpTo == null || newest.isAfter(_markedUpTo!))) _markRead(newest);
     _notify();
   }
 
@@ -596,6 +623,7 @@ class ChatThread extends ChangeNotifier {
         _fail(m, p);
         _svc._rateLimit(Duration(seconds: (j['retry_after_seconds'] as num?)?.toInt() ?? 60));
       default: // empty, too_long, id_taken: retrying the same id cannot help
+        m.retryable = false;
         _fail(m, p);
     }
   }

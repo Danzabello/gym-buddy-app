@@ -8,7 +8,8 @@ import 'package:provider/provider.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/home_screen.dart' show GymBuddyNavBar;
-import 'package:gym_buddy_app/services/chat_service.dart' show buddiesUnread;
+import 'package:gym_buddy_app/pages/chat_thread_page.dart';
+import 'package:gym_buddy_app/services/chat_service.dart' show ChatService, buddiesUnread;
 import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -136,6 +137,7 @@ void main() {
     FakeSupabaseInstance.calls.clear();
     FakeSupabaseInstance.reply = _server;
     buddiesUnread.value = false;
+    ChatService.session = null;
   });
 
   testWidgets('flag off: the Buddies tab is unchanged and reads no chat data', (t) async {
@@ -193,6 +195,48 @@ void main() {
 
     Finder rowOf(String name) => find.ancestor(of: find.text(name), matching: find.byType(BuddyChatRow));
     List<String> names(WidgetTester t) => [for (final r in t.widgetList<BuddyChatRow>(find.byType(BuddyChatRow))) r.name];
+
+    testWidgets('tap a buddy: the thread opens; back closes it and reloads unread and order', (t) async {
+      var left = 0;
+      ChatService.session = ChatService(join: (_, __, ___) => () => left++);
+      final base = _serverWith(now: noon);
+      FakeSupabaseInstance.reply = (req) => req.url.pathSegments.last == 'get_chat_messages'
+          ? {
+              'server_now': noon.toUtc().toIso8601String(),
+              'is_buddy': true,
+              'conversation_id': 'f1',
+              'buddy_last_read_at': null,
+              'blocked_by_me': false,
+              'messages': [],
+            }
+          : base(req);
+      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Sam'));
+      await t.pumpAndSettle();
+      expect(find.byType(ChatThreadPage), findsOneWidget);
+      expect(t.widget<ChatThreadPage>(find.byType(ChatThreadPage)).thread.buddyId, _sam);
+      expect(FakeSupabaseInstance.targets, contains('get_chat_messages'));
+
+      int count(String x) => FakeSupabaseInstance.targets.where((y) => y == x).length;
+      final (reads, msgs) = (count('chat_reads'), count('chat_messages'));
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      expect(find.byType(ChatThreadPage), findsNothing);
+      expect(left, 1, reason: 'the thread closed on pop');
+      expect((count('chat_reads'), count('chat_messages')), (reads + 1, msgs + 2),
+          reason: 'unread (row and nav dot) and newest-message order reloaded');
+    });
+
+    testWidgets('Coach Max row: a short coming-soon toast, nothing opens', (t) async {
+      await pumpChat(t, noon);
+      await t.ensureVisible(find.text('Coach Max'));
+      await t.tap(find.text('Coach Max'));
+      await t.pump();
+      expect(find.text('Chat with Coach Max is coming soon'), findsOneWidget);
+      expect(find.byType(ChatThreadPage), findsNothing);
+      await t.pump(const Duration(seconds: 5));
+    });
 
     testWidgets('one list, newest message first, no-message pairs after, Coach Max last', (t) async {
       await pumpChat(t, noon);

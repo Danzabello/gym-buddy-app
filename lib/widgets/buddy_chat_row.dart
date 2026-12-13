@@ -180,9 +180,11 @@ class UnreadDot extends StatelessWidget {
 }
 
 /// Coach Max, pinned last: his glow circle and AI tag as elsewhere in the app,
-/// no ring and no dot. Nothing happens on tap in this phase.
+/// no ring and no dot. There is no chat with him (story M4).
 class CoachMaxChatRow extends StatelessWidget {
-  const CoachMaxChatRow({super.key});
+  const CoachMaxChatRow({super.key, this.onTap});
+
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -190,44 +192,50 @@ class CoachMaxChatRow extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Semantics(
       container: true,
+      button: onTap != null,
       excludeSemantics: true,
       label: 'Coach Max. AI coach, always on.',
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: c.cardBackground,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: c.cardBorder, width: 0.5),
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: c.cardBackground,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.cardBorder, width: 0.5),
+          ),
+          child: Row(children: [
+            SizedBox.square(
+              dimension: 40,
+              child: Stack(clipBehavior: Clip.none, children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: coachMaxCircleDecoration(context),
+                  foregroundDecoration: coachMaxRingDecoration(context, 40),
+                  child: const Center(child: AnimatedCoachMax(size: 40, animate: false)),
+                ),
+                const Positioned(bottom: -2, right: -8, child: AiCornerBadge(scale: 0.85)),
+              ]),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Coach Max',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                const SizedBox(height: 3),
+                Text('AI coach · always on', style: TextStyle(fontSize: 12, color: c.subtleText)),
+              ]),
+            ),
+          ]),
         ),
-        child: Row(children: [
-          SizedBox.square(
-            dimension: 40,
-            child: Stack(clipBehavior: Clip.none, children: [
-              Container(
-                width: 40,
-                height: 40,
-                clipBehavior: Clip.antiAlias,
-                decoration: coachMaxCircleDecoration(context),
-                foregroundDecoration: coachMaxRingDecoration(context, 40),
-                child: const Center(child: AnimatedCoachMax(size: 40, animate: false)),
-              ),
-              const Positioned(bottom: -2, right: -8, child: AiCornerBadge(scale: 0.85)),
-            ]),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Coach Max',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface)),
-              const SizedBox(height: 3),
-              Text('AI coach · always on', style: TextStyle(fontSize: 12, color: c.subtleText)),
-            ]),
-          ),
-        ]),
       ),
     );
   }
