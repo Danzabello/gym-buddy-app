@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -9,6 +10,7 @@ import '../services/handshake_service.dart';
 import '../services/tab_refresh.dart' show profileZone;
 import '../theme/app_theme.dart';
 import '../widgets/buddy_chat_row.dart' show pairRingLabel;
+import '../widgets/chat_options.dart';
 import '../widgets/pair_ring.dart';
 import '../widgets/profile_view_dialog.dart';
 import '../widgets/schedule_workout_sheet.dart';
@@ -156,6 +158,7 @@ class ChatThreadPage extends StatefulWidget {
     this.now,
     this.loadCards,
     this.handshake,
+    this.chat,
   });
 
   final ChatThread thread;
@@ -180,6 +183,9 @@ class ChatThreadPage extends StatefulWidget {
   /// For the invite buttons; defaults to the real one.
   final HandshakeService? handshake;
 
+  /// For mute, block and report; defaults to the session's.
+  final ChatService? chat;
+
   @override
   State<ChatThreadPage> createState() => _ChatThreadPageState();
 }
@@ -189,13 +195,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   late final AppLifecycleListener _life;
   bool _tip = false; // not seen yet by this user
   bool _tipMarked = false;
-  String? _detailsFor; // the long-pressed message
+  String? _detailsFor; // my long-pressed message
   List<ChatCard> _cards = const [];
   late int _cardsFor; // the thread load the cards were last asked for
   bool _cardsBusy = false, _cardsAgain = false;
   bool _acting = false; // an invite button call in flight
   final _overlaps = <String, Map<String, dynamic>>{}; // accept's overlap answer per invite
   late final HandshakeService _hs = widget.handshake ?? HandshakeService();
+  late final ChatService _chat = widget.chat ?? ChatService.session;
 
   ChatThread get _t => widget.thread;
   String get _name => widget.buddy['display_name'] as String? ?? 'Buddy';
@@ -254,6 +261,67 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (!mounted) return;
     setState(() => _acting = false);
     _loadCards();
+  }
+
+  void _viewProfile() => showDialog<void>(
+    context: context,
+    builder: (_) => ProfileViewDialog(friendProfile: widget.buddy),
+  );
+
+  Future<void> _options() async {
+    final choice = await showChatOptions(context, chat: _chat, buddyId: _t.buddyId, name: _name, canMute: !_ended);
+    if (!mounted) return;
+    switch (choice) {
+      case ChatOption.profile:
+        _viewProfile();
+      case ChatOption.report:
+        showClayToast(context, StatusKind.info, 'Long-press a message from $_name to report it.');
+      case ChatOption.block:
+        _block();
+      case null:
+    }
+  }
+
+  /// Blocking ends the thread, so the Buddies list reloads when this page pops.
+  Future<void> _block() async {
+    final buddies = !_ended;
+    final choice = await showDialog<ChatBlockChoice>(
+      context: context,
+      builder: (_) => ChatBlockDialog(
+        chat: _chat,
+        buddyId: _t.buddyId,
+        name: _name,
+        avatar: widget.avatar,
+        streak: widget.streak,
+        buddies: buddies,
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case ChatBlockChoice.blocked:
+        showClayToast(context, StatusKind.success, buddies ? "Blocked. They're no longer your buddy." : 'Blocked.');
+        Navigator.pop(context);
+      case ChatBlockChoice.muteInstead:
+        _options();
+      case null:
+    }
+  }
+
+  /// Long-press on the buddy's message (board 17).
+  Future<void> _messageMenu(ChatMessage m) async {
+    final action = await showChatMessageMenu(context, details: chatDetailsText(m, _now(), profileZone, _time));
+    if (!mounted) return;
+    switch (action) {
+      case ChatMessageAction.copy:
+        await Clipboard.setData(ClipboardData(text: m.body));
+        if (mounted) showClayToast(context, StatusKind.success, 'Copied');
+      case ChatMessageAction.report:
+        showDialog<void>(
+          context: context,
+          builder: (_) => ChatReportDialog(chat: _chat, messageId: m.id, name: _name),
+        );
+      case null:
+    }
   }
 
   String get _tipKey => 'chat_tip_seen_${widget.userId}';
@@ -325,10 +393,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           label: '$_name. Opens profile.',
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (_) => ProfileViewDialog(friendProfile: widget.buddy),
-            ),
+            onTap: _viewProfile,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
               child: Row(
@@ -350,7 +415,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 4),
             child: PairRing(
               size: 44,
               meColor: widget.meColor,
@@ -363,6 +428,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                   ? "You're no longer buddies."
                   : pairRingLabel(_name, widget.streak, meIn: widget.meIn, buddyIn: widget.buddyIn),
             ),
+          ),
+          IconButton(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: _options,
+            icon: Icon(Icons.more_horiz_rounded, color: cs.onSurface, semanticLabel: 'Chat options'),
           ),
         ],
       ),
@@ -554,6 +624,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final failed = m.delivery == ChatDelivery.failed;
     final sending = m.delivery == ChatDelivery.sending;
     final canRetry = failed && m.retryable && !_ended;
+    final longPress = m.delivery != ChatDelivery.sent ? null : () => mine ? _toggleDetails(m) : _messageMenu(m);
     final details = _detailsFor == m.id && m.delivery == ChatDelivery.sent;
     final state = switch (m.delivery) {
       ChatDelivery.sending => 'Sending.',
@@ -587,11 +658,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       label: label,
       button: canRetry,
       onTap: canRetry ? () => _t.retry(m.id) : null,
-      onLongPress: m.delivery == ChatDelivery.sent ? () => _toggleDetails(m) : null,
+      onLongPress: longPress,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: canRetry ? () => _t.retry(m.id) : null,
-        onLongPress: m.delivery == ChatDelivery.sent ? () => _toggleDetails(m) : null,
+        onLongPress: longPress,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Column(

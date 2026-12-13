@@ -41,6 +41,7 @@ import 'pages/coin_history_page.dart';
 import 'pages/notice_screens.dart';
 import 'pages/workout_history_page.dart';
 import 'pages/account_page.dart';
+import 'pages/chat_settings_page.dart';
 import 'pages/wardrobe/wardrobe_page.dart';
 import 'pages/help_support_page.dart';
 import 'services/coin_service.dart';

@@ -5,6 +5,7 @@ import 'package:gym_buddy_app/services/level_service.dart';
 import 'package:gym_buddy_app/services/team_streak_service.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/theme/tier_style.dart';
+import 'package:gym_buddy_app/widgets/friends_page_modern.dart' show kShowChatEntryPoints;
 import 'package:gym_buddy_app/widgets/user_avatar.dart';
 
 const _me = 'me';
@@ -69,6 +70,7 @@ void main() {
       bool shown = true,
       bool Function()? roll,
       bool reduceMotion = false,
+      bool? showChat,
       ({int unlocked, int total})? achievements = (unlocked: 3, total: 10),
       List<Map<String, dynamic>> favs = const [
         {'workout_category': 'strength', 'category_count': 3},
@@ -82,6 +84,7 @@ void main() {
             child: child!,
           ),
           home: ProfileView(
+            showChat: showChat ?? kShowChatEntryPoints,
             name: 'Sam',
             year: '2026',
             avatarId: 'lion',
@@ -179,6 +182,21 @@ void main() {
       ]);
       await tap(find.text('Log Out'));
       expect(logouts, 1);
+    });
+
+    testWidgets('the Chat row: only with the chat flag on, and it opens Chat', (t) async {
+      await pumpApp(t, app());
+      await t.tap(find.text('Settings'));
+      await t.pump();
+      expect(find.text('Chat'), findsNothing);
+
+      await t.pumpWidget(const SizedBox());
+      await pumpApp(t, app(showChat: true));
+      await t.tap(find.text('Settings'));
+      await t.pump();
+      await t.tap(find.text('Chat'));
+      await t.pump();
+      expect(opened, [ProfileDestination.chat]);
     });
 
     testWidgets('unknown achievements show a plain row; no favourites show a line', (t) async {

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/pages/chat_thread_page.dart';
 import 'package:gym_buddy_app/services/chat_cards.dart';
@@ -9,6 +10,7 @@ import 'package:gym_buddy_app/services/handshake_service.dart';
 import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/buddy_chat_row.dart' show pairRingLabel;
+import 'package:gym_buddy_app/widgets/chat_options.dart';
 import 'package:gym_buddy_app/widgets/pair_ring.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -71,6 +73,45 @@ class _FakeThread extends ChangeNotifier implements ChatThread {
 
 final _now = DateTime(2026, 12, 9, 14, 30);
 
+/// The safety calls the options sheet, the dialogs and the menu make.
+class _FakeChat implements ChatService {
+  Map<String, DateTime?> mutes = {};
+  bool ok = true, muteReadFails = false;
+  ChatReportStatus reportAnswer = ChatReportStatus.reported;
+  final calls = <String>[];
+
+  @override
+  DateTime serverNow() => _now;
+  @override
+  Future<Map<String, DateTime?>> loadMutes() async => muteReadFails ? throw const SocketException('down') : mutes;
+  @override
+  Future<bool> mute(String buddyId, ChatMuteFor howLong) async {
+    calls.add('mute $buddyId ${howLong.name}');
+    return ok;
+  }
+
+  @override
+  Future<bool> unmute(String buddyId) async {
+    calls.add('unmute $buddyId');
+    return ok;
+  }
+
+  @override
+  Future<bool> block(String userId) async {
+    calls.add('block $userId');
+    return ok;
+  }
+
+  @override
+  Future<ChatReportStatus> report({required String messageId, required ChatReportReason reason, String? note}) async {
+    calls.add('report $messageId ${reason.name} $note');
+    return reportAnswer;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
 ChatMessage _msg(
   String id,
   DateTime at, {
@@ -129,6 +170,8 @@ Future<_FakeThread> _pump(
   String name = 'Sam',
   Future<List<ChatCard>> Function()? loadCards,
   HandshakeService? handshake,
+  ChatService? chat,
+  int? streak = 14,
 }) async {
   final th = _FakeThread(status: status)..messages = [...messages];
   await t.pumpWidget(
@@ -142,7 +185,7 @@ Future<_FakeThread> _pump(
         thread: th,
         buddy: {'id': _sam, 'display_name': name},
         avatar: const SizedBox.square(dimension: 36),
-        streak: 14,
+        streak: streak,
         meIn: false,
         buddyIn: true,
         meColor: _c.avatarRing,
@@ -151,6 +194,7 @@ Future<_FakeThread> _pump(
         now: () => _now,
         loadCards: loadCards,
         handshake: handshake,
+        chat: chat,
       ),
     ),
   );
@@ -417,7 +461,7 @@ void main() {
     await _pump(
       t,
       messages: [
-        _msg('y', _at(22, 10, yesterday: true), body: 'late one'),
+        _msg('y', _at(22, 10, yesterday: true), body: 'late one', mine: true),
         _msg('a', _at(14, 2), mine: true, body: 'mine'),
       ],
     );
@@ -428,6 +472,406 @@ void main() {
     await t.pump();
     expect(find.text('Sent 14:02 · deletes tomorrow 14:02'), findsOneWidget);
     expect(find.textContaining('deletes today'), findsNothing, reason: 'one at a time');
+  });
+
+  group('options, block and report (6c)', () {
+    late _FakeChat chat;
+    setUp(() => chat = _FakeChat());
+
+    void phone(WidgetTester t) {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+    }
+
+    Future<void> openSheet(WidgetTester t) async {
+      await t.tap(find.byIcon(Icons.more_horiz_rounded));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tapText(WidgetTester t, String text) async {
+      await t.ensureVisible(find.text(text));
+      await t.tap(find.text(text));
+      await t.pumpAndSettle();
+    }
+
+    /// The titles of the radio options that are on.
+    List<String> chosen(WidgetTester t) => [
+      for (final title in ['For 8 hours', 'For 1 week', 'Until I turn it back on'])
+        if (find
+            .descendant(
+              of: find.ancestor(of: find.text(title), matching: find.byType(InkWell)),
+              matching: find.byIcon(Icons.radio_button_checked),
+            )
+            .evaluate()
+            .isNotEmpty)
+          title,
+    ];
+
+    test('muted line rounds up; the preselected option follows the time left', () {
+      DateTime left(Duration d) => _now.add(d);
+      expect(chatMutedLine(null, _now), 'Muted until you turn it back on');
+      expect(chatMutedLine(left(const Duration(minutes: 5)), _now), 'Muted for 1 more hour');
+      expect(chatMutedLine(left(const Duration(hours: 8)), _now), 'Muted for 8 more hours');
+      expect(chatMutedLine(left(const Duration(hours: 24)), _now), 'Muted for 24 more hours');
+      expect(chatMutedLine(left(const Duration(hours: 25)), _now), 'Muted for 2 more days');
+      expect(chatMutedLine(left(const Duration(days: 7)), _now), 'Muted for 7 more days');
+      expect(chatMuteChoice(null, _now), ChatMuteFor.untilOff);
+      expect(chatMuteChoice(left(const Duration(hours: 8)), _now), ChatMuteFor.eightHours);
+      expect(chatMuteChoice(left(const Duration(hours: 9)), _now), ChatMuteFor.oneWeek);
+    });
+
+    testWidgets('⋯ opens the sheet; not muted: nothing selected, no Unmute', (t) async {
+      phone(t);
+      await _pump(t, chat: chat);
+      expect(
+        t.getSize(find.ancestor(of: find.byIcon(Icons.more_horiz_rounded), matching: find.byType(IconButton))).height,
+        greaterThanOrEqualTo(44),
+      );
+      await openSheet(t);
+      for (final text in [
+        'View profile',
+        'Current and best streak',
+        'Mute notifications',
+        'Messages still arrive, no buzz',
+        'Mute for',
+        'Report a message',
+        'Long-press the message to report it',
+        'Block Sam',
+        'Also removes them as your buddy',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Unmute'), findsNothing);
+      expect(chosen(t), isEmpty);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+      expect(t.widget<Text>(find.text('Block Sam')).style!.color, _c.danger);
+      for (final row in find.descendant(of: find.byType(BottomSheet), matching: find.byType(InkWell)).evaluate()) {
+        expect(row.size!.height, greaterThanOrEqualTo(52));
+      }
+    });
+
+    for (final (option, howLong, toast) in [
+      ('For 8 hours', 'eightHours', 'Muted for 8 hours'),
+      ('For 1 week', 'oneWeek', 'Muted for 1 week'),
+      ('Until I turn it back on', 'untilOff', 'Muted until you turn it back on'),
+    ]) {
+      testWidgets('"$option" mutes at once, closes and says so', (t) async {
+        phone(t);
+        await _pump(t, chat: chat);
+        await openSheet(t);
+        await tapText(t, option);
+        expect(chat.calls, ['mute $_sam $howLong']);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.text(toast), findsOneWidget);
+      });
+    }
+
+    testWidgets('muted: the option is preselected and Unmute clears it', (t) async {
+      phone(t);
+      chat.mutes = {_sam: _now.add(const Duration(days: 3))};
+      await _pump(t, chat: chat);
+      await openSheet(t);
+      expect(chosen(t), ['For 1 week']);
+      expect(find.text('Muted for 3 more days'), findsOneWidget);
+      await tapText(t, 'Unmute');
+      expect(chat.calls, ['unmute $_sam']);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Unmuted'), findsOneWidget);
+    });
+
+    testWidgets('muted until turned off preselects the last option', (t) async {
+      phone(t);
+      chat.mutes = {_sam: null};
+      await _pump(t, chat: chat);
+      await openSheet(t);
+      expect(chosen(t), ['Until I turn it back on']);
+    });
+
+    testWidgets('a failed mute or mute read says so in the sheet, which stays', (t) async {
+      phone(t);
+      chat
+        ..ok = false
+        ..muteReadFails = true;
+      await _pump(t, chat: chat);
+      await openSheet(t);
+      expect(find.text("Couldn't check your mute setting. You can still choose one."), findsOneWidget);
+      await tapText(t, 'For 1 week');
+      expect(find.text("Couldn't mute Sam. Please try again."), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tapText(t, 'For 1 week');
+      expect(chat.calls, hasLength(2), reason: 'it can be tried again');
+    });
+
+    testWidgets('"Report a message" closes the sheet and explains', (t) async {
+      phone(t);
+      await _pump(t, chat: chat);
+      await openSheet(t);
+      await tapText(t, 'Report a message');
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Long-press a message from Sam to report it.'), findsOneWidget);
+      expect(chat.calls, isEmpty);
+    });
+
+    testWidgets('long-press on their message: its times, Copy and Report; on mine: no menu', (t) async {
+      phone(t);
+      String? copied;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await _pump(
+        t,
+        chat: chat,
+        messages: [
+          _msg('a', _at(14, 2), body: 'theirs'),
+          _msg('b', _at(14, 3), mine: true, body: 'mine'),
+        ],
+      );
+      await t.longPress(find.text('mine'));
+      await t.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Report'), findsNothing);
+
+      await t.longPress(find.text('theirs'));
+      await t.pumpAndSettle();
+      expect(find.text('Sent 14:02 · deletes tomorrow 14:02'), findsOneWidget);
+      expect(t.widget<Text>(find.text('Report')).style!.color, _c.danger);
+      await tapText(t, 'Copy');
+      expect(copied, 'theirs');
+      expect(find.text('Copied'), findsOneWidget);
+    });
+
+    Future<void> openReport(WidgetTester t, {ChatThreadStatus status = ChatThreadStatus.open}) async {
+      phone(t);
+      await _pump(
+        t,
+        chat: chat,
+        status: status,
+        messages: [_msg('a', _at(14, 2), body: 'theirs')],
+      );
+      await t.longPress(find.text('theirs'));
+      await t.pumpAndSettle();
+      await tapText(t, 'Report');
+      expect(find.text('Report this message?'), findsOneWidget);
+      expect(find.textContaining("Sam won't be told."), findsOneWidget);
+    }
+
+    for (final (answer, text, closes) in [
+      (ChatReportStatus.reported, 'Reported. Thank you.', true),
+      (ChatReportStatus.alreadyReported, 'You already reported this message.', true),
+      (ChatReportStatus.messageGone, "This message is no longer available, so it can't be reported.", true),
+      (ChatReportStatus.rateLimited, "You've sent a lot of reports today. Try again tomorrow.", true),
+      (ChatReportStatus.offline, 'No connection. Please try again.', false),
+      (ChatReportStatus.error, "Couldn't send your report. Please try again.", false),
+    ]) {
+      testWidgets('report, ${answer.name}: a plain sentence', (t) async {
+        chat.reportAnswer = answer;
+        await openReport(t);
+        await tapText(t, 'Report');
+        expect(chat.calls, ['report a other null']);
+        expect(find.text(text), findsOneWidget);
+        expect(find.byType(ChatReportDialog), closes ? findsNothing : findsOneWidget);
+      });
+    }
+
+    testWidgets('report: Cancel sends nothing; an ended thread can still report', (t) async {
+      await openReport(t, status: ChatThreadStatus.ended);
+      await tapText(t, 'Cancel');
+      expect(chat.calls, isEmpty);
+      expect(find.byType(ChatReportDialog), findsNothing);
+    });
+
+    String body(WidgetTester t) => t
+        .widgetList<Text>(find.descendant(of: find.byType(ChatBlockDialog), matching: find.byType(Text)))
+        .map((w) => w.textSpan?.toPlainText() ?? '')
+        .firstWhere((s) => s.isNotEmpty);
+
+    Future<void> openBlock(WidgetTester t, {int? streak = 14, ChatThreadStatus status = ChatThreadStatus.open}) async {
+      phone(t);
+      await _pump(t, chat: chat, streak: streak, status: status);
+      await openSheet(t);
+      await tapText(t, 'Block Sam');
+    }
+
+    testWidgets('block dialog: wording with the bold streak number, the ended ring; Cancel does nothing', (t) async {
+      await openBlock(t);
+      expect(find.text('Block Sam?'), findsOneWidget);
+      expect(
+        body(t),
+        "This removes them as your buddy and ends your 14-day streak. They can't message you or add you again. "
+        "You can unblock in Settings, but the streak won't come back.",
+      );
+      final span = t.widgetList<Text>(find.byType(Text)).firstWhere((w) => w.textSpan != null).textSpan! as TextSpan;
+      expect((span.children![1] as TextSpan).text, '14');
+      expect((span.children![1] as TextSpan).style!.fontWeight, FontWeight.w800);
+      final ring = t.widget<PairRing>(
+        find.descendant(of: find.byType(ChatBlockDialog), matching: find.byType(PairRing)),
+      );
+      expect((ring.size, ring.ended), (96, true));
+      expect(find.byKey(const ValueKey('blockZero')), findsOneWidget);
+      final red = t.widget<FilledButton>(find.byType(FilledButton));
+      expect(red.style!.backgroundColor!.resolve({}), _c.danger);
+
+      await tapText(t, 'Cancel');
+      expect(find.byType(ChatBlockDialog), findsNothing);
+      expect(find.byType(ChatThreadPage), findsOneWidget);
+      expect(chat.calls, isEmpty);
+    });
+
+    for (final streak in [0, null]) {
+      testWidgets('block dialog with streak $streak promises no streak', (t) async {
+        await openBlock(t, streak: streak);
+        expect(
+          body(t),
+          "This removes them as your buddy. They can't message you or add you again. "
+          "You can unblock in Settings, but that won't add them back.",
+        );
+      });
+    }
+
+    testWidgets('"Mute instead" closes the dialog and opens the sheet', (t) async {
+      await openBlock(t);
+      await tapText(t, 'Mute instead');
+      expect(find.byType(ChatBlockDialog), findsNothing);
+      expect(find.text('Mute notifications'), findsOneWidget);
+      expect(chat.calls, isEmpty);
+    });
+
+    testWidgets('a failed block stays in the dialog with a plain sentence', (t) async {
+      chat.ok = false;
+      await openBlock(t);
+      await tapText(t, 'Block and remove');
+      expect(chat.calls, ['block $_sam']);
+      expect(find.text("Couldn't block Sam. Please try again."), findsOneWidget);
+      expect(find.byType(ChatBlockDialog), findsOneWidget);
+    });
+
+    testWidgets('no longer buddies: no mute in the sheet, and the block says only what it does', (t) async {
+      await openBlock(t, status: ChatThreadStatus.ended);
+      expect(body(t), "They can't message you or add you again. You can unblock in Settings.");
+      expect(find.text('Block'), findsOneWidget);
+      expect(find.text('Mute instead'), findsNothing);
+      await tapText(t, 'Cancel');
+      await openSheet(t);
+      expect(find.text('Mute notifications'), findsNothing);
+      expect(find.text('For 8 hours'), findsNothing);
+      expect(find.text('Also removes them as your buddy'), findsNothing);
+      expect(find.text('Report a message'), findsOneWidget);
+    });
+
+    testWidgets('spoken labels: ⋯, every row and radio, the dialog ring', (t) async {
+      final sem = t.ensureSemantics();
+      phone(t);
+      chat.mutes = {_sam: _now.add(const Duration(hours: 5))};
+      await _pump(t, chat: chat);
+      expect(find.bySemanticsLabel('Chat options'), findsOneWidget);
+      await openSheet(t);
+      for (final label in [
+        'View profile. Current and best streak.',
+        'Mute notifications. Messages still arrive, no buzz.',
+        'Unmute Sam. Muted for 5 more hours.',
+        'Report a message. Long-press the message to report it.',
+        'Block Sam. Also removes them as your buddy.',
+      ]) {
+        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+      }
+      for (final (label, on) in [
+        ('Mute for 8 hours', true),
+        ('Mute for 1 week', false),
+        ('Mute until I turn it back on', false),
+      ]) {
+        expect(
+          t.getSemantics(find.bySemanticsLabel(label)),
+          isSemantics(
+            label: label,
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: on,
+            hasTapAction: true,
+          ),
+        );
+      }
+      await tapText(t, 'Block Sam');
+      expect(find.bySemanticsLabel('Streak ends at 0'), findsOneWidget);
+      sem.dispose();
+    });
+
+    for (final scale in [2.0, 3.0]) {
+      testWidgets('text at ${scale}x: sheet, dialogs and menu fit, names are cut', (t) async {
+        phone(t);
+        chat
+          ..ok = false
+          ..mutes = {_sam: null};
+        await _pump(
+          t,
+          chat: chat,
+          scale: scale,
+          name: 'Bartholomew Montgomery-Fitzgerald the Third of Somewhere Far',
+          messages: [_msg('a', _at(14, 2), body: 'hey')],
+        );
+        await openSheet(t);
+        expect(t.takeException(), isNull);
+        final row = find.textContaining('Block Bartholomew');
+        expect(t.widget<Text>(row).overflow, TextOverflow.ellipsis);
+        await t.ensureVisible(row);
+        await t.tap(row);
+        await t.pumpAndSettle();
+        expect(t.widget<Text>(find.textContaining('Block Bartholomew')).overflow, TextOverflow.ellipsis);
+        await tapText(t, 'Block and remove');
+        expect(t.takeException(), isNull);
+        await tapText(t, 'Cancel');
+        await t.longPress(find.text('hey'));
+        await t.pumpAndSettle();
+        await tapText(t, 'Report');
+        expect(find.byType(ChatReportDialog), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('nothing orange in the sheet, the menu or the dialogs; nothing printed', (t) async {
+      final logs = <String?>[];
+      final saved = debugPrint;
+      debugPrint = (m, {wrapWidth}) => logs.add(m);
+      final orange = {_c.streakOrange, _c.actionDeep};
+      void check() {
+        final send = find.byKey(const ValueKey('chatSend'));
+        final colors = <Color?>[
+          for (final w in t.widgetList<Text>(find.byType(Text))) w.style?.color,
+          for (final w in t.widgetList<Icon>(find.byType(Icon))) w.color,
+          for (final w in t.widgetList<Material>(find.byType(Material)))
+            if (!find.byWidget(w).evaluate().any((e) => send.evaluate().contains(e))) w.color,
+          for (final w in t.widgetList<Container>(find.byType(Container)))
+            if (w.decoration case BoxDecoration(:final color)) color,
+        ];
+        expect(colors.where(orange.contains), isEmpty);
+      }
+
+      try {
+        chat.mutes = {_sam: null};
+        await openReport(t);
+        check();
+        await tapText(t, 'Cancel');
+        await t.longPress(find.text('theirs'));
+        await t.pumpAndSettle();
+        check();
+        await tapText(t, 'Copy');
+        await openSheet(t);
+        check();
+        await tapText(t, 'Block Sam');
+        check();
+        chat.ok = false;
+        await tapText(t, 'Block and remove');
+        check();
+      } finally {
+        debugPrint = saved;
+      }
+      expect(logs, isEmpty);
+      for (final f in ['lib/widgets/chat_options.dart', 'lib/pages/chat_settings_page.dart']) {
+        expect(RegExp(r'\bprint\(|debugPrint|debugLog|\blog\(').hasMatch(File(f).readAsStringSync()), isFalse);
+      }
+    });
   });
 
   testWidgets('app pause pauses (no close); resume resumes; pop closes', (t) async {

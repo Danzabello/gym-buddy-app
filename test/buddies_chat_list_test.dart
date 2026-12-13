@@ -16,6 +16,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:gym_buddy_app/widgets/buddy_chat_row.dart';
 import 'package:gym_buddy_app/widgets/friends_page_modern.dart';
 import 'package:gym_buddy_app/widgets/pair_ring.dart';
+import 'package:gym_buddy_app/widgets/profile_view_dialog.dart';
 
 import 'support/fake_supabase_instance.dart';
 
@@ -226,6 +227,59 @@ void main() {
       expect(left, 1, reason: 'the thread closed on pop');
       expect((count('chat_reads'), count('chat_messages')), (reads + 1, msgs + 2),
           reason: 'unread (row and nav dot) and newest-message order reloaded');
+    });
+
+    testWidgets('block: calls block_buddy, leaves the thread, and the reloaded list has lost them', (t) async {
+      ChatService.session = ChatService(join: (_, __, ___) => () {});
+      final base = _serverWith(now: noon);
+      var blocked = false;
+      FakeSupabaseInstance.reply = (req) {
+        final reply = base(req);
+        switch (req.url.pathSegments.last) {
+          case 'get_chat_messages':
+            return {
+              'server_now': noon.toUtc().toIso8601String(),
+              'is_buddy': true,
+              'conversation_id': 'f1',
+              'buddy_last_read_at': null,
+              'blocked_by_me': false,
+              'messages': [],
+            };
+          case 'block_buddy':
+            return blocked = true;
+          case 'friendships' when blocked:
+            return [for (final f in reply as List) if (f['friend_id'] != _sam) f];
+          case 'user_profiles' when blocked:
+            return [for (final p in reply as List) if (p['id'] != _sam) p];
+        }
+        return reply;
+      };
+      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Sam'));
+      await t.pumpAndSettle();
+
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f);
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.byIcon(Icons.more_horiz_rounded));
+      await tap(find.text('View profile'));
+      expect(find.byType(ProfileViewDialog), findsOneWidget);
+      Navigator.of(t.element(find.byType(ProfileViewDialog))).pop();
+      await t.pumpAndSettle();
+
+      await tap(find.byIcon(Icons.more_horiz_rounded));
+      await tap(find.text('Block Sam'));
+      tabRefresh[AppTab.dashboard]!.stale = false;
+      await tap(find.text('Block and remove'));
+      expect(blocked, isTrue);
+      expect(find.byType(ChatThreadPage), findsNothing);
+      expect(find.text("Blocked. They're no longer your buddy."), findsOneWidget);
+      expect(names(t), unorderedEquals(['Jo', 'Alex']));
+      expect(tabRefresh[AppTab.dashboard]!.stale, isTrue, reason: 'the shared streak is gone there too');
     });
 
     testWidgets('Coach Max row: a short coming-soon toast, nothing opens', (t) async {
