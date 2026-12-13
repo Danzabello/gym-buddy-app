@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/pages/chat_thread_page.dart';
+import 'package:gym_buddy_app/services/chat_cards.dart';
 import 'package:gym_buddy_app/services/chat_service.dart';
+import 'package:gym_buddy_app/services/handshake_service.dart';
 import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/buddy_chat_row.dart' show pairRingLabel;
@@ -25,6 +27,8 @@ class _FakeThread extends ChangeNotifier implements ChatThread {
   String? conversationId = 'f1';
   @override
   DateTime? buddyLastReadAt;
+  @override
+  int loads = 0;
   @override
   DateTime? rateLimitedUntil;
   @override
@@ -87,6 +91,35 @@ DateTime _at(int h, int m, {bool yesterday = false}) => DateTime(2026, 12, yeste
 
 final _c = AppColors.fromAccent(AccentPalette.emeraldInk);
 
+ChatInviteCard _invite(String id, {bool sentByMe = false, bool accepted = false, DateTime? sentAt}) => ChatInviteCard(
+  sentAt ?? _at(12, 0),
+  id: id,
+  type: 'Upper body',
+  plannedAt: DateTime(2026, 12, 10, 18), // a Thursday
+  minutes: 60,
+  sentByMe: sentByMe,
+  accepted: accepted,
+);
+
+final _allCards = <ChatCard>[
+  _invite('w1'),
+  ChatCheckInCard(_at(13, 0), mine: true, meIn: true, buddyIn: false),
+  ChatCheckInCard(_at(13, 5), mine: false, meIn: true, buddyIn: true),
+  ChatBothInLine(_at(13, 5), streak: 30),
+  ChatTogetherLine(_at(13, 5)),
+  ChatStreakEndedLine(_at(13, 6), 14),
+];
+
+/// Records the handshake calls; [answers] by function name.
+class _Rpc {
+  final calls = <(String, Map<String, dynamic>)>[];
+  final answers = <String, Map<String, dynamic>>{};
+  Future<dynamic> call(String fn, Map<String, dynamic> p) async {
+    calls.add((fn, p));
+    return answers[fn] ?? const {'state': 'ok'};
+  }
+}
+
 Future<_FakeThread> _pump(
   WidgetTester t, {
   List<ChatMessage> messages = const [],
@@ -94,6 +127,8 @@ Future<_FakeThread> _pump(
   String? userId,
   double scale = 1,
   String name = 'Sam',
+  Future<List<ChatCard>> Function()? loadCards,
+  HandshakeService? handshake,
 }) async {
   final th = _FakeThread(status: status)..messages = [...messages];
   await t.pumpWidget(
@@ -114,6 +149,8 @@ Future<_FakeThread> _pump(
         buddyColor: _c.avatarRing,
         userId: userId,
         now: () => _now,
+        loadCards: loadCards,
+        handshake: handshake,
       ),
     ),
   );
@@ -160,8 +197,28 @@ void main() {
         ChatDayLabel(:final text) => text,
         ChatBubbleEntry(:final message) => message.id,
         ChatGroupTime(:final last) => 'time ${last.id}',
+        ChatCardEntry() => 'card',
       };
       expect(e.map(show), ['Yesterday', 'y', 'time y', 'Today', 'a', 'b', 'time b', 'c', 'time c', 'd', 'time d']);
+    });
+
+    test('a card sits in time order and ends a group; an old invite gets its date', () {
+      final e = chatEntries(
+        [_msg('a', _at(13, 0)), _msg('b', _at(13, 10))],
+        buddyId: _sam,
+        now: _now,
+        cards: [
+          _invite('old', sentAt: DateTime(2026, 12, 6, 9)),
+          ChatCheckInCard(_at(13, 5), mine: false, meIn: false, buddyIn: true),
+        ],
+      );
+      String show(ChatEntry x) => switch (x) {
+        ChatDayLabel(:final text) => text,
+        ChatBubbleEntry(:final message) => message.id,
+        ChatGroupTime(:final last) => 'time ${last.id}',
+        ChatCardEntry(:final card) => card is ChatInviteCard ? 'invite' : 'check-in',
+      };
+      expect(e.map(show), ['Sun 6 Dec', 'invite', 'Today', 'a', 'time a', 'check-in', 'b', 'time b']);
     });
 
     test('expired messages are left out (D33)', () {
@@ -321,7 +378,7 @@ void main() {
 
     await _pump(t);
     expect(find.text('No messages yet. Say hi to Sam.'), findsOneWidget);
-    expect(find.text('Messages disappear after 24 hours'), findsOneWidget);
+    expect(find.text("Messages disappear 24 h after they're sent"), findsOneWidget);
   });
 
   testWidgets('the tip card shows once per user', (t) async {
@@ -455,6 +512,7 @@ void main() {
     final th = await _pump(
       t,
       userId: 'u3',
+      loadCards: () async => _allCards,
       messages: [
         _msg('a', _at(14, 0)),
         _msg('b', _at(14, 1), mine: true),
@@ -507,5 +565,138 @@ void main() {
     expect(logs, isEmpty);
     final src = File('lib/pages/chat_thread_page.dart').readAsStringSync();
     expect(RegExp(r'\bprint\(|debugPrint|debugLog|\blog\(').hasMatch(src), isFalse);
+  });
+
+  group('cards (6b-2)', () {
+    testWidgets('check-ins, lines and an invite in time order; mine right, theirs left', (t) async {
+      final sem = t.ensureSemantics();
+      await _pump(t, loadCards: () async => _allCards, messages: [_msg('m', _at(13, 3), body: 'on my way')]);
+      expect(_texts(t), containsAllInOrder([
+        'WORKOUT INVITE',
+        'Upper body',
+        'Thu 18:00 · 60 min',
+        'You checked in',
+        '13:00',
+        'on my way',
+        'Sam checked in',
+        'Both in. Streak is now 30',
+        '30 days together',
+        'Streak ended at 14. Start a new one today.',
+      ]));
+      final mine = t.getCenter(find.text('You checked in')).dx, theirs = t.getCenter(find.text('Sam checked in')).dx;
+      expect(mine, greaterThan(theirs));
+      expect(find.bySemanticsLabel('You checked in. 13:00.'), findsOneWidget);
+      expect(find.bySemanticsLabel('Sam checked in. 13:05.'), findsOneWidget);
+      expect(find.bySemanticsLabel('Workout invite. Upper body. Thu 18:00 · 60 min. Sam invited you.'), findsOneWidget);
+      final rings = t.widgetList<PairRing>(find.byType(PairRing)).where((r) => r.size == 36);
+      expect([for (final r in rings) (r.streak, r.meIn, r.buddyIn)], containsAll([(null, true, false), (null, true, true)]));
+      expect(find.text('No messages yet. Say hi to Sam.'), findsNothing);
+      sem.dispose();
+    });
+
+    testWidgets('Join, overlap warning, Join anyway (force); Can\'t declines', (t) async {
+      final rpc = _Rpc()
+        ..answers['accept_workout_invite'] = {
+          'state': 'overlap',
+          'with_name': 'Leg day',
+          'with_planned_at': DateTime(2026, 12, 10, 18, 30).toIso8601String(),
+        };
+      var loads = 0;
+      await _pump(t, handshake: HandshakeService(rpc: rpc.call), loadCards: () async {
+        loads++;
+        return [_invite('w1')];
+      });
+      expect(loads, 1);
+      await t.tap(find.text('Join'));
+      await t.pumpAndSettle();
+      expect([rpc.calls.last.$1, rpc.calls.last.$2], ['accept_workout_invite', {'p_workout_id': 'w1', 'p_force': false}]);
+      expect(find.textContaining('Overlaps with Leg day at 18:30.'), findsOneWidget);
+      expect(loads, 2, reason: 'cards reload after each answer');
+      rpc.answers.remove('accept_workout_invite');
+      await t.tap(find.text('Join anyway'));
+      await t.pumpAndSettle();
+      expect([rpc.calls.last.$1, rpc.calls.last.$2], ['accept_workout_invite', {'p_workout_id': 'w1', 'p_force': true}]);
+      expect(find.textContaining('Overlaps with'), findsNothing);
+      await t.tap(find.text("Can't"));
+      await t.pumpAndSettle();
+      expect([rpc.calls.last.$1, rpc.calls.last.$2], ['decline_workout_invite', {'p_workout_id': 'w1'}]);
+    });
+
+    testWidgets('after joining: You\'re in and Can\'t make it; sent: no buttons', (t) async {
+      final rpc = _Rpc();
+      await _pump(t, handshake: HandshakeService(rpc: rpc.call), loadCards: () async => [
+        _invite('in', accepted: true),
+        _invite('wait', sentByMe: true, sentAt: _at(12, 10)),
+        _invite('ok', sentByMe: true, accepted: true, sentAt: _at(12, 20)),
+      ]);
+      expect(find.text("You're in"), findsOneWidget);
+      expect(find.text('Waiting for Sam'), findsOneWidget);
+      expect(find.text('Sam is in'), findsOneWidget);
+      expect(find.text('Join'), findsNothing);
+      expect(find.text("Can't"), findsNothing);
+      await t.tap(find.text("Can't make it"));
+      await t.pumpAndSettle();
+      expect([rpc.calls.single.$1, rpc.calls.single.$2], ['cant_make_it', {'p_workout_id': 'in'}]);
+      expect(t.getSize(find.widgetWithText(OutlinedButton, "Can't make it")).height, greaterThanOrEqualTo(44));
+    });
+
+    testWidgets('a failed answer says why, and nothing is stuck', (t) async {
+      Future<dynamic> fail(String fn, Map<String, dynamic> p) async =>
+          throw const HandshakeError('window_closed');
+      await _pump(t, handshake: HandshakeService(rpc: fail), loadCards: () async => [_invite('w1')]);
+      await t.tap(find.text('Join'));
+      await t.pump();
+      expect(find.text('The time for this workout has passed.'), findsOneWidget);
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Join')).onPressed, isNotNull);
+    });
+
+    testWidgets('cards reload on each thread load; a failed load keeps them', (t) async {
+      var n = 0;
+      final th = await _pump(t, loadCards: () async {
+        if (++n == 3) throw Exception('offline');
+        return [ChatStreakEndedLine(_at(13, 0), 3 + n)];
+      });
+      expect(find.text('Streak ended at 4. Start a new one today.'), findsOneWidget);
+      th.changed(); // a send or tick: no new load
+      await t.pumpAndSettle();
+      expect(n, 1);
+      th.loads++;
+      th.changed();
+      await t.pumpAndSettle();
+      expect(find.text('Streak ended at 5. Start a new one today.'), findsOneWidget);
+      th.loads++;
+      th.changed();
+      await t.pumpAndSettle();
+      expect(n, 3);
+      expect(find.text('Streak ended at 5. Start a new one today.'), findsOneWidget);
+    });
+
+    testWidgets('+ plans a workout with the buddy; not on an ended thread', (t) async {
+      final sem = t.ensureSemantics();
+      await _pump(t);
+      expect(find.bySemanticsLabel('Plan a workout with Sam'), findsOneWidget);
+      expect(t.getSize(find.byKey(const ValueKey('chatPlan'))), const Size(44, 44));
+      await _pump(t, status: ChatThreadStatus.ended);
+      expect(find.bySemanticsLabel('Plan a workout with Sam'), findsNothing);
+      sem.dispose();
+    });
+
+    testWidgets('largest text: cards grow, the ring stays 36, nothing overflows', (t) async {
+      await _pump(t, scale: 2, loadCards: () async => _allCards);
+      expect(t.takeException(), isNull);
+      final small = find.byWidgetPredicate((w) => w is PairRing && w.size == 36);
+      expect(small, findsNWidgets(2));
+      for (final e in small.evaluate()) {
+        expect(e.size, const Size(36, 36));
+      }
+    });
+
+    testWidgets('tip card wording (board)', (t) async {
+      await _pump(t, userId: 'u9');
+      expect(find.text("Messages here disappear 24 h after they're sent. Your check-ins post here automatically."),
+          findsOneWidget);
+      expect(find.text('Got it'), findsOneWidget);
+    });
   });
 }

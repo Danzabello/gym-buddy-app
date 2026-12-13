@@ -35,7 +35,7 @@ void main() {
     final raw = RegExp(r'[A-Z]+_[A-Z]+|Error:|_');
     final cases = <Object, String>{
       const PostgrestException(message: 'invite_cap_reached'):
-          'Sam has too many invites waiting. Try again later.',
+          'You have too many invites waiting. Try again later.',
       const PostgrestException(message: 'daily_workout_limit_reached'):
           'You have reached the workout limit for today.',
       const PostgrestException(message: 'something_new_and_odd'): 'Something went wrong. Try again.',
@@ -72,7 +72,7 @@ void main() {
     await t.tap(find.byType(ElevatedButton).last);
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.text('Sam has too many invites waiting. Try again later.'), findsOneWidget);
+    expect(find.text('You have too many invites waiting. Try again later.'), findsOneWidget);
     expect(find.textContaining('Error'), findsNothing);
     expect(find.textContaining('invite_cap_reached'), findsNothing);
   });

@@ -371,6 +371,10 @@ class ChatThread extends ChangeNotifier {
   /// When the buddy last read this conversation (never moves back).
   DateTime? buddyLastReadAt;
 
+  /// Answered loads so far (open, the 60 s resync, a broadcast, resume): the
+  /// screen reloads its cards when this moves.
+  int loads = 0;
+
   DateTime? get rateLimitedUntil => _svc.rateLimitedUntil;
 
   /// The server's clock, which the message times and the rate limit use.
@@ -469,6 +473,7 @@ class ChatThread extends ChangeNotifier {
       return;
     }
     if (_closed || status == ChatThreadStatus.ended) return;
+    loads++;
     _svc._syncClock(j);
     final asOf = DateTime.parse(j['server_now'] as String);
     final read = DateTime.tryParse(j['buddy_last_read_at'] as String? ?? '');

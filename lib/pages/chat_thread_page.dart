@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../services/chat_cards.dart';
 import '../services/chat_service.dart';
+import '../services/handshake_service.dart';
 import '../services/tab_refresh.dart' show profileZone;
 import '../theme/app_theme.dart';
 import '../widgets/buddy_chat_row.dart' show pairRingLabel;
 import '../widgets/pair_ring.dart';
 import '../widgets/profile_view_dialog.dart';
+import '../widgets/schedule_workout_sheet.dart';
+import '../widgets/status_toast.dart';
 
 /// D19: a new group after this long a gap.
 const chatGroupGap = Duration(minutes: 15);
@@ -38,6 +43,12 @@ class ChatGroupTime extends ChatEntry {
   final ChatMessage? ticksFor;
 }
 
+/// A check-in card, a line or an invite (6b-2), in time order with messages.
+class ChatCardEntry extends ChatEntry {
+  ChatCardEntry(this.card);
+  final ChatCard card;
+}
+
 DateTime _inZone(DateTime t, tz.Location? zone) => zone == null ? t.toLocal() : tz.TZDateTime.from(t, zone);
 
 DateTime _day(DateTime t, tz.Location? zone) {
@@ -45,36 +56,61 @@ DateTime _day(DateTime t, tz.Location? zone) {
   return DateTime(l.year, l.month, l.day);
 }
 
-/// D20: messages live 24 hours, so a day is today or yesterday.
-String chatDayLabel(DateTime t, DateTime now, tz.Location? zone) =>
-    _day(t, zone) == _day(now, zone) ? 'Today' : 'Yesterday';
+/// D20: messages live 24 hours, so a day is today or yesterday. Only a
+/// pending invite can be older: it gets its date, e.g. "Mon 7 Dec".
+String chatDayLabel(DateTime t, DateTime now, tz.Location? zone) {
+  final d = _day(t, zone), today = _day(now, zone);
+  if (d == today) return 'Today';
+  if (d == DateTime(today.year, today.month, today.day - 1)) return 'Yesterday';
+  return DateFormat('EEE d MMM').format(d);
+}
 
-/// Day labels, bubbles and a time under each group (D19, D20). Messages past
+/// Day labels, bubbles and a time under each group (D19, D20), with [cards]
+/// (oldest first) merged in by time; a card ends a group. Messages past
 /// [ChatMessage.deletesAt] are left out (D33).
 List<ChatEntry> chatEntries(
   List<ChatMessage> all, {
   required String buddyId,
   required DateTime now,
   tz.Location? zone,
+  List<ChatCard> cards = const [],
 }) {
   final out = <ChatEntry>[];
   final s = all.where((m) => m.deletesAt.isAfter(now)).toList();
-  bool sameGroup(int a, int b) =>
-      (s[a].senderId == buddyId) == (s[b].senderId == buddyId) &&
-      s[b].createdAt.difference(s[a].createdAt) <= chatGroupGap &&
-      _day(s[a].createdAt, zone) == _day(s[b].createdAt, zone);
+  // Messages keep their order; a card goes before the first newer message.
+  final items = <Object>[];
+  var c = 0;
+  for (final m in s) {
+    while (c < cards.length && !cards[c].at.isAfter(m.createdAt)) {
+      items.add(cards[c++]);
+    }
+    items.add(m);
+  }
+  items.addAll(cards.skip(c));
+  DateTime at(Object o) => o is ChatMessage ? o.createdAt : (o as ChatCard).at;
+  bool sameGroup(Object a, Object b) =>
+      a is ChatMessage &&
+      b is ChatMessage &&
+      (a.senderId == buddyId) == (b.senderId == buddyId) &&
+      b.createdAt.difference(a.createdAt) <= chatGroupGap &&
+      _day(a.createdAt, zone) == _day(b.createdAt, zone);
 
   var start = 0;
-  for (var i = 0; i < s.length; i++) {
-    final m = s[i];
-    final mine = m.senderId != buddyId;
-    if (i == 0 || _day(s[i - 1].createdAt, zone) != _day(m.createdAt, zone)) {
-      out.add(ChatDayLabel(chatDayLabel(m.createdAt, now, zone)));
+  for (var i = 0; i < items.length; i++) {
+    final o = items[i];
+    if (i == 0 || _day(at(items[i - 1]), zone) != _day(at(o), zone)) {
+      out.add(ChatDayLabel(chatDayLabel(at(o), now, zone)));
     }
-    if (i > 0 && !sameGroup(i - 1, i)) start = i;
+    if (o is ChatCard) {
+      out.add(ChatCardEntry(o));
+      continue;
+    }
+    final m = o as ChatMessage;
+    final mine = m.senderId != buddyId;
+    if (i == 0 || !sameGroup(items[i - 1], m)) start = i;
     out.add(ChatBubbleEntry(m, mine: mine));
-    if (i + 1 == s.length || !sameGroup(i, i + 1)) {
-      final sent = s.sublist(start, i + 1).where((g) => g.delivery == ChatDelivery.sent);
+    if (i + 1 == items.length || !sameGroup(m, items[i + 1])) {
+      final sent = items.sublist(start, i + 1).whereType<ChatMessage>().where((g) => g.delivery == ChatDelivery.sent);
       out.add(ChatGroupTime(m, mine: mine, ticksFor: mine && sent.isNotEmpty ? sent.last : null));
     }
   }
@@ -118,6 +154,8 @@ class ChatThreadPage extends StatefulWidget {
     required this.buddyColor,
     required this.userId,
     this.now,
+    this.loadCards,
+    this.handshake,
   });
 
   final ChatThread thread;
@@ -135,6 +173,13 @@ class ChatThreadPage extends StatefulWidget {
   final String? userId;
   final DateTime Function()? now;
 
+  /// The cards (oldest first), reloaded on each thread load and after the +
+  /// sheet. Null: no cards. A failed load keeps what is shown.
+  final Future<List<ChatCard>> Function()? loadCards;
+
+  /// For the invite buttons; defaults to the real one.
+  final HandshakeService? handshake;
+
   @override
   State<ChatThreadPage> createState() => _ChatThreadPageState();
 }
@@ -145,6 +190,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _tip = false; // not seen yet by this user
   bool _tipMarked = false;
   String? _detailsFor; // the long-pressed message
+  List<ChatCard> _cards = const [];
+  late int _cardsFor; // the thread load the cards were last asked for
+  bool _cardsBusy = false, _cardsAgain = false;
+  bool _acting = false; // an invite button call in flight
+  final _overlaps = <String, Map<String, dynamic>>{}; // accept's overlap answer per invite
+  late final HandshakeService _hs = widget.handshake ?? HandshakeService();
 
   ChatThread get _t => widget.thread;
   String get _name => widget.buddy['display_name'] as String? ?? 'Buddy';
@@ -158,6 +209,51 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     // Not close: that would drop sending and failed messages.
     _life = AppLifecycleListener(onPause: _t.pause, onResume: _t.resume);
     _loadTip();
+    _cardsFor = _t.loads;
+    _loadCards();
+  }
+
+  /// At most one in flight plus one queued, like the thread's reload.
+  Future<void> _loadCards() async {
+    final load = widget.loadCards;
+    if (load == null) return;
+    if (_cardsBusy) {
+      _cardsAgain = true;
+      return;
+    }
+    _cardsBusy = true;
+    try {
+      do {
+        _cardsAgain = false;
+        try {
+          final cards = await load();
+          if (mounted) setState(() => _cards = cards);
+        } catch (_) {} // keep what is shown
+      } while (_cardsAgain && mounted);
+    } finally {
+      _cardsBusy = false;
+    }
+  }
+
+  Future<void> _planWorkout() async {
+    await ScheduleWorkoutSheet.show(context, buddyId: _t.buddyId, buddyName: _name);
+    if (mounted) _loadCards();
+  }
+
+  /// Join, Can't or Can't make it. An overlap answer to Join is shown on the
+  /// card, which then asks "Join anyway" (force), as Schedule does.
+  Future<void> _invite(String id, Future<Map<String, dynamic>> Function() call, {bool join = false}) async {
+    if (_acting) return;
+    setState(() => _acting = true);
+    try {
+      final r = await call();
+      if (mounted) setState(() => join && r['state'] == 'overlap' ? _overlaps[id] = r : _overlaps.remove(id));
+    } catch (e) {
+      if (mounted) showClayToast(context, StatusKind.danger, HandshakeError.from(e).message(name: _name));
+    }
+    if (!mounted) return;
+    setState(() => _acting = false);
+    _loadCards();
   }
 
   String get _tipKey => 'chat_tip_seen_${widget.userId}';
@@ -179,7 +275,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_t.loads != _cardsFor) {
+      _cardsFor = _t.loads;
+      _loadCards();
+    }
+    setState(() {});
   }
 
   @override
@@ -311,7 +412,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         const SizedBox(width: 4),
         Flexible(
           child: Text(
-            'Messages disappear after 24 hours',
+            "Messages disappear 24 h after they're sent",
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: c.subtleText),
           ),
@@ -353,7 +454,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         );
       case ChatThreadStatus.open || ChatThreadStatus.ended:
         final now = _now();
-        final entries = chatEntries(_t.messages, buddyId: _t.buddyId, now: now, zone: profileZone);
+        final entries = chatEntries(_t.messages, buddyId: _t.buddyId, now: now, zone: profileZone, cards: _cards);
         final items = <Widget>[
           if (entries.isEmpty && !_ended)
             Padding(
@@ -388,16 +489,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Messages last 24 hours',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface),
-        ),
-        const SizedBox(height: 4),
         Padding(
           padding: const EdgeInsets.only(right: 6),
           child: Text(
-            "Each message deletes itself 24 hours after it's sent, for both of you. Long-press one to see when.",
-            style: TextStyle(fontSize: 13, color: c.subtleText),
+            "Messages here disappear 24 h after they're sent. Your check-ins post here automatically.",
+            style: TextStyle(fontSize: 14, color: cs.onSurface),
           ),
         ),
         Align(
@@ -422,6 +518,23 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       ),
     ),
     ChatBubbleEntry(:final message, :final mine) => _bubble(message, mine, c, cs, now),
+    ChatCardEntry(:final card) => switch (card) {
+      ChatCheckInCard() => _checkInCard(card, c, cs),
+      ChatBothInLine(:final streak) => _line(
+        streak == null ? 'Both in' : 'Both in. Streak is now $streak',
+        cs.primary,
+        c.cardBackground,
+        c,
+      ),
+      ChatStreakEndedLine(:final lost) => _line(
+        'Streak ended at $lost. Start a new one today.',
+        c.subtleText,
+        c.sectionBackground,
+        c,
+      ),
+      ChatTogetherLine() => _line('30 days together', cs.primary, c.cardBackground, c),
+      ChatInviteCard() => _inviteCard(card, c, cs),
+    },
     ChatGroupTime(:final last, :final mine, :final ticksFor) => Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 10),
       child: ExcludeSemantics(
@@ -523,6 +636,198 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     );
   }
 
+  BoxDecoration _cardBox(AppColors c) => BoxDecoration(
+    color: c.cardBackground,
+    borderRadius: BorderRadius.circular(14),
+    border: Border.all(color: c.cardBorder, width: 0.5),
+  );
+
+  /// Board 16: mine on the right, theirs on the left; one spoken item.
+  Widget _checkInCard(ChatCheckInCard k, AppColors c, ColorScheme cs) {
+    final what = '${k.mine ? 'You' : _name} checked in';
+    final time = _time(k.at);
+    return Align(
+      alignment: k.mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: '$what. $time.',
+        child: Container(
+          key: ValueKey('checkIn-${k.mine}-${k.at.toIso8601String()}'),
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+          decoration: _cardBox(c),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PairRing(
+                size: 36,
+                meColor: widget.meColor,
+                buddyColor: widget.buddyColor,
+                meIn: k.meIn,
+                buddyIn: k.buddyIn,
+                semanticLabel: what,
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(what, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                    Text(time, style: TextStyle(fontSize: 12, color: c.subtleText)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A quiet centered pill: both in, streak ended, 30 days together.
+  Widget _line(String text, Color ink, Color fill, AppColors c) => Center(
+    child: Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: c.cardBorder, width: 0.5),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ink),
+      ),
+    ),
+  );
+
+  /// Board 17: left-aligned. Buttons only on an invite sent to me.
+  Widget _inviteCard(ChatInviteCard k, AppColors c, ColorScheme cs) {
+    final local = _inZone(k.plannedAt, profileZone);
+    final when = '${DateFormat('EEE').format(local)} ${_time(k.plannedAt)} · ${k.minutes} min';
+    final over = _overlaps[k.id];
+    final state = k.sentByMe
+        ? (k.accepted ? '$_name is in' : 'Waiting for $_name')
+        : (k.accepted ? "You're in" : '$_name invited you');
+    final emerald = cs.primary;
+    final buttonSize = const Size.fromHeight(44);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        key: ValueKey('invite-${k.id}'),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.85),
+        decoration: _cardBox(c),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              container: true,
+              excludeSemantics: true,
+              label: 'Workout invite. ${k.type}. $when. $state.',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      // Gold: the palette's gold equals warn on every skin.
+                      Icon(Icons.calendar_today_rounded, size: 14, color: c.warn),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'WORKOUT INVITE',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                            color: c.warn,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(k.type, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                  const SizedBox(height: 2),
+                  Text(when, style: TextStyle(fontSize: 13, color: c.subtleText)),
+                  if (k.sentByMe || k.accepted) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      state,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: k.accepted ? FontWeight.w600 : FontWeight.w400,
+                        color: k.accepted ? emerald : c.subtleText,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (!k.sentByMe && !k.accepted && over != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.warn.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.warn),
+                ),
+                child: Text(
+                  'Overlaps with ${over['with_name']} at ${_time(DateTime.parse(over['with_planned_at'] as String))}. '
+                  'You can keep both, but only one can run at a time.',
+                  style: TextStyle(fontSize: 13, color: cs.onSurface),
+                ),
+              ),
+            ],
+            if (!k.sentByMe && !k.accepted) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: buttonSize,
+                        backgroundColor: emerald,
+                        foregroundColor: c.readableForeground(emerald),
+                      ),
+                      onPressed: _acting
+                          ? null
+                          : () => _invite(k.id, () => _hs.accept(k.id, force: over != null), join: true),
+                      child: Text(over != null ? 'Join anyway' : 'Join'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(minimumSize: buttonSize, foregroundColor: cs.onSurface),
+                      onPressed: _acting ? null : () => _invite(k.id, () => _hs.decline(k.id)),
+                      child: const Text("Can't"),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (!k.sentByMe && k.accepted) ...[
+              const SizedBox(height: 10),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: buttonSize, foregroundColor: cs.onSurface),
+                onPressed: _acting ? null : () => _invite(k.id, () => _hs.cantMakeIt(k.id)),
+                child: const Text("Can't make it"),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   void _toggleDetails(ChatMessage m) => setState(() => _detailsFor = _detailsFor == m.id ? null : m.id);
 
   Widget _endedBar(AppColors c) => Container(
@@ -560,6 +865,27 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              // Not on an ended thread: the ended bar replaces the composer.
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Semantics(
+                  button: true,
+                  label: 'Plan a workout with $_name',
+                  excludeSemantics: true,
+                  onTap: _planWorkout,
+                  child: Material(
+                    key: const ValueKey('chatPlan'),
+                    color: c.sectionBackground,
+                    shape: CircleBorder(side: BorderSide(color: c.cardBorder, width: 0.5)),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: _planWorkout,
+                      child: SizedBox.square(dimension: 44, child: Icon(Icons.add_rounded, color: cs.onSurface)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: room / 3),
