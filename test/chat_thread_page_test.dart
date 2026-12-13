@@ -640,6 +640,16 @@ void main() {
       expect(t.getSize(find.widgetWithText(OutlinedButton, "Can't make it")).height, greaterThanOrEqualTo(44));
     });
 
+    testWidgets('an ended thread shows invites without buttons', (t) async {
+      await _pump(t, status: ChatThreadStatus.ended, loadCards: () async => [
+        _invite('a'),
+        _invite('b', accepted: true, sentAt: _at(12, 10)),
+      ]);
+      expect(find.text('Upper body'), findsNWidgets(2));
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+    });
+
     testWidgets('a failed answer says why, and nothing is stuck', (t) async {
       Future<dynamic> fail(String fn, Map<String, dynamic> p) async =>
           throw const HandshakeError('window_closed');

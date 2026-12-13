@@ -714,6 +714,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         ? (k.accepted ? '$_name is in' : 'Waiting for $_name')
         : (k.accepted ? "You're in" : '$_name invited you');
     final emerald = cs.primary;
+    final answer = !k.sentByMe && !_ended; // an ended thread is read-only
     final buttonSize = const Size.fromHeight(44);
     return Align(
       alignment: Alignment.centerLeft,
@@ -770,7 +771,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 ],
               ),
             ),
-            if (!k.sentByMe && !k.accepted && over != null) ...[
+            if (answer && !k.accepted && over != null) ...[
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.all(10),
@@ -786,7 +787,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 ),
               ),
             ],
-            if (!k.sentByMe && !k.accepted) ...[
+            if (answer && !k.accepted) ...[
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -814,7 +815,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 ],
               ),
             ],
-            if (!k.sentByMe && k.accepted) ...[
+            if (answer && k.accepted) ...[
               const SizedBox(height: 10),
               OutlinedButton(
                 style: OutlinedButton.styleFrom(minimumSize: buttonSize, foregroundColor: cs.onSurface),

@@ -151,9 +151,10 @@ Future<List<ChatCard>> loadChatCards({
   required DateTime now,
   tz.Location? zone,
   SupabaseClient? client,
+  String? userId,
 }) async {
   final db = client ?? Supabase.instance.client;
-  final me = db.auth.currentUser?.id ?? '';
+  final me = userId ?? db.auth.currentUser?.id ?? '';
   // Two days back, so yesterday's both-in line finds the earlier check-in.
   final since = now.subtract(const Duration(hours: 48)).toUtc().toIso8601String();
   final noRows = Future.value(<Map<String, dynamic>>[]);

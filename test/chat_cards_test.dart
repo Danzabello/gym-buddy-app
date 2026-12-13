@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/services/chat_cards.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _me = 'me';
 const _sam = 'sam';
@@ -120,5 +125,58 @@ void main() {
 
   test('no shared streak: invites only, nothing else breaks', () {
     expect(_cards(streak: null, workouts: [_w('a')]).map(_show), ['invite a false false']);
+  });
+
+  group('loadChatCards requests', () {
+    late List<Uri> calls;
+    SupabaseClient client(Map<String, Object> rows) => SupabaseClient(
+      'https://example.supabase.co',
+      'anon',
+      httpClient: MockClient((req) async {
+        calls.add(req.url);
+        return http.Response(jsonEncode(rows[req.url.pathSegments.last] ?? []), 200,
+            request: req, headers: {'content-type': 'application/json; charset=utf-8'});
+      }),
+    );
+    setUp(() => calls = []);
+    Uri to(String table) => calls.singleWhere((u) => u.pathSegments.last == table);
+
+    test('the pair streak, my events for the team, and our workouts both ways', () async {
+      final cards = await loadChatCards(
+        buddyId: _sam,
+        streakId: 's1',
+        teamId: 't1',
+        now: _now,
+        userId: _me,
+        client: client({
+          'daily_team_checkins': [
+            _in(_me, _today, DateTime.utc(2026, 12, 9, 8)),
+            _in(_sam, _today, DateTime.utc(2026, 12, 9, 9)),
+          ],
+          'team_streaks': [
+            {'current_streak': 30},
+          ],
+          'workouts': [_w('a')],
+        }),
+      );
+      final since = _now.subtract(const Duration(hours: 48)).toIso8601String();
+      final c = to('daily_team_checkins').queryParameters;
+      expect(c['select'], 'user_id,check_in_date,check_in_time');
+      expect((c['team_streak_id'], c['check_in_time']), ('eq.s1', 'gte.$since'));
+      final e = to('streak_events').queryParameters;
+      expect((e['select'], e['user_id'], e['team_id'], e['created_at']),
+          ('lost_streak,created_at', 'eq.me', 'eq.t1', 'gte.$since'));
+      expect(to('team_streaks').queryParameters['id'], 'eq.s1');
+      final w = to('workouts').queryParameters;
+      expect(w['status'], 'eq.scheduled');
+      expect(w['or'], '(and(user_id.eq.me,buddy_id.eq.sam),and(user_id.eq.sam,buddy_id.eq.me))');
+      expect(w['select'], contains('created_at'));
+      expect(cards.map(_show), ['in me true/false', 'in sam true/true', 'both 30', '30', 'invite a false false']);
+    });
+
+    test('no shared streak: only the workouts request', () async {
+      await loadChatCards(buddyId: _sam, now: _now, userId: _me, client: client({}));
+      expect(calls.map((u) => u.pathSegments.last), ['workouts']);
+    });
   });
 }
