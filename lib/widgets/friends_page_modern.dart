@@ -32,6 +32,7 @@ import '../services/coin_service.dart';
 import '../utils/hex_color.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'buddy_chat_row.dart';
+import 'zero_buddies_view.dart';
 import '../pages/chat_thread_page.dart';
 import 'tab_keep_alive.dart';
 
@@ -472,6 +473,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     ));
   }
 
+  /// Username search and requests: the header's + and the zero-buddies screen.
+  void _openAddBuddies() => _once.run(() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const _AddBuddiesPage()),
+    );
+    _load(); // refresh badge + any new buddies
+  });
+
   // ── Open chat: list row, options sheet and search all come here. Back on
   // the list, unread (row and nav dot) and the order reload. ──
   Future<void> _openChat(Map<String, dynamic> friend) async {
@@ -742,7 +752,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         bottom: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           AppHeader(title: 'Buddies', actions: [
-            if (kShowChatEntryPoints)
+            // Searches your own buddies, so not shown without any (board 14).
+            if (widget.showChat && _friends.isNotEmpty)
               HeaderCircleButton(
                 icon: Icons.search,
                 tooltip: 'Search buddies',
@@ -765,13 +776,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                 HeaderCircleButton(
                   icon: Icons.person_add_outlined,
                   tooltip: 'Add buddies & requests',
-                  onTap: () => _once.run(() async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const _AddBuddiesPage()),
-                    );
-                    _load(); // refresh badge + any new buddies
-                  }),
+                  onTap: _openAddBuddies,
                 ),
                 if (_pendingRequests.isNotEmpty)
                   Positioned(
@@ -819,8 +824,17 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   // BUDDIES FEED — activity feed layout
   // ══════════════════════════════════════════════════════════
   Widget _buildBuddiesFeed() {
+    if (widget.showChat) {
+      // Accepted buddies only: Coach Max is a team, never a friendship.
+      return _friends.isEmpty
+          ? ZeroBuddiesView(
+              requests: _pendingRequests.length,
+              onInvite: () => _once.run(_shareInviteLink),
+              onAddBuddies: _openAddBuddies,
+            )
+          : _buildChatList();
+    }
     if (_friends.isEmpty) return _buildEmptyBuddies();
-    if (widget.showChat) return _buildChatList();
     final appColors = AppColors.of(context);
 
     final checkedIn = _checkedInFriends;
