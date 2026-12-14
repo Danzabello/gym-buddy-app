@@ -430,11 +430,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
     if (confirmed != true) return;
     setState(() => _removingFriendId = friendId);
-    await _friendService.removeFriend(friendId);
+    final removed = await _friendService.removeFriend(friendId);
+    if (!mounted) return;
     setState(() => _removingFriendId = null);
     await _load();
-    if (mounted && tabShown) {
+    if (!mounted || !tabShown) return;
+    if (removed) {
       showClayToast(context, StatusKind.success, 'Removed $friendName');
+    } else {
+      showClayToast(context, StatusKind.danger, "Couldn't remove $friendName. Please try again.");
     }
   }
 

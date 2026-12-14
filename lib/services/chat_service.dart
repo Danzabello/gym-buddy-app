@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../utils/crash_report.dart';
+import '../utils/debug_logger.dart';
 import '../utils/network_error.dart';
 import 'handshake_service.dart' show ServerClock;
 
@@ -316,7 +318,10 @@ class ChatService {
     try {
       await _client.rpc(fn, params: params);
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      // The function and the error code only: a message or details can carry row values.
+      debugLog('chat $fn failed: ${e is PostgrestException ? e.code : e.runtimeType}');
+      reportNonFatal(e, st, 'chat $fn');
       return false;
     }
   }

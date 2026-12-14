@@ -183,6 +183,42 @@ void main() {
     sem.dispose();
   });
 
+  group('Remove buddy', () {
+    Future<void> removeAlex(WidgetTester t, Object? Function(http.Request) removeReply) async {
+      FakeSupabaseInstance.reply =
+          (req) => req.url.pathSegments.last == 'remove_friend' ? removeReply(req) : _server(req);
+      await t.pumpWidget(_host(const FriendsPageModern()));
+      await t.pumpAndSettle();
+      await t.longPress(find.text('Alex'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Remove buddy'));
+      await t.tap(find.text('Remove buddy'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Remove'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(FakeSupabaseInstance.targets, contains('remove_friend'));
+    }
+
+    testWidgets('says Removed when the server removed them', (t) async {
+      await removeAlex(t, (_) => true);
+      expect(find.text('Removed Alex'), findsOneWidget);
+      expect(find.textContaining("Couldn't remove"), findsNothing);
+      await t.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a refused removal says so and keeps the buddy, never Removed', (t) async {
+      await removeAlex(
+          t,
+          (req) => http.Response('{"code":"23503","message":"violates foreign key constraint"}', 409,
+              request: req, headers: {'content-type': 'application/json; charset=utf-8'}));
+      expect(find.text("Couldn't remove Alex. Please try again."), findsOneWidget);
+      expect(find.text('Removed Alex'), findsNothing);
+      expect(find.text('Alex'), findsOneWidget);
+      await t.pump(const Duration(seconds: 5));
+    });
+  });
+
   group('flag on', () {
     final noon = DateTime(2026, 12, 9, 12);
     final c = AppColors.fromAccent(AccentPalette.emeraldInk);

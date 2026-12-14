@@ -17,8 +17,8 @@ const conv = '44444444-4444-4444-8444-444444444444';
 /// A server-side error reply.
 class _Err {
   final int status;
-  final String message;
-  const _Err(this.status, this.message);
+  final String message, code;
+  const _Err(this.status, this.message, [this.code = 'P0001']);
 }
 
 /// A Supabase client whose HTTP goes to [routes] by RPC name (or table).
@@ -36,7 +36,7 @@ class _Server {
       final name = req.url.pathSegments.last;
       final params = req.body.isEmpty ? <String, dynamic>{} : jsonDecode(req.body) as Map<String, dynamic>;
       final r = (routes[name] ?? (_) => null)(params);
-      final (status, body) = r is _Err ? (r.status, {'message': r.message, 'code': 'P0001'}) : (200, r);
+      final (status, body) = r is _Err ? (r.status, {'message': r.message, 'code': r.code}) : (200, r);
       return http.Response(jsonEncode(body), status,
           request: req, headers: {'content-type': 'application/json; charset=utf-8'});
     }),
@@ -505,6 +505,20 @@ void main() {
       server.down = true;
       expect(await svc.mute(buddy, ChatMuteFor.untilOff), isFalse);
       expect(await svc.unblock(buddy), isFalse);
+    });
+
+    test('a failure logs the function and the error code, never ids or the server text', () async {
+      final out = <String>[];
+      Future<bool> logged(Future<bool> Function() call) =>
+          runZoned(call, zoneSpecification: ZoneSpecification(print: (_, _, _, line) => out.add(line)));
+      server.routes['block_buddy'] = (_) => const _Err(409, 'Key (id)=(x) of Sam sam@example.com', '23503');
+      expect(await logged(() => svc.block(buddy)), isFalse);
+      server.down = true;
+      expect(await logged(() => svc.unmute(buddy)), isFalse);
+      expect(out, ['[DEBUG] chat block_buddy failed: 23503', startsWith('[DEBUG] chat clear_chat_mute failed: ')]);
+      for (final private in ['Sam', 'example.com', buddy, 'Key']) {
+        expect(out.join(), isNot(contains(private)));
+      }
     });
 
     test('report maps each answer', () async {
