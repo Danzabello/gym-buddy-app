@@ -179,6 +179,27 @@ class UnreadDot extends StatelessWidget {
       );
 }
 
+/// Coach Max's still 40 px avatar: his glow circle and AI tag.
+class CoachMaxStillAvatar extends StatelessWidget {
+  const CoachMaxStillAvatar({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: 40,
+        child: Stack(clipBehavior: Clip.none, children: [
+          Container(
+            width: 40,
+            height: 40,
+            clipBehavior: Clip.antiAlias,
+            decoration: coachMaxCircleDecoration(context),
+            foregroundDecoration: coachMaxRingDecoration(context, 40),
+            child: const Center(child: AnimatedCoachMax(size: 40, animate: false)),
+          ),
+          const Positioned(bottom: -2, right: -8, child: AiCornerBadge(scale: 0.85)),
+        ]),
+      );
+}
+
 /// Coach Max, pinned last: his glow circle and AI tag as elsewhere in the app,
 /// no ring and no dot. There is no chat with him (story M4).
 class CoachMaxChatRow extends StatelessWidget {
@@ -209,20 +230,7 @@ class CoachMaxChatRow extends StatelessWidget {
             border: Border.all(color: c.cardBorder, width: 0.5),
           ),
           child: Row(children: [
-            SizedBox.square(
-              dimension: 40,
-              child: Stack(clipBehavior: Clip.none, children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  clipBehavior: Clip.antiAlias,
-                  decoration: coachMaxCircleDecoration(context),
-                  foregroundDecoration: coachMaxRingDecoration(context, 40),
-                  child: const Center(child: AnimatedCoachMax(size: 40, animate: false)),
-                ),
-                const Positioned(bottom: -2, right: -8, child: AiCornerBadge(scale: 0.85)),
-              ]),
-            ),
+            const CoachMaxStillAvatar(),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

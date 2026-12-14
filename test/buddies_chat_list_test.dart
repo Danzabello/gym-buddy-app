@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -13,10 +14,14 @@ import 'package:gym_buddy_app/services/chat_service.dart' show ChatService, budd
 import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:gym_buddy_app/widgets/app_header.dart';
 import 'package:gym_buddy_app/widgets/buddy_chat_row.dart';
 import 'package:gym_buddy_app/widgets/friends_page_modern.dart';
+import 'package:gym_buddy_app/widgets/header_motion.dart';
 import 'package:gym_buddy_app/widgets/pair_ring.dart';
 import 'package:gym_buddy_app/widgets/profile_view_dialog.dart';
+import 'package:gym_buddy_app/widgets/user_avatar.dart';
+import 'package:gym_buddy_app/widgets/zero_buddies_view.dart';
 
 import 'support/fake_supabase_instance.dart';
 
@@ -515,6 +520,251 @@ void main() {
       await t.pumpAndSettle();
       await showAgain(t);
       expect(chatReads(), 0);
+    });
+  });
+
+  group('zero buddies (board 14)', () {
+    final c = AppColors.fromAccent(AccentPalette.emeraldInk);
+    const body = "Add a buddy to start a streak together and chat. Messages disappear 24 hours after they're sent.";
+    const coachNote = 'Coach Max (AI coach) is your streak partner until a buddy joins.';
+
+    /// No accepted friendship, Coach Max's team as every account has.
+    Object? Function(http.Request) zero({int requests = 0}) => (req) {
+          final q = req.url.queryParameters;
+          return switch (req.url.pathSegments.last) {
+            'friendships' when q['status'] == 'eq.pending' => [
+                for (var i = 0; i < requests; i++)
+                  {
+                    'id': 'p$i',
+                    'user_id': _sam,
+                    'friend_id': _me,
+                    'status': 'pending',
+                    'user_profiles': {'id': _sam, 'display_name': 'Sam', 'username': 'sam'},
+                  },
+              ],
+            'get_user_streaks' => [_team('c', _coach, 'Coach Max', 9, [])],
+            'create_invite' => null,
+            _ => [],
+          };
+        };
+
+    Future<void> pumpZero(WidgetTester t, {int requests = 0}) async {
+      FakeSupabaseInstance.reply = zero(requests: requests);
+      await t.pumpWidget(RepaintBoundary(child: _host(const FriendsPageModern(showChat: true))));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tapOn(WidgetTester t, Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+    }
+
+    testWidgets('flag off: today\'s empty screen, and no chat data is read', (t) async {
+      FakeSupabaseInstance.reply = zero(requests: 1);
+      await t.pumpWidget(_host(const FriendsPageModern()));
+      await t.pumpAndSettle();
+      expect(find.byType(ZeroBuddiesView), findsNothing);
+      expect(_texts(t), [
+        '1',
+        'No Gym Buddies Yet',
+        'Tap the + button to find buddies,\nor invite someone who isn\'t on the app yet!',
+        'Invite a Buddy',
+      ]);
+      expect(_icons(t), [Icons.person_add_outlined, Icons.group_add_rounded, Icons.link]);
+      expect(FakeSupabaseInstance.targets.where(_chatTables.contains), isEmpty);
+    });
+
+    testWidgets('flag on, only Coach Max\'s team: this screen with its exact copy, no list', (t) async {
+      await pumpZero(t);
+      expect(FakeSupabaseInstance.targets, contains('get_user_streaks'));
+      expect(find.byType(ZeroBuddiesView), findsOneWidget);
+      for (final text in ['A streak needs two.', body, 'Invite a buddy', 'Find by username']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text(coachNote, findRichText: true), findsOneWidget);
+      expect(find.byType(CoachMaxStillAvatar), findsOneWidget);
+      expect(find.byType(CoachMaxChatRow), findsNothing);
+      expect(find.byType(BuddyChatRow), findsNothing);
+      expect(find.textContaining('waiting'), findsNothing);
+      expect(find.textContaining(RegExp('friend', caseSensitive: false), findRichText: true), findsNothing);
+      expect(find.byIcon(Icons.search), findsNothing, reason: 'nobody to search');
+    });
+
+    testWidgets('one buddy: the list, not this screen, and the header search is back', (t) async {
+      FakeSupabaseInstance.reply = (req) {
+        final reply = _serverWith()(req);
+        return switch (req.url.pathSegments.last) {
+          'friendships' || 'user_profiles' => (reply as List).take(1).toList(),
+          _ => reply,
+        };
+      };
+      await t.pumpWidget(_host(const FriendsPageModern(showChat: true)));
+      await t.pumpAndSettle();
+      expect(find.byType(ZeroBuddiesView), findsNothing);
+      expect(find.byType(BuddyChatRow), findsOneWidget);
+      expect(find.byIcon(Icons.search), findsOneWidget);
+    });
+
+    testWidgets('the ring: my half only, emerald, still, 168 px, spoken', (t) async {
+      final sem = t.ensureSemantics();
+      FakeSupabaseInstance.reply = zero();
+      await t.pumpWidget(_host(const FriendsPageModern(showChat: true)));
+      await t.pumpAndSettle();
+      final ring = t.widget<PairRing>(find.byType(PairRing));
+      expect((ring.size, ring.meIn, ring.buddyIn, ring.streak, ring.ended), (168.0, true, false, null, false));
+      expect((ring.meColor, ring.buddyColor), (c.avatarRing, c.inkMuted));
+      expect(_labels(t), [
+        'Buddies',
+        'Add buddies & requests',
+        'Your half of the ring. The other half is for your buddy.',
+        'A streak needs two.',
+        body,
+        'Invite a buddy',
+        'Find by username',
+        coachNote,
+      ]);
+      sem.dispose();
+    });
+
+    testWidgets('the circle shows the avatar the header loaded, and follows it', (t) async {
+      final motion = HeaderMotion(t);
+      final avatar = ValueNotifier<String?>('bear');
+      addTearDown(motion.dispose);
+      addTearDown(avatar.dispose);
+      await t.pumpWidget(_host(AppHeaderScope(
+        motion: motion,
+        avatarId: avatar,
+        onAvatarTap: () {},
+        onCoinsTap: () {},
+        child: Scaffold(body: ZeroBuddiesView(requests: 0, onInvite: () {}, onAddBuddies: () {})),
+      )));
+      String? shown() => t.widget<UserAvatar>(find.byType(UserAvatar)).avatarId;
+      expect(shown(), 'bear');
+      avatar.value = 'lion';
+      await t.pump();
+      expect(shown(), 'lion');
+    });
+
+    testWidgets('Invite a buddy makes an invite link', (t) async {
+      await pumpZero(t);
+      await tapOn(t, find.text('Invite a buddy'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(FakeSupabaseInstance.targets, contains('create_invite'));
+      expect(find.text('Search by username...'), findsNothing);
+      await t.pump(const Duration(seconds: 12)); // the "no link" toast: no share sheet in a test
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('Find by username opens Add buddies; back reloads the tab', (t) async {
+      await pumpZero(t);
+      await tapOn(t, find.text('Find by username'));
+      await t.pumpAndSettle();
+      expect(find.text('Search by username...'), findsOneWidget);
+      expect(FakeSupabaseInstance.targets, isNot(contains('create_invite')));
+      FakeSupabaseInstance.reply = _serverWith(); // a request was accepted there
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      expect(find.byType(ZeroBuddiesView), findsNothing);
+      expect(find.byType(BuddyChatRow), findsNWidgets(3));
+    });
+
+    testWidgets('waiting requests: a row with the count that opens Add buddies', (t) async {
+      await pumpZero(t, requests: 1);
+      final row = find.widgetWithText(OutlinedButton, '1 buddy request waiting');
+      expect(t.getSize(row).height, greaterThanOrEqualTo(48));
+      expect(t.getTopLeft(row).dy, lessThan(t.getTopLeft(find.text('Invite a buddy')).dy));
+      await tapOn(t, row);
+      await t.pumpAndSettle();
+      expect(find.text('Buddy requests'), findsOneWidget);
+      expect(find.text('Accept'), findsOneWidget);
+    });
+
+    testWidgets('waiting requests: plural', (t) async {
+      await pumpZero(t, requests: 3);
+      expect(find.text('3 buddy requests waiting'), findsOneWidget);
+    });
+
+    testWidgets('the Coach Max note does nothing when tapped', (t) async {
+      await pumpZero(t);
+      final before = FakeSupabaseInstance.calls.length;
+      await tapOn(t, find.text(coachNote, findRichText: true));
+      await t.pumpAndSettle();
+      expect(find.byType(ZeroBuddiesView), findsOneWidget);
+      expect(find.textContaining('coming soon'), findsNothing);
+      expect(FakeSupabaseInstance.calls.length, before);
+    });
+
+    testWidgets('orange is painted on the Invite button and nowhere else', (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await pumpZero(t, requests: 2);
+      final button = t.getRect(find.widgetWithText(FilledButton, 'Invite a buddy'));
+      final boundary = t.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
+      final data = (await t.runAsync(() async {
+        final image = await boundary.toImage();
+        return image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      }))!;
+      var (inside, outside) = (0, 0);
+      final orange = c.streakOrange.toARGB32() & 0xFFFFFF;
+      for (var i = 0; i < data.lengthInBytes; i += 4) {
+        if (data.getUint32(i) >> 8 != orange) continue;
+        final px = i ~/ 4;
+        button.contains(Offset(px % 390 + 0.5, px ~/ 390 + 0.5)) ? inside++ : outside++;
+      }
+      expect(inside, greaterThan(5000));
+      expect(outside, 0);
+    });
+
+    testWidgets('largest text (3.0) on 360 x 640: scrolls to the end, nothing overflows', (t) async {
+      t.view.physicalSize = const Size(360, 640);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      FakeSupabaseInstance.reply = zero(requests: 3);
+      await t.pumpWidget(_host(const MediaQuery(
+        data: MediaQueryData(size: Size(360, 640), textScaler: TextScaler.linear(3)),
+        child: FriendsPageModern(showChat: true),
+      )));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      final scroll = t.state<ScrollableState>(
+          find.descendant(of: find.byType(ZeroBuddiesView), matching: find.byType(Scrollable)));
+      expect(scroll.position.maxScrollExtent, greaterThan(0));
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await t.pump();
+      // The last item clears the floating nav bar (62 px).
+      expect(t.getRect(find.text(coachNote, findRichText: true)).bottom, lessThanOrEqualTo(640 - 62));
+      for (final f in [find.byType(FilledButton), find.byType(OutlinedButton)]) {
+        for (final e in f.evaluate()) {
+          expect(e.size!.height, greaterThanOrEqualTo(48));
+        }
+      }
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('a first buddy: pulling down switches to the list', (t) async {
+      await pumpZero(t);
+      FakeSupabaseInstance.reply = _serverWith();
+      await t.fling(find.byType(ZeroBuddiesView), const Offset(0, 300), 1000);
+      await t.pumpAndSettle();
+      expect(find.byType(ZeroBuddiesView), findsNothing);
+      expect(find.byType(BuddyChatRow), findsNWidgets(3));
+    });
+
+    testWidgets('a first buddy: showing the tab again switches to the list', (t) async {
+      addTearDown(() => shownTab.value = null);
+      await pumpZero(t);
+      expect(find.byType(ZeroBuddiesView), findsOneWidget);
+      FakeSupabaseInstance.reply = _serverWith();
+      shownTab.value = AppTab.dashboard;
+      await t.pump();
+      shownTab.value = AppTab.friends;
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pumpAndSettle();
+      expect(find.byType(ZeroBuddiesView), findsNothing);
+      expect(find.byType(BuddyChatRow), findsNWidgets(3));
     });
   });
 
