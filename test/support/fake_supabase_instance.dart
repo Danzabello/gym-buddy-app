@@ -23,7 +23,9 @@ class FakeSupabaseInstance {
       debug: false,
       httpClient: MockClient((req) async {
         calls.add(req);
-        return http.Response(jsonEncode(reply(req)), 200,
+        final r = reply(req);
+        if (r is http.Response) return r; // an error reply
+        return http.Response(jsonEncode(r), 200,
             request: req, headers: {'content-type': 'application/json; charset=utf-8'});
       }),
       authOptions: FlutterAuthClientOptions(
