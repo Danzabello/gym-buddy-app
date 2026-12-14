@@ -105,31 +105,6 @@ class BreakDayService {
     }
   }
 
-  /// Cancel a break day (user decided to work out after all)
-  Future<bool> cancelBreakDay() async {
-    final userId = _supabase.auth.currentUser!.id;
-    // The user's own local date key — must match the break_date written by declareBreakDay.
-    final todayStr = localTodayString();
-
-    debugLog('🔄 Cancelling break day for $todayStr');
-
-    final cancelled = await _supabase
-        .from('break_day_usage')
-        .update({'cancelled_at': DateTime.now().toUtc().toIso8601String()})
-        .eq('user_id', userId)
-        .eq('break_date', todayStr)
-        .isFilter('cancelled_at', null)
-        .select('id');
-
-    if (cancelled.isEmpty) {
-      debugLog('ℹ️ No active break day to cancel for $todayStr');
-      return false;
-    }
-
-    debugLog('✅ Break day cancelled successfully');
-    return true;
-  }
-
   /// Check if user is on a break today
   Future<bool> isOnBreakToday(String userId) async {
     // The user's own local date key — matches safe_user_tz() server-side.
