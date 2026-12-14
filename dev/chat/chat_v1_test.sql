@@ -166,6 +166,8 @@ BEGIN
   VALUES (a, b, 'Strength', current_date + 2, '10:00', 'scheduled', 'pending', 60),
          (b, a, 'Cardio',   current_date + 3, '10:00', 'scheduled', 'pending', 60),
          (a, c, 'Yoga',     current_date + 4, '10:00', 'scheduled', 'pending', 60);
+  -- The invite B joined A through, accepted before the block as in real use. 7x tries it again.
+  INSERT INTO public.invites (inviter_id, code, status, accepted_by, accepted_at) VALUES (a, 'ZZJOINAB', 'accepted', b, now() - interval '1 day');
   r := r || pg_temp.is('5a block_buddy', pg_temp.u(a, format('SELECT public.block_buddy(%L)::text', b)), 'true');
   r := r || pg_temp.is('5l both open invites between A and B closed as declined, the A-to-C invite untouched',
                        pg_temp.cnt(format('public.workouts WHERE ((user_id = %L AND buddy_id = %L) OR (user_id = %L AND buddy_id = %L)) AND status = %L AND buddy_status = %L AND closed_reason = %L', a, b, b, a, 'cancelled', 'declined', 'declined'))
@@ -209,19 +211,20 @@ BEGIN
                        pg_temp.u(b, format('SELECT public.create_invite_team(%L, %L)::text', a, b)), 'ERR:P0001 invite_unavailable');
   r := r || pg_temp.is('6h A cannot create a team invite with B',
                        pg_temp.u(a, format('SELECT public.create_invite_team(%L, %L)::text', b, a)), 'ERR:P0001 invite_unavailable');
+  DELETE FROM public.invites i WHERE i.code LIKE 'ZZCV1%';   -- accepted during a block: only a fixture for 6g and 6h can do that
 
   -- 7. Unblock deletes the block only.
   r := r || pg_temp.is('7a B cannot lift A''s block', pg_temp.u(b, format('SELECT public.unblock_user(%L)::text', a)), 'false');
   r := r || pg_temp.is('7b A unblocks B', pg_temp.u(a, format('SELECT public.unblock_user(%L)::text', b)), 'true');
   r := r || pg_temp.is('7c block row gone', pg_temp.cnt(format('public.chat_blocks WHERE blocker_id = %L AND blocked_id = %L', a, b)), '0');
   r := r || pg_temp.is('7d friendship still gone', pg_temp.cnt(pg_temp.pair(a, b)), '0');
-  BEGIN   -- observation only, undone: can B re-pair alone through the old accepted invite?
+  -- Needs 20261214140000_end_invites_on_removal.sql; before it, B got a team back (was INFO 7x).
+  BEGIN   -- undone, so a team made by the old function does not change the tests below
     t := pg_temp.u(b, format('SELECT public.create_invite_team(%L, %L)::text', a, b));
-    r := r || ('INFO 7x after unblock, B create_invite_team(A, B) on the old accepted invite -> ' || coalesce(t, 'NULL')
-               || '; accepted friendships for the pair: ' || pg_temp.cnt(pg_temp.pair(a, b) || ' AND status = ''accepted'''));
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
   END;
+  r := r || pg_temp.is('7x B cannot re-pair alone through the old accepted invite', t, 'ERR:P0001 no_accepted_invite');
   t := pg_temp.u(b, format('INSERT INTO public.friendships (user_id, friend_id, status) VALUES (%L, %L, %L)', b, a, 'pending'));
   r := r || pg_temp.ok('7e a fresh buddy request now works', t IS NULL, t);
 
