@@ -273,6 +273,18 @@ class ChatService {
 
   Future<bool> unmute(String buddyId) => _ok('clear_chat_mute', {'p_buddy_id': buddyId});
 
+  /// My mutes still running: buddy id to the end time (null: until turned
+  /// off). RLS returns only my rows; one can outlive the buddy. Throws on
+  /// failure.
+  Future<Map<String, DateTime?>> loadMutes() async {
+    final rows = await _client.from('chat_mutes').select('buddy_id, muted_until');
+    final now = serverNow();
+    final mutes = {
+      for (final r in rows) r['buddy_id'] as String: DateTime.tryParse(r['muted_until'] as String? ?? '')
+    };
+    return mutes..removeWhere((_, until) => until != null && !until.isAfter(now));
+  }
+
   /// D40: blocks [userId] and removes the buddy (and the shared streak) in
   /// one go. An open thread with them ends. False when it failed.
   Future<bool> block(String userId) async {
@@ -295,6 +307,14 @@ class ChatService {
   Future<Set<String>> loadBlockedIds() async {
     final rows = await _client.from('chat_blocks').select('blocked_id');
     return {for (final r in rows) r['blocked_id'] as String};
+  }
+
+  /// The people the signed-in user has blocked, with the profile fields any
+  /// signed-in user may read. Throws on failure.
+  Future<List<Map<String, dynamic>>> loadBlocked() async {
+    final ids = await loadBlockedIds();
+    if (ids.isEmpty) return [];
+    return _client.from('user_profiles').select('id, display_name, avatar_id').inFilter('id', ids.toList());
   }
 
   /// Reports a received message. The server copies it; no text leaves here.

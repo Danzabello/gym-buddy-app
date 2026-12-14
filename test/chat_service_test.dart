@@ -507,6 +507,34 @@ void main() {
       expect(await svc.unblock(buddy), isFalse);
     });
 
+    test('loadMutes: running mutes only, null until turned off; it throws on failure', () async {
+      server.routes['chat_mutes'] = (_) => [
+            {'buddy_id': 'on', 'muted_until': _iso(t0.add(const Duration(hours: 1)))},
+            {'buddy_id': 'over', 'muted_until': _iso(t0)},
+            {'buddy_id': 'always', 'muted_until': null},
+          ];
+      expect(await svc.loadMutes(), {'on': t0.add(const Duration(hours: 1)), 'always': null});
+      expect(server.to('chat_mutes').single.url.queryParameters, {'select': 'buddy_id,muted_until'});
+      server.down = true;
+      await expectLater(svc.loadMutes(), throwsA(anything));
+    });
+
+    test('loadBlocked: the blocked ids with the public profile fields; nobody blocked reads no profile', () async {
+      server.routes['chat_blocks'] = (_) => [];
+      expect(await svc.loadBlocked(), isEmpty);
+      expect(server.to('user_profiles'), isEmpty);
+      server.routes['chat_blocks'] = (_) => [
+            {'blocked_id': buddy},
+          ];
+      server.routes['user_profiles'] = (_) => [
+            {'id': buddy, 'display_name': 'Sam', 'avatar_id': null},
+          ];
+      expect((await svc.loadBlocked()).single['display_name'], 'Sam');
+      final q = server.to('user_profiles').single.url.queryParameters;
+      expect(q['select'], 'id,display_name,avatar_id');
+      expect(q['id'], contains(buddy));
+    });
+
     test('report maps each answer', () async {
       for (final (reply, want) in [
         ({'ok': true, 'duplicate': false}, ChatReportStatus.reported),

@@ -9,15 +9,16 @@ const String _kTermsUrl =
 const String _kPrivacyUrl =
     'https://danzabello.github.io/gym-buddy-app/privacy-policy.html';
 
+/// False when no app could open it.
+Future<bool> _openLegalUrl(String url) async {
+  final uri = Uri.parse(url);
+  return await canLaunchUrl(uri) && await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+Future<bool> openPrivacyPolicy() => _openLegalUrl(_kPrivacyUrl);
+
 class HelpSupportPage extends StatelessWidget {
   const HelpSupportPage({super.key});
-
-  Future<void> _openLegalUrl(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +47,7 @@ class HelpSupportPage extends StatelessWidget {
               iconColor: appColors.subtleText,
               color: appColors.sectionBackground,
               label: 'Privacy Policy',
-              onTap: () => _openLegalUrl(_kPrivacyUrl),
+              onTap: openPrivacyPolicy,
             ),
             MenuItem(
               icon: Icons.description_outlined,

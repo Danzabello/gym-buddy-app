@@ -500,7 +500,15 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         ),
       ),
     );
-    if (mounted) _reloadChat();
+    if (!mounted) return;
+    if (thread.status == ChatThreadStatus.ended) {
+      // Blocked or removed: the buddy and the streak are gone, as in
+      // removeFriend, so the list itself reloads.
+      markStale({AppTab.dashboard, AppTab.friends, AppTab.profile});
+      _load(showLoading: false);
+    } else {
+      _reloadChat();
+    }
   }
 
   // ══════════════════════════════════════════════════════════

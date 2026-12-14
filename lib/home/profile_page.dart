@@ -344,6 +344,8 @@ class _ProfilePageState extends State<ProfilePage>
         await push(const HelpSupportPage());
       case ProfileDestination.account:
         await push(const AccountPage());
+      case ProfileDestination.chat:
+        await push(const ChatSettingsPage());
     }
   }
 
@@ -554,7 +556,7 @@ class _ProfilePageState extends State<ProfilePage>
 
 /// Where a Profile tap leads. The page maps each one to its route, dialog or
 /// sheet; the view only reports which.
-enum ProfileDestination { wardrobe, calendar, allStreaks, achievements, notifications, accentTheme, help, account }
+enum ProfileDestination { wardrobe, calendar, allStreaks, achievements, notifications, accentTheme, help, account, chat }
 
 /// The loaded Profile screen: header, Activity/Settings switcher and the
 /// background. Owns the switcher and the easter egg; navigation goes out
@@ -580,6 +582,9 @@ class ProfileView extends StatefulWidget {
 
   /// The easter egg roll. Tests pass their own.
   final bool Function()? roll;
+
+  /// The Chat row in Settings. Tests set it; the app uses the flag.
+  final bool showChat;
   final Future<void> Function(ProfileDestination) onOpen;
   final Future<void> Function() onLogout;
   final Future<void> Function() onRefresh;
@@ -604,6 +609,7 @@ class ProfileView extends StatefulWidget {
     required this.onLogout,
     required this.onRefresh,
     this.roll,
+    @visibleForTesting this.showChat = kShowChatEntryPoints,
   });
 
   /// Space above the avatar, under the status bar.
@@ -1194,6 +1200,10 @@ class _ProfileViewState extends State<ProfileView> with SingleTickerProviderStat
             children: [
               row('Notifications', ProfileDestination.notifications),
               divider(),
+              if (widget.showChat) ...[
+                row('Chat', ProfileDestination.chat),
+                divider(),
+              ],
               row(
                 'Accent Theme',
                 ProfileDestination.accentTheme,
