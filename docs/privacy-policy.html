@@ -28,7 +28,7 @@
     </div>
 
     <h1>Privacy Policy for <span>Gym Buddy</span></h1>
-    <p class="meta"><strong>Last updated:</strong> November 11, 2026</p>
+    <p class="meta"><strong>Last updated:</strong> December 15, 2026</p>
 
     <div class="lede">
       <p>Gym Buddy ("the App", "we", "us") is developed by Daniels Zabello, Ireland. This policy explains what the App collects, why, who can see it, how long we keep it, and what you can do about it.</p>
@@ -53,6 +53,9 @@
 
     <h3>Buddies</h3>
     <p>We store your friend requests and friendships, your buddy teams, the invite codes you create or use, nudges between buddies, and nicknames you give friends.</p>
+
+    <h3>Buddy chat</h3>
+    <p>Buddy chat messages, read status, mutes, blocks and reports. See <a href="#buddy-chat">Buddy chat</a>.</p>
 
     <h3>Notifications and device</h3>
     <p>To send push notifications we store a device token from Firebase Cloud Messaging and your notification settings. We keep a copy of each notification's text inside the App for 7 days so that you can read it again. The token is removed when you log out or delete your account.</p>
@@ -80,7 +83,7 @@
 
     <h2 id="3-third-party-services">3. Services We Use</h2>
     <p><strong>Supabase</strong> hosts our database, sign-in and server code. Our project runs in the United Kingdom (London, eu-west-2).</p>
-    <p><strong>Firebase Cloud Messaging (Google)</strong> delivers push notifications. Google receives your device token, the notification title and text, a notification type, an identifier of the item the notification is about (for a nudge, this is the account identifier of the person who sent it), the sender's display name and avatar choice, and colour and style hints.</p>
+    <p><strong>Firebase Cloud Messaging (Google)</strong> delivers push notifications. Google receives your device token, the notification title and text, a notification type, an identifier of the item the notification is about (for a nudge, this is the account identifier of the person who sent it), the sender's display name and avatar choice, and colour and style hints. It also delivers chat notifications. They contain the sender's name, never the message text.</p>
     <p><strong>Firebase Crashlytics (Google)</strong> receives crash reports, as described above.</p>
     <p><strong>Google Sign-In</strong> (Google Play services on your phone) handles the sign-in screen when you choose Google.</p>
     <p><strong>Google Play</strong> distributes the App and tells it the invite code from an invite link when you install through one. Google's own policies apply.</p>
@@ -97,15 +100,51 @@
       <li><strong>Check-ins</strong> are visible to you, your team members and your accepted friends.</li>
       <li><strong>Team streaks</strong> are visible to the members of that team only.</li>
       <li><strong>Workouts</strong> are visible to their owner and to the buddy on the workout.</li>
+      <li><strong>Chat messages:</strong> your buddies can see the chat messages you send them and when you have read them. See <a href="#buddy-chat">Buddy chat</a>.</li>
     </ul>
     <p>We do not share your information with anyone outside the App except as described in <a href="#3-third-party-services">Services We Use</a>.</p>
 
-    <h2 id="6-data-retention-and-deletion">6. Keeping and Deleting Your Data</h2>
+    <h2 id="buddy-chat">6. Buddy chat</h2>
+    <p>Buddy chat lets you send short text messages to people you are buddies with. Only accepted buddies can message you.</p>
+
+    <h3>What we store</h3>
+    <ul>
+      <li>Messages you send: the text (up to 500 characters), who sent it, who it is for, and when</li>
+      <li>When you last opened each chat. This is how your buddy sees "Seen" and how the App shows an unread dot; it is always on in this version</li>
+      <li>Which buddies you have muted or blocked</li>
+      <li>Reports you make about a message</li>
+    </ul>
+    <p>Messages are sent over an encrypted connection (HTTPS) and stored in our database in London. They are not end-to-end encrypted, which means the service that runs the database can technically access them.</p>
+
+    <h3>When messages are deleted</h3>
+    <p>Every message is deleted automatically 24 hours after it is sent. The clean-up runs about every 10 minutes, so a message can stay for a short time longer. Copies in our hosting provider's backups, if any, expire on the provider's own schedule.</p>
+    <p>Check-in and workout-invite cards that appear in a chat are built from your existing check-in and invite data. They are not stored as messages.</p>
+
+    <h3>Notifications</h3>
+    <p>A chat notification says who sent a message. It never contains the message text. It is delivered through Firebase Cloud Messaging. The notification list in the App keeps the sender's name and the fact that a message arrived for 7 days. If you mute a buddy, their messages send you no notification.</p>
+
+    <h3>Who can see your messages</h3>
+    <p>Your buddy can see the messages you send them and can see when you have read them. We do not read messages as part of running the App. We only look at a message if it is reported, or if the law requires it.</p>
+
+    <h3>Muting and blocking</h3>
+    <p>You can mute a buddy to silence their notifications. You can block a buddy at any time. Blocking also removes them as a buddy, ends your shared streak, and stops messages in both directions. While you block someone, they cannot send you a buddy request or use your invite link. If you unblock them, they can ask again, and it starts fresh with no old streak and no old messages. Your mutes and blocks are kept until you undo them or delete your account.</p>
+
+    <h3>Reporting</h3>
+    <p>If you receive a message that breaks the rules, you can report it. When you do, we receive a copy of that message plus up to 5 messages before it and 2 after it in the same chat, with both people's usernames and display names, so we can see the context. Only the developer can read reports. We keep a report for up to 30 days and then it is deleted automatically. We may warn, suspend or remove an account that breaks the rules.</p>
+
+    <h3>Deleting your account</h3>
+    <p>When you delete your account, your messages, read status, mutes and blocks are deleted straight away. A report copy that already exists stays until its 30 days are up. It still shows the usernames and display names from when it was made, but it is no longer linked to your account record.</p>
+
+    <h3>Our legal bases</h3>
+    <p>We deliver messages and show read status to run the service you asked for (contract). We keep reports to keep people safe and to prevent abuse (legitimate interests).</p>
+
+    <h2 id="6-data-retention-and-deletion">7. Keeping and Deleting Your Data</h2>
     <h3>How long we keep it</h3>
     <ul>
       <li>Your account data is kept until you delete your account.</li>
       <li>If you create an account but do not finish setting it up, we delete that account and its email address automatically after 30 days. The 30 days count from the day you created it or last signed in, whichever is later.</li>
       <li>The copy of each notification kept inside the App is deleted after 7 days.</li>
+      <li>Chat messages are deleted 24 hours after they are sent. Chat reports are deleted after 30 days.</li>
       <li>Invite-link IP records are deleted automatically 10 to 11 minutes after the request.</li>
       <li>Crash reports are kept by Google, which governs how long.</li>
     </ul>
@@ -131,10 +170,10 @@
       <li>Records held by Google, such as crash reports, are governed by Google.</li>
     </ul>
 
-    <h2 id="7-childrens-privacy">7. Children</h2>
+    <h2 id="7-childrens-privacy">8. Children</h2>
     <p>Gym Buddy is not for anyone under 16. The App asks for your age before you can finish creating an account and will not accept an age under 16, and our database rejects it too. The App cannot check that the age you enter is true. An account that is not finished is deleted after 30 days. If you believe a user is under 16, contact us and we will investigate and remove the account if confirmed.</p>
 
-    <h2 id="8-your-rights">8. Your Rights</h2>
+    <h2 id="8-your-rights">9. Your Rights</h2>
     <p>You can ask us to:</p>
     <ul>
       <li><strong>Give you a copy</strong> of the information we hold about you</li>
@@ -146,16 +185,16 @@
     <p>You can change your username in the App under Account and delete your account as described above. For anything else, email <a href="mailto:danielsgymbuddy@gmail.com">danielsgymbuddy@gmail.com</a>. We answer rights requests within one month.</p>
     <p>You also have the right to complain to your data protection authority. In Ireland this is the Data Protection Commission (<a href="https://www.dataprotection.ie">dataprotection.ie</a>).</p>
 
-    <h2 id="9-international-transfers">9. International Transfers</h2>
+    <h2 id="9-international-transfers">10. International Transfers</h2>
     <p>Our data is stored with Supabase in London, United Kingdom. The Google services described above (push notifications, crash reports and sign-in) may process data outside the UK and the European Economic Area, under Google's own safeguards. See <a href="https://policies.google.com/privacy">Google's Privacy Policy</a>.</p>
 
-    <h2 id="10-security">10. Security</h2>
+    <h2 id="10-security">11. Security</h2>
     <p>Data travels between the App and our servers over encrypted connections (HTTPS), and the App refuses unencrypted traffic. Access to the database is limited by rules that keep each user to their own data and the data shared with them, and your password is handled by our sign-in provider, which means we cannot read it. No method of transmission or storage is completely secure.</p>
 
-    <h2 id="11-changes-to-this-policy">11. Changes to This Policy</h2>
+    <h2 id="11-changes-to-this-policy">12. Changes to This Policy</h2>
     <p>We may update this policy from time to time. When we do, we change the "Last updated" date above.</p>
 
-    <h2 id="12-contact-us">12. Contact Us</h2>
+    <h2 id="12-contact-us">13. Contact Us</h2>
     <p>Questions about this policy or how we handle your information:</p>
     <p><strong><a href="mailto:danielsgymbuddy@gmail.com">danielsgymbuddy@gmail.com</a></strong></p>
 
