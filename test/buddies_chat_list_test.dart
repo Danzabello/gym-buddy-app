@@ -148,7 +148,7 @@ void main() {
 
   testWidgets('flag off: the Buddies tab is unchanged and reads no chat data', (t) async {
     final sem = t.ensureSemantics();
-    await t.pumpWidget(_host(const FriendsPageModern()));
+    await t.pumpWidget(_host(const FriendsPageModern(showChat: false)));
     await t.pumpAndSettle();
 
     // Recorded from the page before 6a touched it; only the invite copy moved.
@@ -516,7 +516,7 @@ void main() {
     });
 
     testWidgets('flag off: still no chat reads', (t) async {
-      await t.pumpWidget(_host(const FriendsPageModern()));
+      await t.pumpWidget(_host(const FriendsPageModern(showChat: false)));
       await t.pumpAndSettle();
       await showAgain(t);
       expect(chatReads(), 0);
@@ -562,7 +562,7 @@ void main() {
 
     testWidgets('flag off: today\'s empty screen, and no chat data is read', (t) async {
       FakeSupabaseInstance.reply = zero(requests: 1);
-      await t.pumpWidget(_host(const FriendsPageModern()));
+      await t.pumpWidget(_host(const FriendsPageModern(showChat: false)));
       await t.pumpAndSettle();
       expect(find.byType(ZeroBuddiesView), findsNothing);
       expect(_texts(t), [
@@ -803,7 +803,7 @@ void main() {
       buddiesUnread.value = true;
       await t.pumpWidget(MaterialApp(
         theme: ThemeData(extensions: [AppColors.fromAccent(AccentPalette.emeraldInk)]),
-        home: Scaffold(bottomNavigationBar: GymBuddyNavBar(selectedIndex: 2, onTabSelected: (_) {})),
+        home: Scaffold(bottomNavigationBar: GymBuddyNavBar(selectedIndex: 2, onTabSelected: (_) {}, showChat: false)),
       ));
       expect(navDot, findsNothing);
       expect(find.bySemanticsLabel('Buddies'), findsOneWidget);

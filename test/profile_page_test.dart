@@ -185,7 +185,7 @@ void main() {
     });
 
     testWidgets('the Chat row: only with the chat flag on, and it opens Chat', (t) async {
-      await pumpApp(t, app());
+      await pumpApp(t, app(showChat: false));
       await t.tap(find.text('Settings'));
       await t.pump();
       expect(find.text('Chat'), findsNothing);
