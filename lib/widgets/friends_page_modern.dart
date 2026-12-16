@@ -36,8 +36,8 @@ import 'zero_buddies_view.dart';
 import '../pages/chat_thread_page.dart';
 import 'tab_keep_alive.dart';
 
-/// Messaging isn't built yet; flip to bring back the chat entry points.
-const kShowChatEntryPoints = false;
+/// Buddy chat is on; set false to hide the chat entry points.
+const kShowChatEntryPoints = true;
 
 class FriendsPageModern extends StatefulWidget {
   const FriendsPageModern({
