@@ -41,6 +41,10 @@ BEGIN
   BEGIN INSERT INTO public.user_inventory (user_id, shop_item_id) VALUES (u, '78594031-1074-46ed-b80b-a1cbcb7043b0'); n := 'no error';
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
   r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G9.8 authenticated INSERT user_inventory -> ' || n);
+  -- G9.27 (20261215230000): invites are created through create_invite only.
+  BEGIN INSERT INTO public.invites (inviter_id, code) VALUES (u, upper(left(md5(random()::text), 8))); n := 'no error';
+  EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
+  r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G9.27 authenticated direct INSERT invites -> ' || n);
   FOREACH fn IN ARRAY ARRAY['public._lock_credit(ARRAY[''' || u || '''::uuid], true)', 'public._credit_checkin(''' || u || ''', now())',
                             'public._credit_day(''' || u || ''', now())', 'public.award_coins(''' || u || ''', 1, ''x'', ''x'')',
                             'public.award_xp(''' || u || ''', 1, ''x'')', 'public.reconcile_stale_streaks()',
@@ -168,6 +172,10 @@ BEGIN
   BEGIN EXECUTE 'DELETE FROM public.notification_inbox'; n := 'no error';
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
   r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G12.9 anon DELETE notification_inbox -> ' || n);
+  -- G9.28 (20261215230000): anon has no access to invites.
+  BEGIN EXECUTE 'SELECT count(*)::text FROM public.invites' INTO n;
+  EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
+  r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G9.28 anon SELECT invites -> ' || n);
   RESET ROLE;
   SET LOCAL ROLE service_role;
   BEGIN EXECUTE 'INSERT INTO public.notification_inbox (user_id, notification_type, title, body, quiet) VALUES (''' || u || ''', ''nudge'', ''t'', ''b'', true)'; n := 'ok';
