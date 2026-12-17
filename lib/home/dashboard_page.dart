@@ -335,6 +335,11 @@ class _DashboardPageState extends State<DashboardPage>
   bool _bannerViewerCheckedIn = false;
 
 
+  /// A wheel that opens on [slot]. 10080 is divisible by every wheel size
+  /// (1–9), so it swipes both directions.
+  PageController _wheelController(int slot) =>
+      PageController(viewportFraction: 0.35, initialPage: 10080 + slot);
+
   @override
   void initState() {
     super.initState();
@@ -342,13 +347,7 @@ class _DashboardPageState extends State<DashboardPage>
     // ✅ Set initial index ONCE
     _currentCarouselIndex = 0;
     
-    // ✅ Create controller ONCE
-    // 10080 is divisible by every wheel size (1–9), so the wheel always
-    // opens focused on item 0 and can swipe both directions infinitely
-    _carouselController = PageController(
-      viewportFraction: 0.35,
-      initialPage: 10080,
-    );
+    _carouselController = _wheelController(0);
 
     // Workout/coach-tip only — the week card and team-status card are fixed,
     // unshuffled leading pages (see _buildInfoTray).
@@ -1029,6 +1028,13 @@ class _DashboardPageState extends State<DashboardPage>
   /// ✅ INFINITE CAROUSEL - Wraps around in a circle.
   /// Centre slot focused, neighbours peeking; the 10080 % N wrap is unchanged.
   Widget _buildBuddyWheel(List<dynamic> displayItems) {
+    // Off screen (first load, or a reload behind the skeleton): the wheel
+    // would mount on slot 0, so open it on the slot the card shows.
+    if (!_carouselController.hasClients) {
+      _carouselController.dispose();
+      _carouselController = _wheelController(
+          _currentCarouselIndex.clamp(0, displayItems.length - 1));
+    }
     return SizedBox(
       height: 170,
       child: AnimatedBuilder(
@@ -2963,16 +2969,15 @@ class _DashboardPageState extends State<DashboardPage>
   /// The one refresh of a home check-in: no skeleton, and the wheel stays on
   /// the buddy it shows.
   Future<void> _refreshAfterCheckIn() =>
-      _loadStreakData(showLoading: false, keepFocus: true);
+      _loadStreakData(showLoading: false);
 
-  Future<void> _loadStreakData(
-      {bool showLoading = true, bool keepFocus = false}) async {
+  Future<void> _loadStreakData({bool showLoading = true}) async {
     // Any load answers every refresh trigger raised before it started.
     _lastLoaded = DateTime.now();
     _dirty = false;
     dashboardStale = false;
     try {
-      await _fetchStreakData(showLoading, keepFocus);
+      await _fetchStreakData(showLoading);
     } catch (e) {
       _lastLoaded = null; // a load that threw (offline) is retried on the next show
       if (!isNetworkError(e)) rethrow;
@@ -2987,7 +2992,7 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  Future<void> _fetchStreakData(bool showLoading, bool keepFocus) async {
+  Future<void> _fetchStreakData(bool showLoading) async {
     // ── STEP 1: First paint from the saved copy ─────────────
     // Only the first load. It runs beside the requests below: a read of
     // local storage ends long before the first answer. A background refresh
@@ -3184,7 +3189,7 @@ class _DashboardPageState extends State<DashboardPage>
     final keepToday = shownAt != null && !dayChanged(shownAt, now, zone: _myZone);
     T today<T>(T? answer, T shown, T empty) => answer ?? (keepToday ? shown : empty);
 
-    final focused = keepFocus && _allStreaks.isNotEmpty
+    final focused = _allStreaks.isNotEmpty
         ? _focusedOf(_wheelItems()) as TeamStreak?
         : null;
 
@@ -3209,11 +3214,7 @@ class _DashboardPageState extends State<DashboardPage>
       _todayShownAt          = now;
     });
   
-    if (keepFocus) {
-      _keepFocusOn(focused?.teamId);
-    } else if (_allStreaks.isNotEmpty && mounted) {
-      _currentCarouselIndex = 0;
-    }
+    _keepFocusOn(focused?.teamId);
   
     if (!_hasAnimatedEntrance && _allStreaks.isNotEmpty) {
       Future.delayed(const Duration(milliseconds: 100), () {
@@ -3251,18 +3252,30 @@ class _DashboardPageState extends State<DashboardPage>
     }());
   }
 
-  /// After a refresh reordered the wheel, moves it (unanimated) to the slot
-  /// [teamId] now has. Gone from the wheel, or no focus: left where it is.
+  /// After a reload, keeps the wheel and the card on [teamId], moving the
+  /// wheel (unanimated) if its slot changed. With no [teamId], or one gone
+  /// from the wheel, the card takes the slot the wheel is on. While the
+  /// skeleton hides the wheel only the index is set, and _buildBuddyWheel
+  /// reopens it there.
   void _keepFocusOn(String? teamId) {
-    if (teamId == null || _allStreaks.isEmpty) return;
+    if (_allStreaks.isEmpty) return;
     final items = _wheelItems();
-    final index =
+    final page = _carouselController.hasClients
+        ? _carouselController.page!.round()
+        : null;
+    var index =
         items.indexWhere((i) => i is TeamStreak && i.teamId == teamId);
-    if (index < 0 || index == _currentCarouselIndex) return;
-    if (!_carouselController.hasClients) return;
-    // Before the next frame, so the reordered wheel is never drawn unmoved.
-    _carouselController.jumpToPage(wheelPageFor(
-        _carouselController.page!.round(), items.length, index));
+    if (index < 0) {
+      index = page == null
+          ? _currentCarouselIndex.clamp(0, items.length - 1)
+          : page % items.length;
+    }
+    if (page != null) {
+      final target = wheelPageFor(page, items.length, index);
+      // Before the next frame, so the reordered wheel is never drawn unmoved.
+      if (target != page) _carouselController.jumpToPage(target);
+    }
+    // After the jump: its onPageChanged still counts the old items.
     setState(() => _currentCarouselIndex = index);
   }
 
@@ -3912,7 +3925,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     // The save landed, so a failed reload is not a failed favourite.
     try {
-      await _loadStreakData(showLoading: false, keepFocus: true);
+      await _loadStreakData(showLoading: false);
     } catch (e) {
       debugLog('⚠️ Reload after favourite failed: $e');
     }
@@ -4074,7 +4087,7 @@ class _FavStarBadgeState extends State<_FavStarBadge>
       case _StarMove.add: // -70deg at 0.6, to 1.2 at 70%, to rest
         final scale = p < 0.7
             ? _lerp(0.6, 1.2, _ease.transform(p / 0.7))
-            : _lerp(1.2, 1.0, _ease.transform((p - 0.7) / 0.3));
+            : _lerp(1.2, 1.0, _ease.transform(math.min((p - 0.7) / 0.3, 1)));
         final turn = _lerp(-70 * math.pi / 180, 0, _ease.transform(p));
         return (scale: scale, turn: turn, opacity: 1.0);
       case _StarMove.remove: // 1 to 0.85 to 1
