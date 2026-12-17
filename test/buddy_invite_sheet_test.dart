@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/services/invite_service.dart';
+import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/buddy_invite_sheet.dart';
 import 'package:gym_buddy_app/widgets/user_avatar.dart';
@@ -14,10 +15,11 @@ InviteAnswer _as(InviteSheetState s) =>
 
 /// The page's server and sync, counted.
 class _Fake {
-  _Fake({this.preview = _sam, this.join, this.syncFails = false});
+  _Fake({this.preview = _sam, this.join, this.syncFails = false, this.syncGate});
   InviteAnswer preview;
   Completer<InviteAnswer>? join;
   final bool syncFails;
+  final Completer<void>? syncGate;
   int previews = 0, joins = 0, syncs = 0;
 
   Widget page(String code, {void Function(String)? onSayHi}) => BuddyInvitePage(
@@ -33,6 +35,7 @@ class _Fake {
         },
         sync: () async {
           syncs++;
+          await syncGate?.future;
           if (syncFails) throw Exception('sync down');
         },
         onSayHi: onSayHi,
@@ -182,6 +185,52 @@ void main() {
       expect((f.previews, f.joins), (2, 2));
       expect(find.text('You and Sam are buddies'), findsOneWidget);
     });
+  });
+
+  group('after done', () {
+    int friendsPings() => tabRefresh[AppTab.friends]!.now.value;
+    setUp(() {
+      for (final r in tabRefresh.values) {
+        r.stale = false;
+      }
+    });
+
+    for (final fails in [false, true]) {
+      testWidgets('Buddies refetches at once and after the sync (sync fails: $fails)', (t) async {
+        final gate = Completer<void>();
+        final f = _Fake(syncGate: gate, syncFails: fails);
+        await _pump(t, f.page('3F9A21BC'));
+        final before = friendsPings();
+        await t.tap(find.text('Add buddy'));
+        await t.pump();
+        await t.pump();
+        expect(find.text('You and Sam are buddies'), findsOneWidget);
+        expect(friendsPings(), before + 1); // straight away, sync still out
+        expect(tabRefresh[AppTab.dashboard]!.stale, isFalse);
+        gate.complete();
+        await t.pump();
+        await t.pump();
+        expect(friendsPings(), before + 2);
+        expect((tabRefresh[AppTab.dashboard]!.stale, tabRefresh[AppTab.profile]!.stale), (true, true));
+        expect(find.text('You and Sam are buddies'), findsOneWidget);
+      });
+    }
+  });
+
+  test('the 12 design doodles, and every path parses', () {
+    expect(kInviteDoodles, hasLength(12));
+    for (final d in kInviteDoodles) {
+      for (final s in d.paths) {
+        final p = parseSvgPath(s);
+        expect(p.computeMetrics().isNotEmpty, isTrue, reason: s);
+      }
+    }
+    // The arcs come out the right size: a full circle of radius 8.
+    final ring = parseSvgPath(kInviteDoodles[9].paths.single).getBounds();
+    expect(ring.width, closeTo(16, 0.1));
+    expect(ring.height, closeTo(16, 0.1));
+    expect(() => parseSvgPath('M0 0Q1 1 2 2'), throwsFormatException);
+    expect(() => parseSvgPath('M0 0Z 4'), throwsFormatException);
   });
 
   testWidgets('a failed sync still shows done', (t) async {

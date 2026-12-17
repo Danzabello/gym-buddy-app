@@ -46,6 +46,7 @@ mixin TabKeepAlive<T extends StatefulWidget> on State<T>, AutomaticKeepAliveClie
     super.initState();
     _shown = tabShown;
     shownTab.addListener(_onShownTab);
+    refreshState.now.addListener(_onRefreshNow);
     _life = AppLifecycleListener(onHide: () => _away = DateTime.now(), onResume: _onResume);
   }
 
@@ -54,6 +55,7 @@ mixin TabKeepAlive<T extends StatefulWidget> on State<T>, AutomaticKeepAliveClie
     _settleTimer?.cancel();
     _life.dispose();
     shownTab.removeListener(_onShownTab);
+    refreshState.now.removeListener(_onRefreshNow);
     super.dispose();
   }
 
@@ -69,6 +71,11 @@ mixin TabKeepAlive<T extends StatefulWidget> on State<T>, AutomaticKeepAliveClie
       onTabSettled();
       if (refreshState.due(DateTime.now())) refreshInBackground();
     });
+  }
+
+  /// [refreshNow]: hidden, the stale flag waits for the next show.
+  void _onRefreshNow() {
+    if (mounted && tabShown) refreshInBackground();
   }
 
   /// More than 5 minutes away, or a new day: stale, refetched now if the tab

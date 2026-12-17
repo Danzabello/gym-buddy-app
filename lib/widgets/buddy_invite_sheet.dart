@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../services/dashboard_refresh.dart';
@@ -80,11 +81,13 @@ class _BuddyInvitePageState extends State<BuddyInvitePage> with TickerProviderSt
   _Call _last = _Call.preview;
   bool _still = false; // Remove animations is on
 
-  // Entrance (and the doodles' draw-in), success, and one 60 s clock for the
-  // loops: the 2.4 s pulse and the 5 s float both divide it, so it wraps clean.
+  // Entrance, success, and one clock (seconds since the page opened) for the
+  // doodles and the 2.4 s pulse.
   late final _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 3000));
   late final _win = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
-  late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 60));
+  // ponytail: runs once for an hour, then everything holds still; a repeat
+  // would replay the doodles' draw-in.
+  late final _clock = AnimationController(vsync: this, duration: const Duration(hours: 1));
 
   Animation<double> _at(int startMs, int durMs, [Curve curve = Curves.easeOut]) => CurvedAnimation(
       parent: _enter, curve: Interval(startMs / 3000, (startMs + durMs) / 3000, curve: curve));
@@ -118,7 +121,7 @@ class _BuddyInvitePageState extends State<BuddyInvitePage> with TickerProviderSt
       _clock.stop();
     } else {
       if (_enter.value == 0) _enter.forward();
-      if (!_clock.isAnimating) _clock.repeat();
+      if (!_clock.isAnimating) _clock.forward();
     }
   }
 
@@ -155,12 +158,17 @@ class _BuddyInvitePageState extends State<BuddyInvitePage> with TickerProviderSt
       } else {
         _win.forward(from: 0);
       }
+      // Buddies may be the tab right behind this page: no tab switch comes,
+      // so it refetches now and again once the sync has run. A failed
+      // refetch keeps what it shows (FriendsPage._load); done stays.
+      refreshNow({AppTab.friends});
       try {
         await (widget.sync ?? () => TeamSyncService().syncAllTeamsCheckIns())();
       } catch (_) {
         // The pair is made on the server; the tabs read it again anyway.
       }
-      markStale({AppTab.dashboard, AppTab.friends, AppTab.profile});
+      markStale({AppTab.dashboard, AppTab.profile});
+      refreshNow({AppTab.friends});
     }
   }
 
@@ -263,8 +271,8 @@ class _BuddyInvitePageState extends State<BuddyInvitePage> with TickerProviderSt
               child: RepaintBoundary(
                 child: CustomPaint(
                   painter: _DoodlePainter(
-                    enter: _enter,
                     clock: _clock,
+                    still: _still,
                     inks: [scheme.onSurface, c.subtleText, c.avatarRing],
                   ),
                 ),
@@ -562,7 +570,7 @@ class _RingPainter extends CustomPainter {
 
     // Yours: dotted while waiting, drawn solid on success.
     final w = Curves.easeOut.transform((win.value / 0.55).clamp(0.0, 1.0));
-    final breathe = pulse ? 0.725 + 0.275 * math.cos(2 * math.pi * clock.value * 25) : 1.0; // 1 .. .45, 2.4 s
+    final breathe = pulse ? 0.725 + 0.275 * math.cos(2 * math.pi * clock.value * 3600 / 2.4) : 1.0; // 1 .. .45, 2.4 s
     final a = dots.value * breathe * (1 - w);
     if (a > 0) {
       _dot.color = emerald.withValues(alpha: a);
@@ -594,67 +602,164 @@ class _RingPainter extends CustomPainter {
 
 // ── Background doodles ─────────────────────────────────────────────────────
 
-enum _Shape { dumbbell, flame, kettlebell, bolt, star, heart, spiral, squiggle, check, plus }
+/// One doodle of the approved design: centre in a 390-wide space, y from the
+/// top of the page; ink 0 cream (main text), 1 muted, 2 mint (avatarRing);
+/// [paths] are SVG path data, drawn as strokes.
+typedef InviteDoodle = ({
+  double x,
+  double y,
+  double rot,
+  double scale,
+  int ink,
+  double opacity,
+  double delay,
+  List<String> paths,
+});
 
-/// shape, centre as a fraction of the screen, size px, tilt deg, ink (0 cream,
-/// 1 mint, 2 emerald), alpha, phase. Kept to the edges, away from the text.
-const _doodles = <(_Shape, double, double, double, double, int, double, double)>[
-  (_Shape.star, 0.10, 0.06, 26, -10, 0, 0.26, 0.0),
-  (_Shape.plus, 0.30, 0.05, 18, 0, 2, 0.30, 1.1),
-  (_Shape.bolt, 0.88, 0.07, 28, 12, 2, 0.24, 2.3),
-  (_Shape.dumbbell, 0.09, 0.22, 34, -8, 1, 0.22, 0.7),
-  (_Shape.heart, 0.91, 0.24, 26, 10, 0, 0.20, 3.1),
-  (_Shape.flame, 0.08, 0.38, 30, 6, 2, 0.26, 4.2),
-  (_Shape.kettlebell, 0.92, 0.40, 30, -6, 1, 0.22, 1.9),
-  (_Shape.spiral, 0.07, 0.53, 26, 0, 0, 0.18, 5.0),
-  (_Shape.check, 0.93, 0.55, 24, -4, 2, 0.28, 2.8),
-  (_Shape.squiggle, 0.10, 0.68, 34, 8, 1, 0.20, 0.4),
-  (_Shape.plus, 0.90, 0.68, 18, 0, 0, 0.24, 3.6),
-  (_Shape.star, 0.70, 0.04, 20, 14, 1, 0.20, 4.7),
+@visibleForTesting
+const kInviteDoodles = <InviteDoodle>[
+  (x: 44, y: 56, rot: 0, scale: 1, ink: 0, opacity: .18, delay: .9, paths: ['M0 -9V9', 'M-9 0H9']),
+  (x: 338, y: 50, rot: 12, scale: 1.1, ink: 2, opacity: .28, delay: 1.0,
+      paths: ['M0 -14L4 -4.5L14 -4.3L6 2L8.5 12L0 6.5L-8.5 12L-6 2L-14 -4.3L-4 -4.5Z']),
+  (x: 44, y: 196, rot: 0, scale: 1.3, ink: 1, opacity: .22, delay: 1.1,
+      paths: ['M0 0C6 -6 14 0 8 8C2 14 -8 8 -6 -2C-4 -12 10 -16 16 -6']),
+  (x: 338, y: 196, rot: 8, scale: 1, ink: 0, opacity: .20, delay: 1.2, paths: ['M12 0L0 22H10L4 44L22 16H12Z']),
+  (x: 34, y: 470, rot: -18, scale: 1.1, ink: 0, opacity: .20, delay: 1.3,
+      paths: ['M10 0H50', 'M10 -12V12', 'M4 -8V8', 'M50 -12V12', 'M56 -8V8']),
+  (x: 316, y: 468, rot: 6, scale: 1.3, ink: 2, opacity: .30, delay: 1.4,
+      paths: ['M0 28C-14 24 -16 8 -6 -4C-6 6 0 8 2 4C4 -4 0 -12 6 -22C12 -8 22 -2 20 12C19 22 10 28 0 28Z']),
+  (x: 110, y: 520, rot: -4, scale: 1, ink: 1, opacity: .22, delay: 1.5,
+      paths: ['M0 0C8 -10 16 10 24 0S40 -10 48 0S64 10 72 0']),
+  (x: 236, y: 586, rot: 0, scale: 1.3, ink: 0, opacity: .18, delay: 1.6,
+      paths: ['M0 10C-18 -2 -10 -16 0 -6C10 -16 18 -2 0 10Z']),
+  (x: 60, y: 590, rot: -8, scale: 1, ink: 0, opacity: .20, delay: 1.7,
+      paths: ['M-8 -4C-8 -16 8 -16 8 -4', 'M-2 -4A13 13 0 1 0 2 -4']),
+  (x: 322, y: 606, rot: 0, scale: 1, ink: 1, opacity: .20, delay: 1.8,
+      paths: ['M-8 0A8 8 0 1 0 8 0A8 8 0 1 0 -8 0']),
+  (x: 188, y: 462, rot: 0, scale: .8, ink: 2, opacity: .30, delay: 1.9, paths: ['M0 -9V9', 'M-9 0H9']),
+  (x: 150, y: 626, rot: 20, scale: 1, ink: 2, opacity: .22, delay: 2.0, paths: ['M0 0L8 8L22 -8']),
 ];
 
-class _DoodlePainter extends CustomPainter {
-  _DoodlePainter({required this.enter, required this.clock, required List<Color> inks})
-      : _inks = [for (final d in _doodles) inks[d.$6].withValues(alpha: d.$7)],
-        super(repaint: Listenable.merge([enter, clock]));
+/// The absolute SVG path commands the doodles use: M L H V C S A Z.
+@visibleForTesting
+Path parseSvgPath(String d) {
+  final tokens = RegExp(r'[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)').allMatches(d).map((m) => m[0]!).toList();
+  final path = Path();
+  var i = 0;
+  String? cmd;
+  var cur = Offset.zero, start = Offset.zero;
+  Offset? ctrl; // the last cubic's second control point, for S
+  double n() => double.parse(tokens[i++]);
+  Offset pt() => Offset(n(), n());
+  while (i < tokens.length) {
+    if (RegExp(r'^[A-Za-z]$').hasMatch(tokens[i])) cmd = tokens[i++];
+    final was = cmd;
+    switch (cmd) {
+      case 'M':
+        cur = start = pt();
+        path.moveTo(cur.dx, cur.dy);
+        cmd = 'L'; // more pairs after M are lines
+      case 'L':
+        cur = pt();
+        path.lineTo(cur.dx, cur.dy);
+      case 'H':
+        cur = Offset(n(), cur.dy);
+        path.lineTo(cur.dx, cur.dy);
+      case 'V':
+        cur = Offset(cur.dx, n());
+        path.lineTo(cur.dx, cur.dy);
+      case 'C' || 'S':
+        final c1 = cmd == 'C' ? pt() : (ctrl == null ? cur : cur * 2 - ctrl);
+        final c2 = pt();
+        cur = pt();
+        path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, cur.dx, cur.dy);
+        ctrl = c2;
+      case 'A':
+        final r = Radius.elliptical(n(), n());
+        final rot = n();
+        final large = n() != 0, sweep = n() != 0;
+        cur = pt();
+        path.arcToPoint(cur, radius: r, rotation: rot, largeArc: large, clockwise: sweep);
+      case 'Z':
+        path.close();
+        cur = start;
+        cmd = null; // a number after Z is an error
+      default:
+        throw FormatException('unsupported path data at token $i', d);
+    }
+    if (was != 'C' && was != 'S') ctrl = null;
+  }
+  return path;
+}
 
-  final Animation<double> enter, clock;
+class _DoodlePainter extends CustomPainter {
+  _DoodlePainter({required this.clock, required this.still, required List<Color> inks})
+      : _inks = [for (final d in kInviteDoodles) inks[d.ink].withValues(alpha: d.opacity)],
+        super(repaint: clock);
+
+  final Animation<double> clock; // seconds since the page opened, / 3600
+  final bool still;
   final List<Color> _inks;
   final _pen = Paint()
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 2.4
+    ..strokeWidth = 2.5
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
 
-  static final Map<_Shape, List<Path>> _paths = {for (final s in _Shape.values) s: _build(s)};
-  static final Map<_Shape, List<ui.PathMetric>> _metrics = {
-    for (final e in _paths.entries) e.key: [for (final p in e.value) ...p.computeMetrics()],
-  };
+  static const _steps = 30; // draw-in frames, cut once so painting allocates nothing
+  static final _paths = [
+    for (final d in kInviteDoodles) [for (final s in d.paths) parseSvgPath(s)],
+  ];
+  static final _cuts = [
+    for (final ps in _paths) [for (final p in ps) _cutsOf(p)],
+  ];
+
+  static List<Path> _cutsOf(Path p) {
+    final ms = p.computeMetrics().toList();
+    final total = ms.fold<double>(0, (a, m) => a + m.length);
+    return [
+      for (var k = 1; k < _steps; k++) _prefix(ms, total * k / _steps),
+    ];
+  }
+
+  static Path _prefix(List<ui.PathMetric> ms, double len) {
+    final out = Path();
+    for (final m in ms) {
+      if (len <= 0) break;
+      out.addPath(m.extractPath(0, math.min(len, m.length)), Offset.zero);
+      len -= m.length;
+    }
+    return out;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final sec = enter.value * 3.0; // draw-in: 0.9 s each, starts staggered across 2 s
-    final loop = clock.value * 12; // 5 s float laps in the 60 s clock
-    for (var i = 0; i < _doodles.length; i++) {
-      final d = _doodles[i];
-      final drawn = ((sec - i * 2.0 / (_doodles.length - 1)) / 0.9).clamp(0.0, 1.0);
-      if (drawn == 0) continue;
-      final ph = 2 * math.pi * loop + d.$8;
+    final sec = still ? double.infinity : clock.value * 3600;
+    final sx = size.width / 390;
+    for (var i = 0; i < kInviteDoodles.length; i++) {
+      final d = kInviteDoodles[i];
+      final t = ((sec - d.delay) / 0.9).clamp(0.0, 1.0);
+      if (t == 0) continue;
+      final drawn = Curves.easeOut.transform(t);
+      // Float: 5 s ease-in-out legs, back and forth, from delay + 1.2 s.
+      final f = (sec - d.delay - 1.2) / 5;
+      var v = 0.0;
+      if (f > 0 && f.isFinite) {
+        final leg = f.floor();
+        v = Curves.easeInOut.transform(leg.isEven ? f - leg : 1 - (f - leg));
+      }
       _pen.color = _inks[i];
       canvas.save();
-      canvas.translate(d.$2 * size.width, d.$3 * size.height + 6 * math.sin(ph));
-      canvas.rotate((d.$5 + 4 * math.sin(ph * 1.3)) * math.pi / 180);
-      canvas.scale(d.$4 / 64);
-      canvas.translate(-32, -32);
-      if (drawn == 1) {
-        for (final p in _paths[d.$1]!) {
-          canvas.drawPath(p, _pen);
-        }
-      } else {
-        // ponytail: extractPath allocates, but only during the 3 s draw-in.
-        for (final m in _metrics[d.$1]!) {
-          canvas.drawPath(m.extractPath(0, m.length * drawn), _pen);
+      canvas.translate(d.x * sx, d.y - 6 * v);
+      canvas.rotate((d.rot + 4 * v) * math.pi / 180);
+      canvas.scale(d.scale);
+      for (var j = 0; j < d.paths.length; j++) {
+        if (drawn >= 1) {
+          canvas.drawPath(_paths[i][j], _pen);
+        } else {
+          final k = (drawn * _steps).floor();
+          if (k > 0) canvas.drawPath(_cuts[i][j][k - 1], _pen);
         }
       }
       canvas.restore();
@@ -662,98 +767,5 @@ class _DoodlePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DoodlePainter old) => false; // repaints through [repaint]
-
-  /// Hand-drawn outlines in a 64 x 64 box.
-  static List<Path> _build(_Shape s) {
-    switch (s) {
-      case _Shape.dumbbell:
-        return [
-          Path()..addRRect(RRect.fromLTRBR(6, 18, 15, 46, const Radius.circular(3))),
-          Path()..addRRect(RRect.fromLTRBR(49, 18, 58, 46, const Radius.circular(3))),
-          Path()
-            ..moveTo(15, 32)
-            ..lineTo(49, 32),
-        ];
-      case _Shape.flame:
-        return [
-          Path()
-            ..moveTo(32, 6)
-            ..cubicTo(40, 18, 52, 26, 50, 42)
-            ..cubicTo(48, 54, 40, 60, 32, 60)
-            ..cubicTo(22, 60, 14, 52, 14, 42)
-            ..cubicTo(14, 30, 26, 24, 32, 6),
-          Path()
-            ..moveTo(32, 34)
-            ..cubicTo(38, 42, 40, 48, 32, 54)
-            ..cubicTo(26, 50, 26, 42, 32, 34),
-        ];
-      case _Shape.kettlebell:
-        return [
-          Path()
-            ..moveTo(22, 24)
-            ..cubicTo(20, 6, 44, 6, 42, 24),
-          Path()..addOval(Rect.fromCircle(center: const Offset(32, 41), radius: 17)),
-        ];
-      case _Shape.bolt:
-        return [
-          Path()
-            ..moveTo(36, 4)
-            ..lineTo(16, 36)
-            ..lineTo(30, 36)
-            ..lineTo(26, 60)
-            ..lineTo(48, 26)
-            ..lineTo(34, 26)
-            ..close(),
-        ];
-      case _Shape.star:
-        final p = Path();
-        for (var i = 0; i < 10; i++) {
-          final r = i.isEven ? 28.0 : 12.0;
-          final a = -math.pi / 2 + i * math.pi / 5;
-          final pt = Offset(32 + r * math.cos(a), 34 + r * math.sin(a));
-          i == 0 ? p.moveTo(pt.dx, pt.dy) : p.lineTo(pt.dx, pt.dy);
-        }
-        return [p..close()];
-      case _Shape.heart:
-        return [
-          Path()
-            ..moveTo(32, 56)
-            ..cubicTo(8, 40, 4, 22, 18, 14)
-            ..cubicTo(26, 10, 32, 18, 32, 22)
-            ..cubicTo(32, 18, 38, 10, 46, 14)
-            ..cubicTo(60, 22, 56, 40, 32, 56),
-        ];
-      case _Shape.spiral:
-        final p = Path()..moveTo(32, 32);
-        for (var i = 1; i <= 60; i++) {
-          final a = i * 0.25;
-          final r = 1.0 + i * 0.45;
-          p.lineTo(32 + r * math.cos(a), 32 + r * math.sin(a));
-        }
-        return [p];
-      case _Shape.squiggle:
-        final p = Path()..moveTo(4, 32);
-        for (var x = 4.0; x <= 60; x += 2) {
-          p.lineTo(x, 32 + 10 * math.sin((x - 4) / 56 * 3 * math.pi));
-        }
-        return [p];
-      case _Shape.check:
-        return [
-          Path()
-            ..moveTo(10, 34)
-            ..lineTo(26, 50)
-            ..lineTo(54, 16),
-        ];
-      case _Shape.plus:
-        return [
-          Path()
-            ..moveTo(32, 10)
-            ..lineTo(32, 54),
-          Path()
-            ..moveTo(10, 32)
-            ..lineTo(54, 32),
-        ];
-    }
-  }
+  bool shouldRepaint(_DoodlePainter old) => old.still != still || !listEquals(old._inks, _inks);
 }

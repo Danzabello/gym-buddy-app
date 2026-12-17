@@ -40,6 +40,9 @@ class TabRefresh {
   /// refetch on a show once the data is also more than 2 minutes old.
   bool dirty = false;
 
+  /// Bumped by [refreshNow]: the kept-alive tab refetches at once if shown.
+  final now = ValueNotifier<int>(0);
+
   /// Whether to refetch now ([shouldRefresh]). [resumed] is when the app
   /// went to the background, passed only on a resume.
   bool due(DateTime now, {DateTime? resumed}) => shouldRefresh(
@@ -77,6 +80,15 @@ final Map<AppTab, TabRefresh> tabRefresh = {
 void markStale(Set<AppTab> tabs) {
   for (final t in tabs) {
     tabRefresh[t]!.stale = true;
+  }
+}
+
+/// [markStale], and a tab already on screen (behind a pushed page, so no tab
+/// switch will come) refetches now instead of on its next show.
+void refreshNow(Set<AppTab> tabs) {
+  markStale(tabs);
+  for (final t in tabs) {
+    tabRefresh[t]!.now.value++;
   }
 }
 
