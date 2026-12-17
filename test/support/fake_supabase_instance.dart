@@ -23,7 +23,8 @@ class FakeSupabaseInstance {
       debug: false,
       httpClient: MockClient((req) async {
         calls.add(req);
-        final r = reply(req);
+        var r = reply(req);
+        if (r is Future) r = await r; // a test holding a reply
         if (r is http.Response) return r; // an error reply
         return http.Response(jsonEncode(r), 200,
             request: req, headers: {'content-type': 'application/json; charset=utf-8'});

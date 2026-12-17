@@ -143,7 +143,7 @@ void main() {
   test('both check-in sites refresh once, quietly', () {
     final src = File('lib/home/dashboard_page.dart').readAsStringSync();
     expect('refresh: _refreshAfterCheckIn'.allMatches(src).length, 2);
-    expect(src, contains('_loadStreakData(showLoading: false, keepFocus: true)'));
+    expect(src, matches(r'_refreshAfterCheckIn\(\) =>\s+_loadStreakData\(showLoading: false\);'));
     // The only way into the skeleton is behind showLoading.
     expect('_isLoading = true'.allMatches(src).length, 2); // field and load
     expect(src, contains('if (mounted) setState(() => _isLoading = true);'));
