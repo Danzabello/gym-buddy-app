@@ -197,7 +197,7 @@ BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO n FROM pg_proc p
   WHERE p.pronamespace = 'public'::regnamespace AND has_function_privilege('anon', p.oid, 'EXECUTE')
     AND p.proname IN ('submit_checkin', 'finish_checkin_session', 'check_in_coach_max', 'recompute_team_streak', 'purchase_shop_item',
-                      'verify_achievement_progress', 'create_invite_team', 'create_buddy_team', 'accept_invite', 'award_coins', 'award_xp',
+                      'verify_achievement_progress', 'join_buddy_invite', 'preview_buddy_invite', '_invite_attempt_ok', 'create_buddy_team', 'award_coins', 'award_xp',
                       '_apply_checkin_rewards', '_credit_checkin', '_lock_credit', '_recompute_team_streak', 'record_randomiser_use');
   r := r || (CASE WHEN n IS NULL THEN 'PASS ' ELSE 'FAIL ' END || 'G9.12 anon can execute no economy function -> ' || coalesce(n, 'none'));
   r := r || (CASE WHEN to_regprocedure('public.record_randomiser_use()') IS NULL THEN 'PASS G9.26 record_randomiser_use not applied yet'

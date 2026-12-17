@@ -111,15 +111,15 @@ BEGIN
     r := r || pg_temp.is('R1.3 the 21st left no friendship row, the meter holds 20',
                          (SELECT count(*) FROM friendships WHERE user_id = a AND friend_id = pg_temp.f(25)) || ' / ' || pg_temp.nreq(a), '0 / 20');
     r := r || pg_temp.is('R1.4 each landed request still pushed once', (SELECT count(*) FROM pg_temp.push_log WHERE key = 'friend_request' AND sender = a)::text, '20');
-    -- a (at the cap) redeems an invite from f(29) the way the app does: accept_invite, then create_invite_team.
+    -- a (at the cap) redeems an invite from f(29) the way the app does: one join_buddy_invite call (20261217120000).
     b := pg_temp.f(29);
     code := upper('ZR' || left(md5(random()::text), 6));
     INSERT INTO invites (code, inviter_id, status) VALUES (code, b, 'pending');
-    n := pg_temp.u(a, format('SELECT public.accept_invite(%L)::text', code));
-    r := r || pg_temp.is('R1.5 accept_invite at the request cap', n, b::text);
-    n := pg_temp.u(a, format('SELECT public.create_invite_team(%L, %L)::text', b, a));
-    r := r || pg_temp.ok('R1.6 create_invite_team at the request cap: team made, accepted friendship inserted',
-                         n !~ '^ERR' AND EXISTS (SELECT 1 FROM friendships WHERE user_id = b AND friend_id = a AND status = 'accepted'), n);
+    n := pg_temp.u(a, format('SELECT public.join_buddy_invite(%L)::text', code));
+    r := r || pg_temp.is('R1.5 join_buddy_invite at the request cap', CASE WHEN n ~ '^ERR' THEN n ELSE n::jsonb->>'state' END, 'done');
+    r := r || pg_temp.ok('R1.6 join_buddy_invite at the request cap: team made, accepted friendship inserted',
+                         n !~ '^ERR' AND EXISTS (SELECT 1 FROM friendships WHERE user_id = b AND friend_id = a AND status = 'accepted')
+                         AND EXISTS (SELECT 1 FROM team_members x JOIN team_members y ON y.team_id = x.team_id AND y.user_id = b WHERE x.user_id = a), n);
     r := r || pg_temp.is('R1.7 pairing is not metered (invitee still 20, inviter 0)', pg_temp.nreq(a) || ' / ' || pg_temp.nreq(b), '20 / 0');
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
