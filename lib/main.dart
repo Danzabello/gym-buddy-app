@@ -145,7 +145,6 @@ class AuthWrapperDeps {
     return AuthWrapperDeps(
       userId: () => Supabase.instance.client.auth.currentUser?.id,
       onSignedIn: (id) async {
-        unawaited(InviteService().retryPendingTeam(id));
         await NotificationService().initialize();
       },
       onboardingStatus: (_) => startupProfileStatus(),
@@ -238,8 +237,6 @@ class _AuthWrapperState extends State<AuthWrapper> {
     final (state, storedTimezone) = await _startupRead(
             'onboarding status', _deps.onboardingStatus(userId), 15) ??
         (OnboardingState.unknown, null);
-    unawaited(InviteService()
-        .discardPendingIfOnboarded(state == OnboardingState.complete ? true : null));
     OnboardingResume? resume;
     if (state == OnboardingState.complete) {
       // Only a definite complete is saved, never an unknown.

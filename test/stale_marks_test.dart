@@ -16,24 +16,23 @@ void main() {
   });
 
   group('invite redeem', () {
-    Future<void> redeem({required bool teamMade}) => InviteService().redeem(
-          '3F9A21BC',
-          userId: 'me',
-          retryDelay: Duration.zero,
-          rpc: (fn, _) async {
-            if (fn == 'accept_invite') return 'inviter-1';
-            if (teamMade) return null;
-            throw StateError('create_invite_team failed');
-          },
-        );
+    Future<void> redeem(Future<Object?> Function() answer) =>
+        InviteService().redeem('3F9A21BC', rpc: (fn, _) => answer());
 
-    test('marks the dashboard, Friends and Profile when the team is made', () async {
-      await redeem(teamMade: true);
-      expect(staleTabs(), [AppTab.friends, AppTab.dashboard, AppTab.profile]);
+    for (final state in ['done', 'already_buddies']) {
+      test('$state marks the dashboard, Friends and Profile', () async {
+        await redeem(() async => {'inviter_id': 'inviter-1', 'state': state});
+        expect(staleTabs(), [AppTab.friends, AppTab.dashboard, AppTab.profile]);
+      });
+    }
+
+    test('a dead link marks nothing', () async {
+      await redeem(() async => null);
+      expect(staleTabs(), isEmpty);
     });
 
-    test('marks nothing when every team attempt failed', () async {
-      await redeem(teamMade: false);
+    test('a failed call marks nothing', () async {
+      await redeem(() async => throw StateError('down'));
       expect(staleTabs(), isEmpty);
     });
   });

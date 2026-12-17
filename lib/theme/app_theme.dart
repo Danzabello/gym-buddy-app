@@ -31,6 +31,9 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color secondaryAccent; // identity lavender
   /// Coach Max's ring and AI chip in the onboarding flow.
   final Color aqua;
+  /// The inviter's half of the ring on the buddy invite page. Fixed on every
+  /// skin for now (placeholder = the Emerald Ink value).
+  final Color coral;
 
   /// Deeper CTA orange: white text reads 5.2:1 on it. Same on every skin.
   final Color actionDeep;
@@ -76,6 +79,7 @@ class AppColors extends ThemeExtension<AppColors> {
     this.danger           = const Color(0xFFEF4444),
     this.secondaryAccent  = const Color(0xFFA78BFA),
     this.aqua             = const Color(0xFF67E8F9),
+    this.coral            = const Color(0xFFFF6F5E),
     this.actionDeep       = const Color(0xFFC2410C),
     this.toastInfo        = const Color(0xFF2196F3),
     this.flameInk         = const Color(0xFF7C2D12),
@@ -175,6 +179,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? danger,
     Color? secondaryAccent,
     Color? aqua,
+    Color? coral,
     Color? actionDeep,
     Color? toastInfo,
     Color? flameInk,
@@ -207,6 +212,7 @@ class AppColors extends ThemeExtension<AppColors> {
       danger: danger ?? this.danger,
       secondaryAccent: secondaryAccent ?? this.secondaryAccent,
       aqua: aqua ?? this.aqua,
+      coral: coral ?? this.coral,
       actionDeep: actionDeep ?? this.actionDeep,
       toastInfo: toastInfo ?? this.toastInfo,
       flameInk: flameInk ?? this.flameInk,
@@ -244,6 +250,7 @@ class AppColors extends ThemeExtension<AppColors> {
       danger: Color.lerp(danger, other.danger, t)!,
       secondaryAccent: Color.lerp(secondaryAccent, other.secondaryAccent, t)!,
       aqua: Color.lerp(aqua, other.aqua, t)!,
+      coral: Color.lerp(coral, other.coral, t)!,
       actionDeep: Color.lerp(actionDeep, other.actionDeep, t)!,
       toastInfo: Color.lerp(toastInfo, other.toastInfo, t)!,
       flameInk: Color.lerp(flameInk, other.flameInk, t)!,

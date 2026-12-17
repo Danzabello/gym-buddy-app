@@ -21,6 +21,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   late final List<Widget> _pages;
   AppLifecycleListener? _chatLife;
+  final _invite = BuddyInviteOffer(); // one invite page at a time
 
   // A failed read leaves the dot as it is.
   void _loadBuddiesUnread() => ChatService.session.loadUnreadBuddyIds().ignore();
@@ -56,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     ];
     NotificationService.tabRequest.addListener(_openRequestedTab);
     NotificationService.workoutRequest.addListener(_openRequestedWorkout);
+    InviteService.linkArrived.addListener(_offerPendingInvite);
     // The Buddies nav dot, before that tab is first built (D39).
     if (kShowChatEntryPoints) {
       buddiesUnread.value = false; // never the last account's dot
@@ -65,7 +67,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _openRequestedTab();
       _openRequestedWorkout();
+      _offerPendingInvite();
     });
+  }
+
+  /// A buddy invite link stored for this finished account (at launch, or one
+  /// opened while the app runs): its page, once.
+  void _offerPendingInvite() {
+    if (!mounted) return;
+    _invite.offer(context, (code) => BuddyInvitePage(code: code, myAvatarId: _headerAvatar.value));
   }
 
   /// A tapped push asked for a tab (see NotificationService.tabRequest).
@@ -119,6 +129,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     ChatService.session = null; // the next sign-in gets its own (never built with the flag off)
     _headerOnce.dispose();
     NotificationService.workoutRequest.removeListener(_openRequestedWorkout);
+    InviteService.linkArrived.removeListener(_offerPendingInvite);
     NotificationService.tabRequest.removeListener(_openRequestedTab);
     _tabPageController.dispose();
     LiveEventToast.dashboardTabActive = false;
