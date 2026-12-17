@@ -32,44 +32,41 @@ String? parseInviteReferrer(String? referrer) {
   return m?.group(1)!.toUpperCase();
 }
 
-/// Maps one accept_invite call to a result. The RPC answers null for every
-/// code it won't accept (unknown, used, expired, own) and raises
-/// too_many_attempts past its rate limit; anything that is not an answer
-/// from the server means the code could not be checked.
-Future<InviteRedeemResult> classifyAccept(Future<Object?> Function() accept) async {
-  try {
-    final inviterId = await accept();
-    return inviterId is String
-        ? InviteRedeemResult(InviteRedeemStatus.paired, inviterId)
-        : const InviteRedeemResult(InviteRedeemStatus.invalid);
-  } on PostgrestException catch (e) {
-    if (kDebugMode) debugLog('⚠️ accept_invite: ${e.message}');
-    return InviteRedeemResult(e.message.contains('too_many_attempts')
-        ? InviteRedeemStatus.rateLimited
-        : InviteRedeemStatus.invalid);
-  } catch (e) {
-    if (kDebugMode) debugLog('⚠️ accept_invite unreachable: $e');
-    return const InviteRedeemResult(InviteRedeemStatus.offline);
-  }
+/// What one preview_buddy_invite or join_buddy_invite answer means for the
+/// invite page.
+enum InviteSheetState { invite, done, alreadyBuddies, linkDead, couldNotAdd }
+
+/// One server answer: the state and the inviter, as the server read them.
+/// The name never comes from a link, which anyone can write.
+class InviteAnswer {
+  final InviteSheetState state;
+  final String? inviterId;
+  final String? name;
+  final String? avatarId;
+  final String? avatarBorder;
+  const InviteAnswer(this.state, {this.inviterId, this.name, this.avatarId, this.avatarBorder});
 }
 
-/// Runs [create] once and retries it up to three times. False when every
-/// attempt failed.
-Future<bool> createTeamWithRetry(
-  Future<void> Function() create, {
-  Duration delay = const Duration(milliseconds: 800),
-}) async {
-  for (var attempt = 0;; attempt++) {
-    try {
-      await create();
-      return true;
-    } catch (e) {
-      if (kDebugMode) debugLog('⚠️ create_invite_team attempt ${attempt + 1}: $e');
-      if (attempt == 3) return false;
-      await Future.delayed(delay);
-    }
-  }
+/// The pure part: the RPC's return value to a state. NULL is the one answer
+/// for a code that will never work (unknown, used, expired, own or blocked);
+/// an answer it does not know means "try again".
+InviteAnswer inviteAnswerFrom(Object? r) {
+  if (r == null) return const InviteAnswer(InviteSheetState.linkDead);
+  if (r is! Map) return const InviteAnswer(InviteSheetState.couldNotAdd);
+  final state = switch (r['state']) {
+    'invite' => InviteSheetState.invite,
+    'done' => InviteSheetState.done,
+    'already_buddies' => InviteSheetState.alreadyBuddies,
+    _ => InviteSheetState.couldNotAdd,
+  };
+  return InviteAnswer(state,
+      inviterId: r['inviter_id'] as String?,
+      name: (r['name'] as String?)?.trim(),
+      avatarId: r['avatar_id'] as String?,
+      avatarBorder: r['avatar_border'] as String?);
 }
+
+typedef InviteRpc = Future<Object?> Function(String fn, Map<String, dynamic> params);
 
 class InviteService {
   // A getter, so the SharedPreferences parts work without a Supabase client.
@@ -78,8 +75,9 @@ class InviteService {
   static const _pendingInviteKey = 'pending_invite_code';
   static const _referrerCheckedKey = 'install_referrer_checked';
 
-  /// "inviteeId:inviterId" of an accepted invite whose team is not made yet.
-  static const _pendingTeamKey = 'pending_invite_team';
+  /// Bumped after a link or the install referrer stores a code, so an open
+  /// Home can offer it (the same pattern as NotificationService.tabRequest).
+  static final linkArrived = ValueNotifier<int>(0);
 
   // ─── Generate a new invite code for the current user ───────────────────────
   Future<String?> createInvite() async {
@@ -113,51 +111,62 @@ class InviteService {
     return buildInviteLink(code);
   }
 
-  // ─── Redeem a code: accept it, then make the team ──────────────────────────
-  /// The caller's user_profiles row must exist first: accept_invite writes
-  /// invites.accepted_by and create_invite_team writes team_members and
-  /// friendships, all foreign keys to it.
-  /// [rpc] and [userId] are for tests.
-  Future<InviteRedeemResult> redeem(
-    String raw, {
-    Duration retryDelay = const Duration(milliseconds: 800),
-    Future<Object?> Function(String fn, Map<String, dynamic> params)? rpc,
-    String? userId,
-  }) async {
-    final code = normalizeInviteCode(raw);
-    if (code == null) return const InviteRedeemResult(InviteRedeemStatus.malformed);
-    final call = rpc ?? (fn, params) => _supabase.rpc(fn, params: params);
+  // ─── The invite page: one server call each ────────────────────────────────
+  Future<Object?> _rpc(String fn, Map<String, dynamic> params) =>
+      _supabase.rpc(fn, params: params);
 
-    final result =
-        await classifyAccept(() => call('accept_invite', {'p_code': code}));
+  /// Who invited you, for the page (preview_buddy_invite). Any error is
+  /// couldNotAdd: the page offers Try again.
+  Future<InviteAnswer> previewInvite(String code, {InviteRpc? rpc}) =>
+      _ask('preview_buddy_invite', code, rpc);
 
-    if (result.status == InviteRedeemStatus.paired) {
-      // Accepted now, so it can't be redeemed again: drop any stored copy.
-      await clearPendingInviteCode();
-      final me = userId ?? _supabase.auth.currentUser!.id;
-      final made = await createTeamWithRetry(
-          () => call('create_invite_team', {
-                'p_inviter_id': result.inviterId!,
-                'p_invitee_id': me,
-              }),
-          delay: retryDelay);
-      if (!made) await rememberTeamRetry(me, result.inviterId!);
-      // The friendship and team come from create_invite_team: nothing shown
-      // changed unless it was made.
-      if (made) markStale({AppTab.dashboard, AppTab.friends, AppTab.profile});
-    } else if (result.status == InviteRedeemStatus.invalid &&
-        await pendingInviteCode() == code) {
-      // It will never work: don't offer it again.
-      await clearPendingInviteCode();
+  /// Accepts the invite and makes the pair in one call (join_buddy_invite).
+  Future<InviteAnswer> joinInvite(String code, {InviteRpc? rpc}) =>
+      _ask('join_buddy_invite', code, rpc);
+
+  Future<InviteAnswer> _ask(String fn, String code, InviteRpc? rpc) async {
+    try {
+      return inviteAnswerFrom(await (rpc ?? _rpc)(fn, {'p_code': code}));
+    } catch (e) {
+      if (kDebugMode) debugLog('⚠️ $fn: $e');
+      return const InviteAnswer(InviteSheetState.couldNotAdd);
     }
-    return result;
   }
 
-  Future<void> _createTeam(String inviterId, String inviteeId) =>
-      _supabase.rpc('create_invite_team', params: {
-        'p_inviter_id': inviterId,
-        'p_invitee_id': inviteeId,
-      });
+  // ─── Redeem a code on the buddy step ───────────────────────────────────────
+  /// One join_buddy_invite call: it accepts the invite and makes the team and
+  /// the friendship together. The caller's user_profiles row must exist first
+  /// (they are foreign keys to it). [rpc] is for tests.
+  Future<InviteRedeemResult> redeem(String raw, {InviteRpc? rpc}) async {
+    final code = normalizeInviteCode(raw);
+    if (code == null) return const InviteRedeemResult(InviteRedeemStatus.malformed);
+    final Object? r;
+    try {
+      r = await (rpc ?? _rpc)('join_buddy_invite', {'p_code': code});
+    } on PostgrestException catch (e) {
+      if (kDebugMode) debugLog('⚠️ join_buddy_invite: ${e.message}');
+      return InviteRedeemResult(e.message.contains('too_many_attempts')
+          ? InviteRedeemStatus.rateLimited
+          : InviteRedeemStatus.offline);
+    } catch (e) {
+      if (kDebugMode) debugLog('⚠️ join_buddy_invite unreachable: $e');
+      return const InviteRedeemResult(InviteRedeemStatus.offline);
+    }
+    final answer = inviteAnswerFrom(r);
+    if (answer.state == InviteSheetState.done ||
+        answer.state == InviteSheetState.alreadyBuddies) {
+      // Used now, so it can't be redeemed again: drop any stored copy.
+      await clearPendingInviteCode();
+      markStale({AppTab.dashboard, AppTab.friends, AppTab.profile});
+      return InviteRedeemResult(InviteRedeemStatus.paired, answer.inviterId);
+    }
+    if (answer.state == InviteSheetState.linkDead) {
+      // It will never work: don't offer it again.
+      await clearPendingCodeIf(code);
+      return const InviteRedeemResult(InviteRedeemStatus.invalid);
+    }
+    return const InviteRedeemResult(InviteRedeemStatus.offline);
+  }
 
   /// display_name is a public column. The name never comes from a link or a
   /// referrer, which anyone can write.
@@ -175,31 +184,7 @@ class InviteService {
     }
   }
 
-  // ─── Team creation that failed after an accept ─────────────────────────────
-  Future<void> rememberTeamRetry(String inviteeId, String inviterId) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_pendingTeamKey, '$inviteeId:$inviterId');
-  }
-
-  /// One silent create_invite_team retry at launch, for the user who
-  /// accepted. create_invite_team returns the existing team when there is one.
-  Future<void> retryPendingTeam(
-    String userId, {
-    Future<void> Function(String inviterId)? create,
-  }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final parts = prefs.getString(_pendingTeamKey)?.split(':');
-    if (parts == null || parts.length != 2 || parts[0] != userId) return;
-    await prefs.remove(_pendingTeamKey);
-    try {
-      await (create ?? (inviterId) => _createTeam(inviterId, userId))(parts[1]);
-      markStale({AppTab.dashboard, AppTab.friends, AppTab.profile});
-    } catch (e) {
-      if (kDebugMode) debugLog('⚠️ create_invite_team launch retry: $e');
-    }
-  }
-
-  // ─── The code waiting for the buddy step ───────────────────────────────────
+  // ─── The code waiting for the buddy step or Home ───────────────────────────
   /// From a link: the newest link wins.
   Future<void> storePendingInviteCode(String code) async {
     final prefs = await SharedPreferences.getInstance();
@@ -213,10 +198,10 @@ class InviteService {
   Future<void> clearPendingInviteCode() async =>
       (await SharedPreferences.getInstance()).remove(_pendingInviteKey);
 
-  /// A finished account never reaches the buddy step, so a code stored for
-  /// it would only wait for the next account on this phone.
-  Future<void> discardPendingIfOnboarded(bool? onboarded) async {
-    if (onboarded == true) await clearPendingInviteCode();
+  /// Clears the stored code only if it is still [code]: a newer link that
+  /// arrived meanwhile is kept.
+  Future<void> clearPendingCodeIf(String code) async {
+    if (await pendingInviteCode() == code) await clearPendingInviteCode();
   }
 
   /// Reads the Play install referrer once per install. The flag is set
@@ -230,6 +215,7 @@ class InviteService {
       // A link that already brought a code wins over the referrer.
       if (code != null && prefs.getString(_pendingInviteKey) == null) {
         await storePendingInviteCode(code);
+        linkArrived.value++;
       }
     } catch (e) {
       // Sideloaded builds and phones without Play have no referrer.
@@ -247,7 +233,8 @@ class InviteService {
   static StreamSubscription<Uri>? _linkSub;
 
   /// Started once from main(), so it outlives every route. It only stores a
-  /// code; the buddy step is what redeems it.
+  /// code: the buddy step (unfinished account) or Home's invite page
+  /// (finished account) is what uses it.
   static void startListening() {
     if (_linkSub != null) return;
     _links.getInitialLink().then((uri) {
@@ -269,6 +256,7 @@ class InviteService {
       return;
     }
     await InviteService().storePendingInviteCode(code);
+    linkArrived.value++;
   }
 
   /// A code belongs to whoever was about to sign up, not the next account.

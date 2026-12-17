@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -48,108 +47,53 @@ void main() {
     expect(normalizeInviteCode('3F9A21B!'), isNull);
   });
 
-  group('classifyAccept', () {
-    Future<InviteRedeemStatus> status(Future<Object?> Function() f) async =>
-        (await classifyAccept(f)).status;
+  group('inviteAnswerFrom', () {
+    Map<String, dynamic> who(String state) =>
+        {'inviter_id': 'u1', 'name': ' Sam ', 'avatar_id': 'bear', 'avatar_border': null, 'state': state};
 
-    test('an inviter id is paired', () async {
-      final r = await classifyAccept(() async => 'inviter-1');
-      expect(r.status, InviteRedeemStatus.paired);
-      expect(r.inviterId, 'inviter-1');
+    test('maps each server state and keeps the inviter', () {
+      expect(inviteAnswerFrom(who('invite')).state, InviteSheetState.invite);
+      expect(inviteAnswerFrom(who('done')).state, InviteSheetState.done);
+      expect(inviteAnswerFrom(who('already_buddies')).state, InviteSheetState.alreadyBuddies);
+      final a = inviteAnswerFrom(who('done'));
+      expect((a.inviterId, a.name, a.avatarId), ('u1', 'Sam', 'bear'));
     });
 
-    test('null (unknown, used, expired, own) is invalid', () async {
-      expect(await status(() async => null), InviteRedeemStatus.invalid);
+    test('null is a dead link, with no name', () {
+      final a = inviteAnswerFrom(null);
+      expect(a.state, InviteSheetState.linkDead);
+      expect(a.name, isNull);
     });
 
-    test('too_many_attempts is rate limited', () async {
-      expect(
-          await status(() async =>
-              throw const PostgrestException(message: 'too_many_attempts', code: 'P0001')),
-          InviteRedeemStatus.rateLimited);
+    test('an answer it does not know is try again', () {
+      expect(inviteAnswerFrom(who('later')).state, InviteSheetState.couldNotAdd);
+      expect(inviteAnswerFrom('u1').state, InviteSheetState.couldNotAdd);
     });
+  });
 
-    test('any other server error is invalid', () async {
-      for (final m in ['cannot_accept_own_invite', 'unauthenticated']) {
-        expect(
-            await status(() async =>
-                throw PostgrestException(message: m, code: 'P0001')),
-            InviteRedeemStatus.invalid);
-      }
-    });
-
-    test('network errors are offline', () async {
-      expect(await status(() async => throw const SocketException('down')),
-          InviteRedeemStatus.offline);
-      expect(await status(() async => throw TimeoutException('slow')),
-          InviteRedeemStatus.offline);
-    });
+  test('preview and join call one RPC each, and any error is couldNotAdd', () async {
+    final calls = <String>[];
+    Future<Object?> ok(String fn, Map<String, dynamic> p) async {
+      calls.add('$fn ${p['p_code']}');
+      return {'inviter_id': 'u1', 'name': 'Sam', 'state': fn == 'join_buddy_invite' ? 'done' : 'invite'};
+    }
+    expect((await InviteService().previewInvite('3F9A21BC', rpc: ok)).state, InviteSheetState.invite);
+    expect((await InviteService().joinInvite('3F9A21BC', rpc: ok)).state, InviteSheetState.done);
+    expect(calls, ['preview_buddy_invite 3F9A21BC', 'join_buddy_invite 3F9A21BC']);
+    for (final err in <Object>[
+      const SocketException('down'),
+      const PostgrestException(message: 'too_many_attempts', code: 'P0001'),
+    ]) {
+      Future<Object?> fail(String fn, Map<String, dynamic> p) async => throw err;
+      expect((await InviteService().previewInvite('3F9A21BC', rpc: fail)).state, InviteSheetState.couldNotAdd);
+      expect((await InviteService().joinInvite('3F9A21BC', rpc: fail)).state, InviteSheetState.couldNotAdd);
+    }
   });
 
   test('redeem says malformed before calling the server', () async {
     // No Supabase client exists in this test, so any RPC would throw.
     final r = await InviteService().redeem('3F9A');
     expect(r.status, InviteRedeemStatus.malformed);
-  });
-
-  group('createTeamWithRetry', () {
-    test('succeeds on the first try', () async {
-      var calls = 0;
-      expect(await createTeamWithRetry(() async => calls++, delay: Duration.zero), isTrue);
-      expect(calls, 1);
-    });
-
-    test('retries until it works', () async {
-      var calls = 0;
-      final ok = await createTeamWithRetry(() async {
-        if (++calls < 3) throw Exception('blip');
-      }, delay: Duration.zero);
-      expect(ok, isTrue);
-      expect(calls, 3);
-    });
-
-    test('gives up after three retries', () async {
-      var calls = 0;
-      final ok = await createTeamWithRetry(() async {
-        calls++;
-        throw Exception('down');
-      }, delay: Duration.zero);
-      expect(ok, isFalse);
-      expect(calls, 4);
-    });
-  });
-
-  group('team retry at launch', () {
-    test('runs once for the user who accepted', () async {
-      await InviteService().rememberTeamRetry('me', 'inviter-1');
-      final made = <String>[];
-      Future<void> create(String id) async => made.add(id);
-      await InviteService().retryPendingTeam('me', create: create);
-      await InviteService().retryPendingTeam('me', create: create);
-      expect(made, ['inviter-1']);
-    });
-
-    test('a failed retry is not tried again', () async {
-      await InviteService().rememberTeamRetry('me', 'inviter-1');
-      var calls = 0;
-      Future<void> fail(String _) async {
-        calls++;
-        throw Exception('down');
-      }
-      await InviteService().retryPendingTeam('me', create: fail);
-      await InviteService().retryPendingTeam('me', create: fail);
-      expect(calls, 1);
-    });
-
-    test('is left alone for another user', () async {
-      await InviteService().rememberTeamRetry('me', 'inviter-1');
-      final made = <String>[];
-      await InviteService()
-          .retryPendingTeam('someone-else', create: (id) async => made.add(id));
-      expect(made, isEmpty);
-      await InviteService().retryPendingTeam('me', create: (id) async => made.add(id));
-      expect(made, ['inviter-1']);
-    });
   });
 
   group('redeem', redeemTests);
@@ -205,82 +149,83 @@ void main() {
       expect(await _pending(), isNull);
     });
 
-    test('is discarded for a finished account only', () async {
-      await InviteService().storePendingInviteCode('3F9A21BC');
-      await InviteService().discardPendingIfOnboarded(null);
-      await InviteService().discardPendingIfOnboarded(false);
-      expect(await _pending(), '3F9A21BC');
-      await InviteService().discardPendingIfOnboarded(true);
+    test('is cleared on close only if it is still the same code', () async {
+      await InviteService().storePendingInviteCode('AAAA1111');
+      await InviteService().clearPendingCodeIf('BBBB2222');
+      expect(await _pending(), 'AAAA1111');
+      await InviteService().clearPendingCodeIf('AAAA1111');
       expect(await _pending(), isNull);
+    });
+
+    test('a stored link or referrer code tells Home', () async {
+      final before = InviteService.linkArrived.value;
+      await InviteService.storeCodeFromLink(
+          Uri.parse('https://x.supabase.co/functions/v1/invite-redirect?code=<script>'));
+      expect(InviteService.linkArrived.value, before);
+      await InviteService.storeCodeFromLink(
+          Uri.parse('https://x.supabase.co/functions/v1/invite-redirect?code=3f9a21bc'));
+      expect(InviteService.linkArrived.value, before + 1);
+      await InviteService().clearPendingInviteCode();
+      await InviteService().readInstallReferrerOnce(() async => 'invite_code=BBBB2222');
+      expect(InviteService.linkArrived.value, before + 2);
     });
   });
 }
 
-/// accept_invite answers [accept]; create_invite_team fails [teamFailures]
-/// times first.
+/// join_buddy_invite answers [join].
 class _Server {
-  final Object? Function() accept;
-  int teamFailures;
+  final Object? Function() join;
   final calls = <String>[];
-  _Server(this.accept, {this.teamFailures = 0});
+  _Server(this.join);
 
   Future<Object?> rpc(String fn, Map<String, dynamic> params) async {
     calls.add(fn);
-    if (fn == 'accept_invite') return accept();
-    if (teamFailures-- > 0) throw Exception('down');
-    return 'team-1';
+    return join();
   }
 
-  Future<InviteRedeemResult> redeem(String code) => InviteService()
-      .redeem(code, rpc: rpc, userId: 'me', retryDelay: Duration.zero);
+  Future<InviteRedeemResult> redeem(String code) => InviteService().redeem(code, rpc: rpc);
 }
+
+Map<String, dynamic> _answer(String state) => {'inviter_id': 'inviter-1', 'name': 'Sam', 'state': state};
 
 void redeemTests() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('paired clears the waiting code and makes the team', () async {
-    await InviteService().storePendingInviteCode('3F9A21BC');
-    final s = _Server(() => 'inviter-1');
-    final r = await s.redeem('3F9A21BC');
-    expect(r.status, InviteRedeemStatus.paired);
-    expect(s.calls, ['accept_invite', 'create_invite_team']);
-    expect(await _pending(), isNull);
-  });
-
-  test('a team that fails four times is kept for the launch retry', () async {
-    final s = _Server(() => 'inviter-1', teamFailures: 4);
-    expect((await s.redeem('3F9A21BC')).status, InviteRedeemStatus.paired);
-    expect(s.calls.where((c) => c == 'create_invite_team').length, 4);
-    final made = <String>[];
-    await InviteService().retryPendingTeam('me', create: (id) async => made.add(id));
-    expect(made, ['inviter-1']);
-  });
-
-  test('a team that works on a retry leaves nothing behind', () async {
-    final s = _Server(() => 'inviter-1', teamFailures: 2);
-    await s.redeem('3F9A21BC');
-    final made = <String>[];
-    await InviteService().retryPendingTeam('me', create: (id) async => made.add(id));
-    expect(made, isEmpty);
+  test('done and already buddies are paired in one call and clear the waiting code', () async {
+    for (final state in ['done', 'already_buddies']) {
+      await InviteService().storePendingInviteCode('3F9A21BC');
+      final s = _Server(() => _answer(state));
+      final r = await s.redeem('3F9A21BC');
+      expect((r.status, r.inviterId), (InviteRedeemStatus.paired, 'inviter-1'));
+      expect(s.calls, ['join_buddy_invite']);
+      expect(await _pending(), isNull);
+    }
   });
 
   test('an invalid waiting code is dropped', () async {
     await InviteService().storePendingInviteCode('3F9A21BC');
     final s = _Server(() => null);
     expect((await s.redeem('3F9A21BC')).status, InviteRedeemStatus.invalid);
-    expect(s.calls, ['accept_invite']);
+    expect(s.calls, ['join_buddy_invite']);
     expect(await _pending(), isNull);
   });
 
-  test('offline and rate limited keep the waiting code', () async {
+  test('an invalid typed code leaves a different waiting code alone', () async {
+    await InviteService().storePendingInviteCode('AAAA1111');
+    expect((await _Server(() => null).redeem('3F9A21BC')).status, InviteRedeemStatus.invalid);
+    expect(await _pending(), 'AAAA1111');
+  });
+
+  test('rate limited, offline and any other error keep the waiting code', () async {
     await InviteService().storePendingInviteCode('3F9A21BC');
-    for (final err in <Object>[
-      const SocketException('down'),
-      const PostgrestException(message: 'too_many_attempts'),
+    for (final (err, want) in <(Object, InviteRedeemStatus)>[
+      (const PostgrestException(message: 'too_many_attempts'), InviteRedeemStatus.rateLimited),
+      (const SocketException('down'), InviteRedeemStatus.offline),
+      (const PostgrestException(message: 'unauthenticated'), InviteRedeemStatus.offline),
     ]) {
       final s = _Server(() => throw err);
-      await s.redeem('3F9A21BC');
-      expect(s.calls, ['accept_invite']);
+      expect((await s.redeem('3F9A21BC')).status, want);
+      expect(s.calls, ['join_buddy_invite']);
       expect(await _pending(), '3F9A21BC');
     }
   });

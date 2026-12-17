@@ -109,6 +109,19 @@ void main() {
     expect(probe().refreshes, 2);
   });
 
+  testWidgets('refreshNow refetches a shown tab at once, a hidden one on its next show', (t) async {
+    await pumpProbe(t);
+    refreshNow({AppTab.shop});
+    expect(probe().refreshes, 0); // hidden
+    expect(tabRefresh[AppTab.shop]!.stale, isTrue);
+    shownTab.value = AppTab.shop;
+    await t.pump(const Duration(milliseconds: 400));
+    expect(probe().refreshes, 1);
+    refreshNow({AppTab.shop}); // shown, e.g. behind a pushed page
+    expect(probe().refreshes, 2);
+    expect(tabRefresh[AppTab.shop]!.stale, isFalse);
+  });
+
   testWidgets('a hidden tab shows no snackbar', (t) async {
     await pumpProbe(t);
     probe().showTabSnackBar(const SnackBar(content: Text('hidden')));

@@ -439,12 +439,12 @@ DECLARE
   r text[] := ARRAY[]::text[];
   fk text; v jsonb; o jsonb; j jsonb; j2 jsonb; n text; ok boolean; body text;
   a uuid; b uuid; c uuid; e uuid; f uuid; s uuid; s1 uuid; s2 uuid; t date; tz text; tm timestamptz; w uuid;
-  i1 uuid; i2 uuid; i3 uuid; np integer; ca integer; cb integer; xa integer; xb integer; k integer;
+  i1 uuid; i2 uuid; i3 uuid; np integer; ca integer; cb integer; xa integer; xb integer; k integer; ic text;
 BEGIN
   -- ── G0 catalog: ACL, SECURITY DEFINER, search_path, pinned bodies, lock order in the bodies ──
   SELECT string_agg(p.oid::regprocedure::text || ' ' || p.proacl::text || ' ' || coalesce(p.proconfig::text, '-') || ' secdef=' || p.prosecdef, '; ' ORDER BY p.oid::regprocedure::text),
          bool_and(p.proconfig = '{search_path=public}' AND p.proacl::text = CASE
-           WHEN p.proname IN ('finish_checkin_session', 'create_invite_team', 'check_in_coach_max',
+           WHEN p.proname IN ('finish_checkin_session', 'check_in_coach_max',
                               'submit_checkin', 'purchase_shop_item', 'verify_achievement_progress', 'reconcile_my_streaks')
              THEN '{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}'
            ELSE '{postgres=X/postgres,service_role=X/postgres}' END
@@ -453,7 +453,7 @@ BEGIN
   WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (
     '_lock_credit', '_credit_checkin', '_credit_day', '_recompute_team_streak', 'recompute_team_streak', 'finish_checkin_session',
     '_auto_credit', 'process_stale_sessions', 'check_in_coach_max', 'reconcile_stale_streaks', '_reconcile_streaks', 'reconcile_my_streaks', '_apply_checkin_rewards',
-    'submit_checkin', 'create_invite_team', '_fulfil_invite_reward', 'purchase_shop_item', 'verify_achievement_progress');
+    'submit_checkin', '_fulfil_invite_reward', 'purchase_shop_item', 'verify_achievement_progress');
   r := r || pg_temp.ok('G0.1 ACL, SECURITY DEFINER and search_path of every credit-path function', ok AND n LIKE '%_lock_credit%', n);
   r := r || pg_temp.is('G0.2 bodies pinned: _apply_checkin_rewards (re-pinned by 20261201120000), process_stale_sessions (re-pinned by 20261105120000), submit_checkin, purchase_shop_item',
                        md5(pg_temp.def('public._apply_checkin_rewards(uuid,uuid,date)')) || ' ' || md5(pg_temp.def('public.process_stale_sessions(timestamptz)'))
@@ -806,12 +806,17 @@ BEGIN
   END;
 
   -- ── G6 F3: invitee bonus once per account, on the first credited row ──
+  -- Pairing goes through join_buddy_invite (20261217120000). Only an account still in onboarding earns invite coins, so
+  -- e is set to onboarding_completed false. The fixtures are months old and a join takes only links under 7 days, so
+  -- each link is joined fresh, then backdated to just before e's account: _fulfil_invite_reward reads it at check-in.
   BEGIN
     a := pg_temp.ua(); c := pg_temp.uc(); e := pg_temp.o1(); b := pg_temp.o2();
-    INSERT INTO invites (inviter_id, status, created_at, accepted_at, accepted_by)
-    VALUES (c, 'accepted', (SELECT created_at FROM auth.users WHERE id = e) - interval '1 minute', now(), e) RETURNING id INTO i1;
-    n := pg_temp.u(e, format('SELECT public.create_invite_team(%L, %L)::text', c, e));
-    r := r || pg_temp.ok('G6.1 create_invite_team for a new invitee pays nothing at join', n NOT LIKE 'ERR:%' AND pg_temp.nbonus(e) = '0/0', n || ' bonus ' || pg_temp.nbonus(e));
+    UPDATE user_profiles SET onboarding_completed = false WHERE id = e;
+    INSERT INTO invites (code, inviter_id) VALUES (upper('G6' || left(md5(random()::text), 6)), c) RETURNING id, code INTO i1, ic;
+    n := pg_temp.u(e, format('SELECT public.join_buddy_invite(%L)::text', ic));
+    UPDATE invites SET created_at = (SELECT created_at FROM auth.users WHERE id = e) - interval '1 minute' WHERE id = i1;
+    r := r || pg_temp.ok('G6.1 join_buddy_invite for a new invitee pays nothing at join',
+                         pg_temp.js(n)->>'state' = 'done' AND pg_temp.nbonus(e) = '0/0', n || ' bonus ' || pg_temp.nbonus(e));
     PERFORM pg_temp.sess(e); j := pg_temp.fin(e);
     r := r || pg_temp.is('G6.2 first credited day pays once (Finish wrote 2 rows): count/amount/reference = the invite',
                          pg_temp.nbonus(e) || '/' || (SELECT max(reference_id) FROM coin_transactions WHERE user_id = e AND transaction_type = 'invite_bonus'),
@@ -821,15 +826,23 @@ BEGIN
     r := r || pg_temp.is('G6.3 a credited row on another day pays nothing more', pg_temp.nbonus(e), '1/20');
     r := r || pg_temp.is('G6.4 inviter reward needs >= 2 distinct check-in days (invitee now has 2)',
                          (SELECT count(*)::text FROM coin_transactions WHERE user_id = c AND transaction_type = 'invite_reward'), '1');
-    INSERT INTO invites (inviter_id, status, created_at, accepted_at, accepted_by)
-    VALUES (b, 'accepted', (SELECT created_at FROM auth.users WHERE id = e) - interval '1 minute', now(), e) RETURNING id INTO i2;
-    n := pg_temp.u(e, format('SELECT public.create_invite_team(%L, %L)::text', b, e));
+    INSERT INTO invites (code, inviter_id) VALUES (upper('G6' || left(md5(random()::text), 6)), b) RETURNING id, code INTO i2, ic;
+    n := pg_temp.u(e, format('SELECT public.join_buddy_invite(%L)::text', ic));
+    UPDATE invites SET created_at = (SELECT created_at FROM auth.users WHERE id = e) - interval '1 minute' WHERE id = i2;
     j := pg_temp.sub(e);
     r := r || pg_temp.is('G6.5 second inviter, then a copied row lands: still one bonus (copy reason, bonus)', (j->>'reason') || ' ' || pg_temp.nbonus(e), 'credited 1/20');
-    INSERT INTO invites (inviter_id, status, accepted_at, accepted_by) VALUES (c, 'accepted', now(), a) RETURNING id INTO i3;
-    n := pg_temp.u(a, format('SELECT public.create_invite_team(%L, %L)::text', c, a));
+    INSERT INTO invites (code, inviter_id) VALUES (upper('G6' || left(md5(random()::text), 6)), c) RETURNING id, code INTO i3, ic;
+    n := pg_temp.u(a, format('SELECT public.join_buddy_invite(%L)::text', ic));
     PERFORM pg_temp.sess(a); j := pg_temp.fin(a);
-    r := r || pg_temp.is('G6.6 an existing account (created before the invite) is never paid', pg_temp.nbonus(a), '0/0');
+    r := r || pg_temp.is('G6.6 an existing account (created before the invite) is never paid: accepted_existing, no bonus',
+                         (SELECT status FROM invites WHERE id = i3) || ' ' || pg_temp.nbonus(a), 'accepted_existing 0/0');
+    -- The case the created_at rule alone paid: the same existing account, the link now older than the account.
+    UPDATE invites SET created_at = (SELECT created_at FROM auth.users WHERE id = a) - interval '1 minute' WHERE id = i3;
+    INSERT INTO daily_team_checkins (team_streak_id, user_id, check_in_date, check_in_time)
+    VALUES (pg_temp.cms(a), a, pg_temp.day(a) - 1, now() - interval '1 day');
+    r := r || pg_temp.is('G6.7 an existing account newer than the link is never paid either: no bonus, inviter reward still 1',
+                         pg_temp.nbonus(a) || ' ' || (SELECT count(*) FROM coin_transactions WHERE user_id = c AND transaction_type = 'invite_reward'),
+                         '0/0 1');
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
             WHEN OTHERS THEN r := r || ('FAIL G6 crashed: ' || SQLERRM);
