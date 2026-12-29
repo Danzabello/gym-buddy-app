@@ -14,7 +14,7 @@ muted D3DCEE, blur 6, saturation 1.5, 1 dp top border F8E7C9 20 %.
 
 ## Sky
 By the phone's clock, same as Home: SceneSky.at. No dawn sky on Buddies.
-With more than 50 buddies the stars stay visible in daytime.
+With more than 50 buddies their stars stay visible in daytime.
 
 ## How many buddies, which scene (Coach Max is not counted)
 1 to 5: tents, one each. 6 to 15: camp (5 big named tents in front, small tents behind).
@@ -25,6 +25,29 @@ soft dark shadow). In the few scene every tent has its name.
 On a break today (added 29 Dec 2026): the small shield of the chat row (12, 4 after the name) beside the name under
 the tent or star. A long name is cut, the shield never. The tent stays dark and the headline count does not change.
 Who has checked in after all is lit, without the shield. Screen reader: "Sam is on a break today."
+Places (added 29 Dec 2026): the five as above, everybody else ordered by id, so no message and no streak moves a tent,
+house or star. Names go under the stars, never beside them.
+
+### Corrections after the phone check, 29 Dec 2026 (these win over the lines above and the comments in the shapes file)
+The numbers are in lib/home/buddy_mock_data.dart, generated from the mockup.
+Camp: the small tents fill kCampSlots in the order of kCampFill, so the first one stands near the middle.
+Village: at most 35 houses, kHouseSlots in the order of kHouseFill. No fourth back row.
+Stars: a crowd, not a count. At most 55 small ones besides the five, on kStarSlots only, no random places. The mockup
+has 35 lit (halo in the ring colour of somebody who is in) and 20 dots.
+Room for everybody (35 houses, 55 stars): one each. More: all places, split in the same share as in and not in, at least
+one of each if both exist; the first places are the lit ones. The headline and the screen reader give the real numbers.
+Milky Way: the five, their constellation and the dust of kMockDust. No star or dot for anybody else.
+Warm band, stars and Milky Way: the ellipse turned -23 degrees round (206,314), opacity .35 for stars, .8 for Milky Way.
+Night sky on Buddies: 040B12, 0A2430 at .6, 1D5560, over a height of 470. The other hours as Home.
+Small sky stars (kMockSkyStars) with no buddies, few, camp and village: all at night, 45 % in the evening, none by day.
+None over 50 buddies.
+The halo of a name or shield is a blurred layer, not a text shadow: the phone's renderer (Impeller) leaves the shadow of a
+single character behind where it first was. Check: flutter test --enable-impeller test/buddies_scene_test.dart
+For step 8: Home's streak number and the Buddies headline still use text shadows, so a number of one digit could do the
+same when it moves. Not tested; left alone on purpose.
+
+Preview for a phone check: build with --dart-define=BUDDIES_PREVIEW=true and tap the headline (made-up buddies on the
+scene only; not in a normal build).
 
 ## Headline
 Header: the shared AppHeader as it is (avatar, coins, level bar), buttons: search, add (with request badge).

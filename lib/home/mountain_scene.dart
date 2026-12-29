@@ -294,7 +294,7 @@ class SkyPainter extends ScenePainter {
 }
 
 /// The dawn sky, the stars on it, and the glows that rise behind the ridge.
-/// Buddies uses it with no light on, for the stars alone.
+@visibleForTesting
 class BehindRidgePainter extends _LightPainter {
   const BehindRidgePainter(super.glow, this.stars);
 

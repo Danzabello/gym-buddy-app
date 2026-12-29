@@ -20,6 +20,7 @@ abstract final class SceneColors {
 
   /// The skies by the phone's clock; only they change with the hour.
   static const nightSky = [Color(0xFF050E0C), Color(0xFF0B231E), Color(0xFF1C4A40)];
+  static const buddiesNight = [Color(0xFF040B12), Color(0xFF0A2430), Color(0xFF1D5560)];
   static const morningSky = [Color(0xFF0C2434), Color(0xFF1A4A5E), Color(0xFF4E8C86)];
   static const afternoonSky = [Color(0xFF0A2A36), Color(0xFF155257), Color(0xFF6E9470)];
   static const eveningSky = [Color(0xFF140F1C), Color(0xFF3A2434), Color(0xFF8C5238)];
@@ -93,6 +94,14 @@ abstract final class SceneColors {
   static const tentDoorDark = Color(0xFF0A211B);
   static const tentGuys = Color(0x80F8E7C9); // cream at 50 %
   static const nameDark = Color(0xFFC3D3CA);
+
+  /// Its houses (their lit windows are the tents' door) and stars.
+  static const houseLit = Color(0xFF3A6E60);
+  static const houseDark = Color(0xFF1B4A3E);
+  static const roofDark = Color(0xFF0E2F27);
+  static const windowDark = Color(0xFF0B261F);
+  static const starDim = Color(0xFF7FA39A);
+  static const starLine = Color(0x99F8E7C9); // cream at 60 %
 
   static const glass = Color(0xFF103026);
   static const glassEdge = Color(0x29F8E7C9); // cream at 16 %

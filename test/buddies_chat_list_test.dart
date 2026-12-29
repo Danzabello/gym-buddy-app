@@ -622,7 +622,7 @@ void main() {
       await t.pumpAndSettle();
       final scene = t.widget<BuddyScene>(find.byType(BuddyScene));
       expect(scene.stage, BuddyStage.none);
-      expect(scene.tents, [(name: '', lit: c.avatarRing, onBreak: false)]);
+      expect(scene.buddies, [(name: '', lit: c.avatarRing, onBreak: false)]);
       expect(find.byType(BuddiesHeadline), findsNothing);
       expect(_labels(t), [
         'Buddies',

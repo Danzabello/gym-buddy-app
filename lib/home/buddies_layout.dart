@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../services/team_streak_service.dart' show TeamStreak;
 import '../theme/app_theme.dart';
+import 'buddies_preview.dart';
+import 'buddy_painter.dart';
 import 'buddy_scene.dart';
 import 'buddy_scene_logic.dart';
 import 'dashboard_clock.dart';
 import 'scene_colors.dart';
-
-/// How many tents there is room for before the village.
-const _campTents = 15;
 
 /// The Buddies tab: the scene behind everything, the header and the headline
 /// on it, and the midnight panel with the list (dev/buddies_mountain_spec.md).
@@ -29,6 +28,7 @@ class BuddiesLayout extends StatelessWidget {
     required this.ringColors,
     required this.myId,
     this.clock = DateTime.now,
+    this.preview = kBuddiesPreview,
   });
 
   final Widget header;
@@ -49,13 +49,18 @@ class BuddiesLayout extends StatelessWidget {
   final Map<String, Color> ringColors; // by user id
   final String? myId;
   final Clock clock;
+  final bool preview;
 
   /// The panel's top on the owner's phone (376 wide), in scene units: it goes
   /// with the width as the scene does, so the names always clear it.
   static const _panelTop = 446 * 412 / 376;
 
-  /// The highest a tent reaches, in scene units.
-  static const _tentsTop = 330.0;
+  /// The highest a tent, a house or a star reaches, in scene units.
+  static double _topOf(BuddyStage stage) => switch (stage) {
+        BuddyStage.none || BuddyStage.few || BuddyStage.camp => 330,
+        BuddyStage.village => 320,
+        BuddyStage.stars || BuddyStage.milkyWay => 287,
+      };
 
   /// A short or wide screen covers some of the scene to keep this much list.
   static const _minPanel = 200.0;
@@ -79,25 +84,40 @@ class BuddiesLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ringDefault = AppColors.of(context).avatarRing;
-    final buddies = namedBuddies([for (final f in friends) _factsOf(f)], limit: _campTents);
-    final stage = loading ? BuddyStage.few : BuddyStage.of(friends.length);
-    final tents = <SceneTent>[
+    final all = [for (final f in friends) _factsOf(f)];
+    final named = namedBuddies(all);
+    final first = {for (final b in named) b.id};
+    // Everybody else in a fixed order, so that no message and no streak moves
+    // a house or a star.
+    final rest = [for (final b in all) if (!first.contains(b.id)) b]..sort((a, b) => a.id.compareTo(b.id));
+    final buddies = <SceneBuddy>[
       if (!loading && friends.isEmpty)
         (name: '', lit: ringColors[myId] ?? ringDefault, onBreak: false),
-      for (final b in buddies)
+      for (final b in named.followedBy(rest))
         (
           name: b.name,
           lit: inToday.contains(b.id) ? ringColors[b.id] ?? ringDefault : null,
           onBreak: _resting(b.id),
         ),
     ];
-    final count = friends.where((f) => inToday.contains(f['id'])).length;
+    if (!preview) return _page(context, buddies, friends.length);
+    return BuddiesPreview(
+      builder: (context, madeUp, title, next) =>
+          _page(context, madeUp ?? buddies, madeUp?.length ?? friends.length, title: title, onTap: next),
+    );
+  }
+
+  /// [title] and [onTap] are for the preview only.
+  Widget _page(BuildContext context, List<SceneBuddy> buddies, int total, {String? title, VoidCallback? onTap}) {
+    final waiting = loading && total == 0;
+    final stage = waiting ? BuddyStage.few : BuddyStage.of(total);
+    final count = total == 0 ? 0 : buddies.where((b) => b.lit != null).length;
 
     return Scaffold(
       body: LayoutBuilder(builder: (context, screen) {
         final k = screen.maxWidth / 412;
         return Stack(fit: StackFit.expand, children: [
-          BuddyScene(stage: stage, tents: tents, clock: clock),
+          BuddyScene(stage: stage, buddies: buddies, clock: clock),
           SafeArea(
             bottom: false,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -107,7 +127,7 @@ class BuddiesLayout extends StatelessWidget {
                   // From here down everything is measured from under the header.
                   final under = screen.maxHeight - box.maxHeight;
                   final top = math.max(0.0, math.min(_panelTop * k - under, box.maxHeight - _minPanel));
-                  final room = math.max(0.0, math.min(_tentsTop * k - under, top));
+                  final room = math.max(0.0, math.min(_topOf(stage) * k - under, top));
                   return Stack(children: [
                     Positioned(
                       left: _side,
@@ -117,19 +137,28 @@ class BuddiesLayout extends StatelessWidget {
                       child: Semantics(
                         container: true,
                         excludeSemantics: true,
-                        label: loading
-                            ? 'Loading your buddies.'
-                            : friends.isEmpty
-                                ? 'Your tent is lit. The empty one beside it is for your buddy.'
-                                : _spoken(count, buddies.take(5)),
+                        button: onTap != null,
+                        onTap: onTap,
+                        label: [
+                          ?title,
+                          waiting
+                              ? 'Loading your buddies.'
+                              : total == 0
+                                  ? 'Your tent is lit. The empty one beside it is for your buddy.'
+                                  : _spoken(count, total, buddies.take(5)),
+                        ].join('. '),
                         // A phone on its side has no room for it; it is still read out.
-                        child: loading || friends.isEmpty || room < 40
+                        child: (title == null && total == 0) || room < 40
                             ? const SizedBox.expand()
                             : Align(
                                 alignment: Alignment.topLeft,
                                 child: SizedBox(
                                   height: room,
-                                  child: BuddiesHeadline(count: count, total: friends.length),
+                                  child: GestureDetector(
+                                    onTap: onTap,
+                                    child: BuddiesHeadline(
+                                        count: count, total: total, title: title ?? 'Your buddies today'),
+                                  ),
                                 ),
                               ),
                       ),
@@ -153,19 +182,20 @@ class BuddiesLayout extends StatelessWidget {
 
   bool _resting(String id) => onBreak.contains(id) && !inToday.contains(id);
 
-  String _spoken(int count, Iterable<BuddyFacts> named) => [
-        '$count of ${friends.length} ${friends.length == 1 ? 'buddy is' : 'buddies are'} in today.',
+  static String _spoken(int count, int total, Iterable<SceneBuddy> named) => [
+        '$count of $total ${total == 1 ? 'buddy is' : 'buddies are'} in today.',
         for (final b in named)
-          '${b.name} is ${inToday.contains(b.id) ? 'in' : _resting(b.id) ? 'on a break today' : 'not in yet'}.',
+          '${b.name} is ${b.lit != null ? 'in' : b.onBreak ? 'on a break today' : 'not in yet'}.',
       ].join(' ');
 }
 
 /// "Your buddies today", and under it how many of them are in. What does not
 /// fit (very large text, a short screen) is drawn smaller, as on Home.
 class BuddiesHeadline extends StatelessWidget {
-  const BuddiesHeadline({super.key, required this.count, required this.total});
+  const BuddiesHeadline({super.key, required this.count, required this.total, required this.title});
 
   final int count, total;
+  final String title;
 
   static const _soft = TextStyle(
     color: SceneColors.softText,
@@ -181,7 +211,7 @@ class BuddiesHeadline extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // The number starts 30 below the first line at normal text size.
-            Text('Your buddies today', style: _soft.copyWith(fontSize: 16, height: 30 / 16)),
+            Text(title, style: _soft.copyWith(fontSize: 16, height: 30 / 16)),
             Text.rich(TextSpan(children: [
               TextSpan(
                 text: '$count',
