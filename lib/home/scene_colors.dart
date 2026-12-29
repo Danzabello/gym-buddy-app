@@ -64,6 +64,11 @@ abstract final class SceneColors {
   static const sheet = Color(0xFF113229);
   static const sheetEdge = Color(0x66F8E7C9); // cream at 40 %
 
+  /// The two boxes, and Coach Max's speech bubble over the dimmed page.
+  static const inviteEdge = Color(0xFFFBBF24);
+  static const bubble = Color(0xFF1B5546);
+  static const veil = Color(0x80030A08); // 50 %
+
   static const glass = Color(0xFF103026);
   static const glassEdge = Color(0x29F8E7C9); // cream at 16 %
   static const glassShine = Color(0x24FFFFFF); // white at 14 %

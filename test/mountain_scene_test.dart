@@ -299,7 +299,7 @@ void main() {
       await close(t);
     });
 
-    testWidgets('360 wide: the calendar, the workout and the tip are glass cards, and fit', (t) async {
+    testWidgets('360 wide: the calendar and the two boxes are glass cards, and fit', (t) async {
       await open(t, sam: [_me], size: const Size(360, 800));
       expect(find.byType(GlassCard, skipOffstage: false), findsNWidgets(3));
       expect(t.takeException(), isNull);

@@ -286,7 +286,7 @@ void main() {
   // The page's own wiring, read from the source because the page cannot be
   // pumped. A tripwire, not a proof: every line that names the tick must be
   // one of these four, so the minute timer only fires it and it is only ever
-  // handed to the four ClockParts. A page-level listener on it fails here.
+  // handed to the ClockParts. A page-level listener on it fails here.
   // The timer also runs the midnight check, which never calls setState: it
   // only starts a load once the date has changed. And the auto check-in poke,
   // a no-op unless a session's sheet is due (once per session), which then
@@ -304,10 +304,10 @@ void main() {
       '_minute.dispose();',
       'tick: _minute,',
     });
-    expect(lines.where((l) => l == 'tick: _minute,').length, 3,
-        reason: 'calendar, tip, nameplate');
+    expect(lines.where((l) => l == 'tick: _minute,').length, 2,
+        reason: 'calendar, nameplate');
     expect(lines.where((l) => l == '_minute.value++;').length, 2);
-    expect(lines.length, 7);
+    expect(lines.length, 6);
 
     final timer = RegExp(
         r'_countdownTimer = Timer\.periodic\(const Duration\(minutes: 1\), \(_\) \{\s*'

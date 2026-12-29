@@ -39,7 +39,7 @@ The header's own box ends at 145 and the nav bar starts at 749 on that screen (m
    Nameplate: 36 high pill over the bottom edge of the ring, 14 below it. Name in 16 bold, one line, cut with "…", at most 280 wide. A tick when the buddy is in. A small shield instead of the tick when the buddy is on a break. Coach Max shows his AI tag. Nickname wins over name.
    Time left after the name, for example "Smoke One · 3 h left", and minutes in the last hour. It shows while the streak is above 0 and one of the two still needs to check in today; someone on a break does not need to, and Coach Max never does. Only I am missing: down to my midnight. Only my buddy: to theirs. Both: the sooner one. It opens at 18:00 for whoever the countdown is for.
 4. Calendar card (glass) at 462, 128 high. See Calendar.
-5. Two glass boxes at 606, 56 high, 16 apart: workout on the left, Coach Max on the right.
+5. Two glass boxes at 606, 56 high, radius 20, 16 apart, 156 wide each: workout on the left, Coach Max on the right. See The two boxes.
 6. Check In at 678, 64 high, full width, radius 24, 24 bold. One of: "Check In" (orange), "Checked In" with a tick (green), "On a break" (glass, words only; a tap still starts a check-in, which ends the break). Never a second line, never a Nudge button.
 7. Nav bar as it is today.
 Update card (when it shows): a glass pill under the header at 145, 48 high, radius 16, "You have 2 more updates" and "View". The number moves down to 201 and the ring to 277, 160 across. The rest stays.
@@ -73,9 +73,16 @@ Logs: two round-ended lines 4.5 wide, 15,37 to 33,31.5 in 8A7460 and 33,37 to 15
 Smoke: M24 27C20.5 23.5 27.5 21 24 17C21.5 14 25 12 24 9, D6E5DC at 55 %, 2.2 wide
 
 ## The two boxes
+Sizes of 29 Dec 2026, for 376 x 835 like the Layout.
+Both: top 606, 56 high, radius 20, left edge 24, 16 apart. Normally 156 wide each.
 Workout, same order of importance as today: active workout, invite, planned, nothing. Small line on top (time or who), bold line below.
-Invite: gold border, a cross and a cream tick button, and the box grows to 276 wide while Coach Max's box shrinks to 72 with only his face. Nothing planned: "No invites today" and a plus, dashed border.
-Coach Max: face, "Coach Max · AI", "Today's tip". Tap: he crouches, jumps out of the box, and the box grows into a speech bubble (364 x 144, at 452) with the tip appearing word by word while his mouth moves. Tap again to close. The AI tag is always visible.
+Active: the planned look, "In progress" over the type.
+Invite: gold border, a cross and a cream tick button. The box is 240 wide, and Coach Max's box is 72 with only his face and the small AI tag on it. An invite its sender cancelled does not show.
+Nothing planned: "No invites today" over "Plan workout", each on one line, a plus icon, dashed border. When today's workouts are not known: "Couldn't load" instead of "No invites today".
+Lines: 12 from the box's sides, 8 between icon and text. A line that does not fit shrinks, to 80 % at most, then it is cut with "…". "invites you" is never cut. System text above 115 %: the two boxes go below each other at full width and grow with their text.
+Coach Max: face, "Coach Max · AI", "Today's tip". Tap: he crouches, jumps out of the box, and the box grows into a speech bubble with the tip appearing word by word while his mouth moves. A tap while he moves jumps to the end; the next tap, the cross or Back closes. Another tab, or anything that opens on top, closes it at once. The AI tag is always visible.
+Speech bubble: left 24, top 406, 328 x 144, growing upward for long tips. Tail 36 x 24 at left 84, top 549. Coach Max stands at left 16, top 546. The page behind dims, the nav bar too.
+The code places these from his box, never from the numbers: the bubble ends 56 above it, he starts 60 above it. On top of the bubble: "Coach Max · AI · " and the tip's category. It grows up to 8 below the status bar, then it scrolls inside.
 
 ## Your climb (sheet, 768 high, radius 32, opened from the header)
 Title "Your climb" (24), filter button, close button. A mountain with a flag at the top and a tent at the bottom.

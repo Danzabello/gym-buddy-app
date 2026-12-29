@@ -160,8 +160,8 @@ class DashboardPage extends StatefulWidget {
   /// The shell claimed a saved header seed with numbers (claimHeaderSeed).
   final bool headerSeeded;
 
-  /// The time the clock-dependent parts of the page are built from (the coach
-  /// tip, the calendar, the countdown on the nameplate).
+  /// The time the clock-dependent parts of the page are built from (the
+  /// calendar, the countdown on the nameplate), and that picks the coach tip.
   final Clock clock;
 
   @override
@@ -181,7 +181,7 @@ class _DashboardPageState extends State<DashboardPage>
   final TeamSyncService _teamSyncService = TeamSyncService();
   final BreakDayService _breakDayService = BreakDayService();
   final _once = RunOnce();
-  final _trayOnce = RunOnce();
+  final _boxOnce = RunOnce(); // the workout box's actions
   /// A favourite tapped but not yet reloaded, by streak id.
   final Map<String, bool> _favOverrides = {};
   // The custom sort tile closes the sort sheet. This State outlives the sheet,
@@ -204,6 +204,7 @@ class _DashboardPageState extends State<DashboardPage>
   Map<String, bool> _buddyOnBreakToday = {}; // buddy id -> on break in THEIR local today
   List<TeamStreak> _allStreaks = [];
   List<Map<String, dynamic>> _todaysWorkouts = [];
+  bool _workoutsLoaded = false;     // false: today's workouts are not known
   bool _hasCheckedInToday = false;
   /// Equipped `ring_color` shop item per team member (userId → color),
   /// covering every visible buddy plus the signed-in user. A member absent
@@ -632,7 +633,7 @@ class _DashboardPageState extends State<DashboardPage>
   @override
   void dispose() {
     _once.dispose();
-    _trayOnce.dispose();
+    _boxOnce.dispose();
     _sortCustomLatch.dispose();
     _carouselController.dispose();
     _carouselEntranceController.dispose();
@@ -866,8 +867,10 @@ class _DashboardPageState extends State<DashboardPage>
           select: _dayOf,
           builder: (_, now) => _buildCalendar(focused, _dayOf(now)),
         ),
-        // The two boxes come here (step 5).
-        const SizedBox(height: 16 + 56 + 16),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+          child: _buildBoxes(),
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: CheckInButton(
@@ -879,18 +882,6 @@ class _DashboardPageState extends State<DashboardPage>
           ),
         ),
         const SizedBox(height: 7),
-        // Under the fold until the two boxes replace them (step 5).
-        const SizedBox(height: 16),
-        _buildTrayWorkout(),
-        const SizedBox(height: 16),
-        ClockPart(
-          tick: _minute,
-          clock: widget.clock,
-          select: (now) => CoachTipRotation.session.indexAt(now, coachTips.length),
-          builder: (_, now) => _buildTrayCoachTip(
-              coachTips[CoachTipRotation.session.indexAt(now, coachTips.length)]),
-        ),
-        const SizedBox(height: 24),
       ],
     );
   }
@@ -911,6 +902,43 @@ class _DashboardPageState extends State<DashboardPage>
       breaksLeft: breaksLeft(goal: _weeklyBreakGoal, today: today, days: days),
       onBreaks: _showTakeBreakDialog,
     );
+  }
+
+  /// Today's workout and Coach Max, side by side. With large system text
+  /// (above 115 %) one below the other, where their lines have room.
+  Widget _buildBoxes() {
+    final (:state, :workout) =
+        todaysWorkoutBox(_todaysWorkouts, _supabase.auth.currentUser?.id);
+    final stacked = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.15 + .01;
+    final invite = state == WorkoutBoxState.invite && !stacked;
+    final box = WorkoutBox(
+      state: state,
+      workout: workout,
+      loaded: _workoutsLoaded,
+      now: widget.clock(),
+      onContinue: () => _boxOnce.run(_checkIn),
+      onAnswer: ({required accept}) =>
+          _boxOnce.run(() => _answerInviteDash(workout!['id'], accept: accept)),
+      onView: () => _boxOnce.run(
+          () => context.findAncestorStateOfType<_HomeScreenState>()?._onTabChanged(0)),
+      onPlan: () => _boxOnce.run(_showQuickCreateWorkoutDialog),
+    );
+    final coach = CoachBox(
+      faceOnly: invite,
+      tip: () =>
+          coachTips[CoachTipRotation.session.indexAt(widget.clock(), coachTips.length)],
+    );
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [box, const SizedBox(height: 16), coach],
+      );
+    }
+    return Row(children: [
+      Expanded(child: box),
+      const SizedBox(width: 16),
+      invite ? SizedBox(width: 72, child: coach) : Expanded(child: coach),
+    ]);
   }
 
   /// Mirrors [AppColors.actionGradient]'s formula for the non-orange tokens, so
@@ -1153,382 +1181,6 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   static DateTime _dayOf(DateTime now) => DateTime(now.year, now.month, now.day);
-
-  /// The clay slab every tray card sits on. One shell, so the three card types
-  /// can't drift apart in radius, shadow or padding. [glass] is the same card
-  /// inside the info tray, where the ink is [nightColors] on every skin.
-  Widget _clayTraySlab({
-    required Widget child,
-    EdgeInsets? padding,
-    bool glass = false,
-  }) {
-    padding ??= const EdgeInsets.fromLTRB(16, 12, 16, 12);
-    if (glass) {
-      return GlassCard(
-        margin: const EdgeInsets.symmetric(horizontal: 24),
-        padding: padding,
-        child: child,
-      );
-    }
-    final c = AppColors.of(context);
-    return Container(
-      // 26 (not 20) so clayShadow()'s ~20px reach (offset 6 + blur 14 on the
-      // dark side) doesn't bleed all the way to the screen edge — more
-      // visible now the Scaffold sits on the true accent background instead
-      // of the closer-toned clayBg.
-      margin: const EdgeInsets.symmetric(horizontal: 26),
-      padding: padding,
-      decoration: BoxDecoration(
-        color: c.claySurface,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: c.clayShadow(),
-      ),
-      child: child,
-    );
-  }
-
-  /// Shared [icon] · [label]/[title] · optional [trailing] row used by every
-  /// state of the workout tray card.
-  Widget _trayRow({
-    required Widget leading,
-    required String label,
-    required String title,
-    Color? titleColor,
-    Widget? trailing,
-  }) {
-    final c = nightColors;
-    return _clayTraySlab(
-      glass: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              leading,
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: c.inkMuted,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: titleColor ?? c.readableForeground(c.claySurface),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[const SizedBox(width: 10), trailing],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// A round clay disc holding an [Icon], tinted by [role].
-  Widget _trayIconGlyph(IconData icon, {Color? role}) {
-    final c = AppColors.of(context);
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: role != null
-              ? _grad(role)
-              : [c.claySurfaceLight, c.claySurface],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Center(
-        child: Icon(
-          icon,
-          size: 18,
-          color: c.readableForeground(role ?? c.claySurface),
-        ),
-      ),
-    );
-  }
-
-  /// A small raised clay action pill.
-  Widget _trayAction(String text, Color role, FutureOr<void> Function() onTap) {
-    final c = nightColors;
-    return GestureDetector(
-      onTap: () => _trayOnce.run(onTap),
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: _grad(role),
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: c.clayShadow(),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: c.readableForeground(role),
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _trayIconAction(IconData icon, Color role, FutureOr<void> Function() onTap) {
-    final c = nightColors;
-    return GestureDetector(
-      onTap: () => _trayOnce.run(onTap),
-      child: Container(
-        padding: const EdgeInsets.all(9),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            colors: _grad(role),
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: c.clayShadow(),
-        ),
-        child: Icon(icon, color: c.readableForeground(role), size: 16),
-      ),
-    );
-  }
-
-  Widget _buildTrayWorkout() {
-    final c = nightColors;
-    // AppColors carries no "danger" token, so read it off the palette.
-    final danger = AccentPalette.emeraldInk.statusDanger;
-    final currentUserId = _supabase.auth.currentUser?.id;
-
-    // ── Priority 1: Active workout (in_progress) ──
-    final activeWorkout = _todaysWorkouts.firstWhere(
-      // Skip a workout whose MY side is cancelled (same rule as get_workout_card).
-      (w) => w['status'] == 'in_progress' &&
-          !((w['user_id'] == currentUserId ? w['creator_cancelled'] : w['buddy_cancelled']) ?? false),
-      orElse: () => {},
-    );
-    if (activeWorkout.isNotEmpty) {
-      return _trayRow(
-        leading: _trayIconGlyph(Icons.fitness_center_rounded, role: c.streakOrange),
-        label: 'ACTIVE WORKOUT',
-        title: activeWorkout['workout_type'] ?? 'Workout',
-        titleColor: c.streakOrange,
-        trailing: _trayAction('Continue', c.streakOrange, () => _checkIn()),
-      );
-    }
-
-    // ── Priority 2: Pending invite ──
-    final pendingInvite = _todaysWorkouts.firstWhere(
-      (w) => w['buddy_id'] == currentUserId && w['buddy_status'] == 'pending',
-      orElse: () => {},
-    );
-    if (pendingInvite.isNotEmpty) {
-      final creator = pendingInvite['creator'];
-      final creatorName = creator?['display_name'] ?? 'Someone';
-      return _trayRow(
-        leading: _trayIconGlyph(Icons.mail_rounded, role: c.info),
-        label: 'WORKOUT INVITE',
-        title: '$creatorName invited you!',
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _trayIconAction(Icons.check, c.success,
-                () => _answerInviteDash(pendingInvite['id'], accept: true)),
-            const SizedBox(width: 8),
-            _trayIconAction(Icons.close, danger,
-                () => _answerInviteDash(pendingInvite['id'], accept: false)),
-          ],
-        ),
-      );
-    }
-
-    // ── Priority 4: Scheduled workout ──
-    final scheduled = _todaysWorkouts.firstWhere(
-      (w) => w['status'] == 'scheduled',
-      orElse: () => {},
-    );
-    if (scheduled.isNotEmpty) {
-      return _buildTodayWorkoutCard(
-        title: scheduled['workout_type'] ?? 'Workout',
-        subtitle: scheduled['workout_time'],
-        trailing: _trayAction('View', c.info, () {
-          final homeState = context.findAncestorStateOfType<_HomeScreenState>();
-          homeState?._onTabChanged(0);
-        }),
-      );
-    }
-
-    // ── Priority 5: Nothing ──
-    return _buildTodayWorkoutCard(
-      title: 'No workout scheduled',
-      trailing: _trayAction('+ Add', c.info, _showQuickCreateWorkoutDialog),
-    );
-  }
-
-  /// Vector-icon, vertically-centered variant of the "TODAY'S WORKOUT" tray
-  /// card. Bespoke rather than a _trayRow call: this one
-  /// always needs the centering/dots-clearance treatment, so it's baked in
-  /// directly rather than threading the flag through.
-  Widget _buildTodayWorkoutCard({
-    required String title,
-    String? subtitle,
-    required Widget trailing,
-  }) {
-    final c = nightColors;
-    return _clayTraySlab(
-      glass: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            children: [
-              _trayIconGlyph(Icons.calendar_today_rounded),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "TODAY'S WORKOUT",
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: c.inkMuted,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: c.readableForeground(c.claySurface),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (subtitle != null)
-                      Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 11, color: c.inkMuted),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              trailing,
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTrayCoachTip(Map<String, dynamic> tip) {
-    final c = nightColors;
-    return _clayTraySlab(
-      glass: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: coachMaxCircleDecoration(context)
-                        .copyWith(boxShadow: c.clayShadow()),
-                    foregroundDecoration: coachMaxRingDecoration(context, 36),
-                    child: const ClipOval(
-                      child: AnimatedCoachMax(size: 36),
-                    ),
-                  ),
-                  // 🤖 AI disclosure on the avatar, alongside the category pill.
-                  const Positioned(
-                    bottom: -2,
-                    right: -8,
-                    child: AiCornerBadge(scale: 0.85),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 14),
-              Text(
-                'Coach Max',
-                style: TextStyle(
-                  color: c.readableForeground(c.claySurface),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: _grad(c.info),
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(999),
-                    boxShadow: c.clayShadow(),
-                  ),
-                  child: Text(
-                    tip['category'],
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: c.readableForeground(c.info),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            tip['tip'],
-            style: TextStyle(color: c.inkMuted, fontSize: 12.5, height: 1.32),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _starBadge(TeamStreak streak) => _FavStarBadge(
         key: ValueKey('fav_star_${streak.id}'),
@@ -2033,6 +1685,7 @@ class _DashboardPageState extends State<DashboardPage>
       }
       _hasCheckedInToday     = today(hasCheckedIn, _hasCheckedInToday, false);
       _todaysWorkouts        = today(todaysWorkouts, _todaysWorkouts, <Map<String, dynamic>>[]);
+      _workoutsLoaded        = todaysWorkouts != null || (keepToday && _workoutsLoaded);
       _isLoading             = false;
       _loadedFresh           = true;
       _todayShownAt          = now;
@@ -2148,6 +1801,7 @@ class _DashboardPageState extends State<DashboardPage>
       }
       _hasCheckedInToday = saved.hasCheckedIn ?? _hasCheckedInToday;
       _todaysWorkouts = saved.workouts ?? _todaysWorkouts;
+      _workoutsLoaded = saved.workouts != null || _workoutsLoaded;
       _customStreakOrder = saved.customOrder ?? _customStreakOrder;
       _todayShownAt = DateTime.now(); // read with sameDay: today's
       _isLoading = false;
@@ -2487,11 +2141,34 @@ class _DashboardPageState extends State<DashboardPage>
     final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-      child: _clayTraySlab(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 26),
         padding: const EdgeInsets.all(36),
+        decoration: BoxDecoration(
+          color: c.claySurface,
+          borderRadius: BorderRadius.circular(26),
+          boxShadow: c.clayShadow(),
+        ),
         child: Column(
           children: [
-            _trayIconGlyph(Icons.local_fire_department_rounded),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  colors: [c.claySurfaceLight, c.claySurface],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: c.clayShadow(),
+              ),
+              child: Icon(
+                Icons.local_fire_department_rounded,
+                size: 18,
+                color: c.readableForeground(c.claySurface),
+              ),
+            ),
             const SizedBox(height: 18),
             Text(
               'No active streaks yet',
@@ -2584,7 +2261,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// Accept/decline from the tray go through the same server RPCs as the
+  /// Accept/decline from the workout box go through the same server RPCs as the
   /// Workout Schedule card. An overlap is decided there, not here.
   Future<void> _answerInviteDash(String workoutId, {required bool accept}) async {
     final svc = HandshakeService();

@@ -1,11 +1,12 @@
 import 'dart:math' as math;
-import 'dart:ui' show PathMetric, lerpDouble;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
 import '../widgets/ai_disclosure_tag.dart';
 import '../widgets/user_avatar.dart';
 import 'checkin_ring.dart';
+import 'glass_card.dart';
 import 'scene_colors.dart';
 
 /// The ring's size and the gaps round it, for a screen [width] wide with
@@ -268,18 +269,9 @@ class _DashedCircle extends CustomPainter {
   const _DashedCircle();
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..color = SceneColors.dashedLine;
-    final PathMetric edge =
-        (Path()..addOval((Offset.zero & size).deflate(1))).computeMetrics().single;
-    final step = edge.length / (edge.length / 12).round();
-    for (var at = 0.0; at < edge.length - 1; at += step) {
-      canvas.drawPath(edge.extractPath(at, at + step / 2), paint);
-    }
-  }
+  void paint(Canvas canvas, Size size) => drawDashes(
+      canvas, Path()..addOval((Offset.zero & size).deflate(1)),
+      color: SceneColors.dashedLine, width: 2);
 
   @override
   bool shouldRepaint(_DashedCircle old) => false;

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:gym_buddy_app/home/buddy_wheel.dart';
 import 'package:gym_buddy_app/home/check_in_button.dart';
 import 'package:gym_buddy_app/home/checkin_ring.dart';
+import 'package:gym_buddy_app/home/coach_box.dart';
 import 'package:gym_buddy_app/home/dashboard_clock.dart';
 import 'package:gym_buddy_app/home/glass_card.dart';
 import 'package:gym_buddy_app/home/name_plate.dart';
@@ -11,6 +12,7 @@ import 'package:gym_buddy_app/home/scene_colors.dart';
 import 'package:gym_buddy_app/home/streak_number.dart';
 import 'package:gym_buddy_app/home/home_symbols.dart';
 import 'package:gym_buddy_app/home/week_calendar.dart';
+import 'package:gym_buddy_app/home/workout_box.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/services/nickname_service.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
@@ -18,9 +20,11 @@ import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/utils/app_dates.dart';
 import 'package:gym_buddy_app/widgets/ai_disclosure_tag.dart';
 import 'package:gym_buddy_app/widgets/app_header.dart';
+import 'package:gym_buddy_app/widgets/avatars/animated_coach_max.dart';
 import 'package:gym_buddy_app/widgets/buddy_profile_sheet.dart';
 import 'package:gym_buddy_app/widgets/header_motion.dart';
 import 'package:gym_buddy_app/widgets/live_event_toast.dart';
+import 'package:gym_buddy_app/widgets/schedule_workout_sheet.dart';
 import 'package:gym_buddy_app/widgets/workout_selection_modal.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -151,6 +155,7 @@ void main() {
     late Set<String> breakDates;
     late Set<String> failing;
     late bool declared;
+    late List<Map<String, dynamic>> workouts;
 
     setUp(() {
       now = DateTime.utc(2026, 12, 29, 12);
@@ -164,11 +169,13 @@ void main() {
       breakDates = {};
       failing = {};
       declared = true;
+      workouts = [];
       FakeSupabaseInstance.calls.clear();
       FakeSupabaseInstance.reply = (req) => switch (req.url.pathSegments.last) {
             final t when failing.contains(t) => http.Response('{"message":"no"}', 400, request: req),
             'declare_break_day' => {'success': declared},
             'get_user_streaks' => teams,
+            'workouts' => workouts,
             'get_my_profile' => {
                 'preferred_streak_sort': null,
                 'current_weekly_goal': 2,
@@ -619,6 +626,110 @@ void main() {
       await settle(t);
       expect(FakeSupabaseInstance.targets.where((c) => c == 'get_pending_notice').length, asked + 1);
       expect(find.text('View').hitTestable(), findsNothing);
+      await close(t);
+    });
+
+    Map<String, dynamic> workout({String status = 'scheduled', String? buddyStatus}) => {
+          'id': 'w1',
+          'user_id': buddyStatus == null ? _me : 'sam',
+          'buddy_id': buddyStatus == null ? null : _me,
+          'buddy_status': buddyStatus,
+          'status': status,
+          'workout_type': 'Upper Body',
+          'workout_time': '18:00:00',
+          'planned_at': DateTime(2026, 12, 29, 18).toUtc().toIso8601String(),
+          'creator': {'display_name': _spaced},
+        };
+    int asked(String call) => FakeSupabaseInstance.targets.where((c) => c == call).length;
+
+    testWidgets('the two boxes: in their place, and the first with nothing planned', (t) async {
+      await open(t);
+      expect(t.getRect(find.byType(WorkoutBox)), const Rect.fromLTWH(24, 606, 156, 56));
+      expect(t.getRect(find.byType(CoachBox)), const Rect.fromLTWH(196, 606, 156, 56));
+      expect(find.text('No invites today'), findsOneWidget);
+      await t.tap(find.text('Plan workout'));
+      await settle(t, 5);
+      expect(find.byType(ScheduleWorkoutSheet), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('an invite takes the room, and Coach Max keeps his face and tag', (t) async {
+      workouts = [workout(buddyStatus: 'pending')];
+      await open(t);
+      expect(t.getRect(find.byType(WorkoutBox)), const Rect.fromLTWH(24, 606, 240, 56));
+      expect(t.getRect(find.byType(CoachBox)), const Rect.fromLTWH(280, 606, 72, 56));
+      expect(find.descendant(of: find.byType(CoachBox), matching: find.byType(AiCornerBadge)),
+          findsOneWidget);
+      expect(t.getRect(find.descendant(of: find.byType(CoachBox), matching: find.byType(AnimatedCoachMax))),
+          const Rect.fromLTWH(296, 614, 40, 40));
+      expect(find.text("Today's tip"), findsNothing);
+      await close(t);
+    });
+
+    for (final (label, call, done) in [
+      ('Accept', 'accept_workout_invite', 'Workout invitation accepted'),
+      ('Decline', 'decline_workout_invite', 'Workout invitation declined'),
+    ]) {
+      testWidgets('$label: asks the server once for two taps, says so, and loads again', (t) async {
+        workouts = [workout(buddyStatus: 'pending')];
+        final other = FakeSupabaseInstance.reply;
+        FakeSupabaseInstance.reply = (req) =>
+            req.url.pathSegments.last == call ? {'state': 'closed'} : other(req);
+        await open(t);
+        final before = asked(call);
+        workouts = [];
+        await t.tap(find.bySemanticsLabel(label));
+        await t.tap(find.bySemanticsLabel(label));
+        await settle(t);
+        expect(asked(call), before + 1);
+        expect(find.text(done), findsOneWidget);
+        expect(find.text('No invites today'), findsOneWidget);
+        await close(t);
+      });
+    }
+
+    testWidgets('an invite the sender cancelled is gone', (t) async {
+      workouts = [workout(status: 'cancelled', buddyStatus: 'pending')];
+      await open(t);
+      expect(find.text('No invites today'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('workouts not loaded: it does not claim there are no invites', (t) async {
+      failing = {'workouts'};
+      await open(t);
+      expect(find.text('No invites today'), findsNothing);
+      expect(find.text("Couldn't load"), findsOneWidget);
+      expect(find.text('Plan workout'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('an active workout goes on with the check-in, as Continue did', (t) async {
+      workouts = [workout(status: 'in_progress')];
+      await open(t);
+      await t.tap(find.text('In progress'));
+      await t.pump();
+      expect(t.widget<CheckInButton>(find.byType(CheckInButton)).busy, isTrue);
+      await settle(t, 10);
+      await close(t);
+    });
+
+    testWidgets('while Coach Max talks the check-in sheet waits, and Check In does not start',
+        (t) async {
+      await open(t);
+      await t.tap(find.byType(CoachBox));
+      await settle(t, 40);
+      expect(find.bySemanticsLabel('Tip from Coach Max'), findsOneWidget);
+      expect(find.semantics.byLabel('Close'), findsOne);
+      expect(find.semantics.byLabel('Check In'), findsNothing, reason: 'a reader stays in the bubble');
+      // What the auto-open, the plan dialog and the header's count ask.
+      expect(ModalRoute.of(t.element(find.byType(StreakNumber)))!.isCurrent, isFalse);
+      await t.tapAt(const Offset(300, 725)); // Check In, under the bubble's layer
+      await settle(t, 6);
+      expect(find.bySemanticsLabel('Tip from Coach Max'), findsNothing);
+      expect(find.byType(WorkoutSelectionModal), findsNothing);
+      expect(find.semantics.byLabel('Check In'), findsOne);
+      expect(ModalRoute.of(t.element(find.byType(StreakNumber)))!.isCurrent, isTrue);
       await close(t);
     });
 

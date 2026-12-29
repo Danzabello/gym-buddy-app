@@ -1,4 +1,4 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, PathMetric;
 
 import 'package:flutter/material.dart';
 
@@ -22,6 +22,8 @@ class GlassCard extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.margin = EdgeInsets.zero,
     this.radius = const BorderRadius.all(Radius.circular(24)),
+    this.edge = SceneColors.glassEdge,
+    this.dashed = false,
     this.blur = kGlassBlur,
   });
 
@@ -29,6 +31,9 @@ class GlassCard extends StatelessWidget {
   final EdgeInsets padding;
   final EdgeInsets margin;
   final BorderRadius radius;
+  /// The rim's colour, and whether it is dashed.
+  final Color edge;
+  final bool dashed;
   final bool blur;
 
   @override
@@ -43,8 +48,8 @@ class GlassCard extends StatelessWidget {
     return Padding(
       padding: margin,
       child: CustomPaint(
-        painter: _GlassShadow(radius),
-        foregroundPainter: _GlassEdge(radius),
+        painter: GlassShadow(radius),
+        foregroundPainter: GlassEdge(radius, color: edge, dashed: dashed),
         child: blur
             ? ClipRRect(
                 borderRadius: radius,
@@ -61,8 +66,8 @@ class GlassCard extends StatelessWidget {
 
 /// 0 8 24. Only outside the card: a BoxShadow also fills the space under it,
 /// which would darken the glass.
-class _GlassShadow extends CustomPainter {
-  const _GlassShadow(this.radius);
+class GlassShadow extends CustomPainter {
+  const GlassShadow(this.radius);
 
   final BorderRadius radius;
 
@@ -85,31 +90,50 @@ class _GlassShadow extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GlassShadow old) => old.radius != radius;
+  bool shouldRepaint(GlassShadow old) => old.radius != radius;
 }
 
 /// The 1 px rim, and the bright line just inside its top.
-class _GlassEdge extends CustomPainter {
-  const _GlassEdge(this.radius);
+class GlassEdge extends CustomPainter {
+  const GlassEdge(this.radius, {this.color = SceneColors.glassEdge, this.dashed = false});
 
   final BorderRadius radius;
+  final Color color;
+  final bool dashed;
 
   @override
   void paint(Canvas canvas, Size size) {
     final card = radius.toRRect(Offset.zero & size);
     final inner = card.deflate(1);
-    canvas
-      ..drawDRRect(card, inner, Paint()..color = SceneColors.glassEdge)
-      ..drawPath(
-        Path.combine(
-          PathOperation.difference,
-          Path()..addRRect(inner),
-          Path()..addRRect(inner.shift(const Offset(0, 1))),
-        ),
-        Paint()..color = SceneColors.glassShine,
-      );
+    if (dashed) {
+      drawDashes(canvas, Path()..addRRect(card.deflate(0.5)), color: color, width: 1);
+    } else {
+      canvas.drawDRRect(card, inner, Paint()..color = color);
+    }
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRRect(inner),
+        Path()..addRRect(inner.shift(const Offset(0, 1))),
+      ),
+      Paint()..color = SceneColors.glassShine,
+    );
   }
 
   @override
-  bool shouldRepaint(_GlassEdge old) => old.radius != radius;
+  bool shouldRepaint(GlassEdge old) =>
+      old.radius != radius || old.color != color || old.dashed != dashed;
+}
+
+/// Draws the closed [path] in dashes and gaps of about 6 each.
+void drawDashes(Canvas canvas, Path path, {required Color color, required double width}) {
+  final paint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width
+    ..color = color;
+  final PathMetric edge = path.computeMetrics().single;
+  final step = edge.length / (edge.length / 12).round();
+  for (var at = 0.0; at < edge.length - 1; at += step) {
+    canvas.drawPath(edge.extractPath(at, at + step / 2), paint);
+  }
 }
