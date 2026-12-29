@@ -198,6 +198,11 @@ BEGIN
   BEGIN EXECUTE 'DELETE FROM public.notification_inbox'; n := 'no error';
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
   r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G12.9 anon DELETE notification_inbox -> ' || n);
+  -- G19.1 (20261229210000): the real _send_push (economy_suite stubs it) knows the recipient's break day. What it
+  -- sends is dev/hygiene/break_day_push_probe.sql. Fails until that migration is applied.
+  n := (SELECT (prosrc LIKE '%''coach_max_legend'')%' AND prosrc LIKE '%break_day_usage%' AND proacl::text = '{postgres=X/postgres,service_role=X/postgres}')::text
+        FROM pg_proc WHERE oid = 'public._send_push(uuid,text,jsonb,text,text,text,text,text,boolean,uuid)'::regprocedure);
+  r := r || (CASE WHEN n = 'true' THEN 'PASS ' ELSE 'FAIL ' END || 'G19.1 _send_push checks the break day, service_role only -> ' || coalesce(n, 'null'));
   -- G9.28 (20261215230000): anon has no access to invites.
   BEGIN EXECUTE 'SELECT count(*)::text FROM public.invites' INTO n;
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
