@@ -35,9 +35,14 @@ void main() {
       'flexed': '💪',
       'weightlifter': '🏋️',
       'runner': '🏃',
+      'alien': '👽',
+      'ninja': '🥷',
+      'phoenix': '🦅',
+      'unicorn': '🦄',
+      'dragon': '🐉',
     };
 
-    test('avatarEmoji gives each of the twelve ids its emoji', () {
+    test('avatarEmoji gives each of the seventeen ids its emoji', () {
       expected.forEach((id, emoji) => expect(avatarEmoji(id), emoji, reason: id));
     });
 

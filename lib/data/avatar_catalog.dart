@@ -84,7 +84,39 @@ const List<AvatarCatalogEntry> avatarCatalog = [
     color: Color(0xFF185FA5), borderColor: Color(0xFF5889B7), isStarter: false,
     unlockReq: '150 co-ops',
   ),
+  // Bought in the Shop: drawn wherever they are worn, listed only for owners
+  // (the wardrobe's Bought row). The starter and earnable lists leave them out.
+  AvatarCatalogEntry(
+    id: 'alien', emoji: '👽', name: 'Alien',
+    color: Color(0xFF0F6E56), borderColor: Color(0xFF108B6C), isStarter: false,
+    unlockReq: 'From the Shop',
+  ),
+  AvatarCatalogEntry(
+    id: 'ninja', emoji: '🥷', name: 'Ninja',
+    color: Color(0xFF185FA5), borderColor: Color(0xFF5889B7), isStarter: false,
+    unlockReq: 'From the Shop',
+  ),
+  AvatarCatalogEntry(
+    id: 'phoenix', emoji: '🦅', name: 'Phoenix',
+    color: Color(0xFFD85A30), borderColor: Color(0xFFC07010), isStarter: false,
+    unlockReq: 'From the Shop',
+  ),
+  AvatarCatalogEntry(
+    id: 'unicorn', emoji: '🦄', name: 'Unicorn',
+    color: Color(0xFF185FA5), borderColor: Color(0xFF5889B7), isStarter: false,
+    unlockReq: 'From the Shop',
+  ),
+  AvatarCatalogEntry(
+    id: 'dragon', emoji: '🐉', name: 'Dragon',
+    color: Color(0xFF0F6E56), borderColor: Color(0xFF108B6C), isStarter: false,
+    unlockReq: 'From the Shop',
+  ),
 ];
+
+/// The avatar id for a `shop_items.asset_id`: the bought ones carry an
+/// `avatar_` prefix there ('avatar_alien' is 'alien'), the earned ones none.
+String avatarIdForAsset(String assetId) =>
+    assetId.startsWith('avatar_') ? assetId.substring('avatar_'.length) : assetId;
 
 AvatarCatalogEntry avatarCatalogById(String id) =>
     avatarCatalog.firstWhere((a) => a.id == id, orElse: () => avatarCatalog.first);

@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:gym_buddy_app/utils/debug_logger.dart';
+import '../data/avatar_catalog.dart' show avatarIdForAsset;
 import 'economy_sync.dart';
 import 'package:gym_buddy_app/utils/query_ceilings.dart';
 import 'dashboard_refresh.dart';
@@ -263,6 +264,26 @@ class CoinService {
       return false;
     }
   }
+
+  /// Puts an owned [item] on: equipped on the server, which refuses an item
+  /// the caller does not own, and for an avatar also `avatar_id`, which is
+  /// what every screen draws. False when either write did not happen.
+  Future<bool> wearItem(ShopItem item) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || !await equipItem(itemId: item.id)) return false;
+    if (item.category != 'avatar') return true;
+    try {
+      await _supabase.from('user_profiles').update({
+        'avatar_id': avatarIdForAsset(item.assetId),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', userId);
+      markStale({AppTab.dashboard, AppTab.schedule, AppTab.profile});
+      return true;
+    } catch (e) {
+      if (kDebugMode) debugLog('❌ Error putting the avatar on: $e');
+      return false;
+    }
+  }
 }
 
 // ============================================================
@@ -284,6 +305,10 @@ class ShopItem {
   final String? unlockAchievementId;
   final String? unlockAchievementName;
 
+  /// The wardrobe tree's path for an avatar that is earned there ('level',
+  /// 'workout', ...); null for everything else.
+  final String? unlockPath;
+
   ShopItem({
     required this.id,
     required this.name,
@@ -298,7 +323,12 @@ class ShopItem {
     this.colorHex,
     this.unlockAchievementId,
     this.unlockAchievementName,
+    this.unlockPath,
   });
+
+  /// This item after a purchase or an equip, until the next load answers.
+  ShopItem marked({required bool owned, required bool equipped}) =>
+      ShopItem.fromSaved({...toSaved(), 'owned': owned, 'equipped': equipped});
 
   /// The saved copy's form (SavedCopy, class 'shop'), read back by [fromSaved].
   Map<String, dynamic> toSaved() => {
@@ -315,6 +345,7 @@ class ShopItem {
         'color_hex': colorHex,
         'unlock_achievement_id': unlockAchievementId,
         'unlock_achievement_name': unlockAchievementName,
+        'unlock_path': unlockPath,
       };
 
   factory ShopItem.fromSaved(Map<String, dynamic> m) => ShopItem(
@@ -331,6 +362,7 @@ class ShopItem {
         colorHex: m['color_hex'] as String?,
         unlockAchievementId: m['unlock_achievement_id'] as String?,
         unlockAchievementName: m['unlock_achievement_name'] as String?,
+        unlockPath: m['unlock_path'] as String?,
       );
 
   factory ShopItem.fromMap(Map<String, dynamic> map, bool isOwned, {bool isEquipped = false}) {
@@ -349,6 +381,7 @@ class ShopItem {
       unlockAchievementId: map['unlock_achievement_id'] as String?,
       unlockAchievementName:
           (map['achievements'] as Map<String, dynamic>?)?['name'] as String?,
+      unlockPath: map['unlock_path'] as String?,
     );
   }
 }

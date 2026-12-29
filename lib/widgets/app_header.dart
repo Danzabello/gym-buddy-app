@@ -17,6 +17,7 @@ class AppHeaderScope extends InheritedWidget {
     required this.avatarId,
     required this.onAvatarTap,
     required this.onCoinsTap,
+    this.onAvatarChanged,
     required super.child,
   });
 
@@ -24,6 +25,9 @@ class AppHeaderScope extends InheritedWidget {
   final ValueListenable<String?> avatarId;
   final VoidCallback onAvatarTap;
   final VoidCallback onCoinsTap;
+
+  /// Reads the header's avatar again, after a tab put another one on.
+  final VoidCallback? onAvatarChanged;
 
   static AppHeaderScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppHeaderScope>();
@@ -33,7 +37,8 @@ class AppHeaderScope extends InheritedWidget {
       motion != old.motion ||
       avatarId != old.avatarId ||
       onAvatarTap != old.onAvatarTap ||
-      onCoinsTap != old.onCoinsTap;
+      onCoinsTap != old.onCoinsTap ||
+      onAvatarChanged != old.onAvatarChanged;
 }
 
 /// Icon colour for the header. It sits directly on the page background, not a

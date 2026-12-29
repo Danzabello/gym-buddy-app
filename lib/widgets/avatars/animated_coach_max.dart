@@ -20,6 +20,25 @@ enum CoachMaxMood {
   worried,
 }
 
+/// Coach Max behind the Shop's counter: a green eyeshade and an orange bow tie,
+/// with the face the moment asks for.
+enum CoachMaxShop {
+  /// The mood's own face.
+  keeper,
+
+  /// A sale: gold euro eyes and an open mouth.
+  cash,
+
+  /// Too few coins: flat eyes and a flat mouth.
+  short,
+
+  /// Leaping for the button: two slanted lines for eyes, and a flat mouth.
+  determined,
+
+  /// Swallowing a coin: the mood's own eyes over an open mouth.
+  gulp,
+}
+
 /// Streak days that get the milestone flare (14 sparks and a gold ring) and
 /// the milestone headline on the celebration card.
 const kStreakFlameMilestones = {7, 30, 100};
@@ -173,6 +192,9 @@ class AnimatedCoachMax extends StatefulWidget {
   /// sparks and the gold ring.
   final bool streakMilestone;
 
+  /// Set only in the Shop. Null draws him as everywhere else.
+  final CoachMaxShop? shop;
+
   const AnimatedCoachMax({
     super.key,
     this.size = 80,
@@ -183,6 +205,7 @@ class AnimatedCoachMax extends StatefulWidget {
     this.streak,
     this.previousStreak,
     this.streakMilestone = false,
+    this.shop,
   });
 
   @override
@@ -256,6 +279,7 @@ class _AnimatedCoachMaxState extends State<AnimatedCoachMax>
                   previousStreak: _running ? widget.previousStreak : null,
                   still: !_running,
                   milestone: widget.streakMilestone,
+                  shop: widget.shop,
                   flameColours: c == null
                       ? null
                       : (
@@ -322,6 +346,9 @@ class _Ink {
   static const flameCore = Color(0xFFFDE68A);
   static const flameGlow = Color.fromRGBO(251, 146, 60, 0.38);
   static const flameGlowOff = Color.fromRGBO(251, 146, 60, 0);
+  static const shade = Color(0xFF16A34A); // the shopkeeper's eyeshade
+  static const shadeEdge = Color(0xFF14532D);
+  static const gold = Color(0xFFFFD54A); // euro eyes
 }
 
 class _CoachMaxPainter extends CustomPainter {
@@ -336,6 +363,7 @@ class _CoachMaxPainter extends CustomPainter {
     this.flameColours,
     this.still = false,
     this.milestone = false,
+    this.shop,
   });
 
   final double t; // seconds
@@ -355,6 +383,9 @@ class _CoachMaxPainter extends CustomPainter {
 
   /// 14 sparks and the gold ring in the flare (the caller's call).
   final bool milestone;
+
+  /// The Shop's outfit and faces; null draws none of it.
+  final CoachMaxShop? shop;
 
   /// Set by a rig: no own hop or breath; ears, mouth and tilt come from it.
   final RigPose? pose;
@@ -606,10 +637,13 @@ class _CoachMaxPainter extends CustomPainter {
     canvas.restore();
 
     // ---- mouth ----
-    if (happy) {
+    final cash = shop == CoachMaxShop.cash;
+    final short = shop == CoachMaxShop.short;
+    final determined = shop == CoachMaxShop.determined;
+    if (happy || cash || shop == CoachMaxShop.gulp) {
       _openMouth(canvas);
     } else {
-      _closedMouth(canvas, flat: worried);
+      _closedMouth(canvas, flat: worried || short || determined);
     }
 
     // ---- cheeks (happy only) ----
@@ -626,7 +660,18 @@ class _CoachMaxPainter extends CustomPainter {
     }
 
     // ---- eyes ----
-    if (happy) {
+    if (cash) {
+      _euro(canvas, 91, 152);
+      _euro(canvas, 149, 152);
+    } else if (short) {
+      final flat = _stroke(_Ink.led, 7);
+      canvas.drawLine(const Offset(79, 153), const Offset(103, 153), flat);
+      canvas.drawLine(const Offset(137, 153), const Offset(161, 153), flat);
+    } else if (determined) {
+      final slant = _stroke(_Ink.led, 8);
+      canvas.drawLine(const Offset(78, 143), const Offset(104, 158), slant);
+      canvas.drawLine(const Offset(162, 143), const Offset(136, 158), slant);
+    } else if (happy) {
       final arc = _stroke(_Ink.led, 6);
       canvas.drawPath(
         Path()
@@ -674,7 +719,7 @@ class _CoachMaxPainter extends CustomPainter {
     if (worried) {
       canvas.drawLine(const Offset(78, 132), const Offset(103, 123), brow);
       canvas.drawLine(const Offset(162, 132), const Offset(137, 123), brow);
-    } else {
+    } else if (!determined) {
       canvas.drawPath(
         Path()
           ..moveTo(80, 129)
@@ -688,6 +733,64 @@ class _CoachMaxPainter extends CustomPainter {
         brow,
       );
     }
+
+    if (shop != null) _shopOutfit(canvas);
+  }
+
+  /// A gold euro sign for an eye, drawn so it needs no font.
+  void _euro(Canvas canvas, double cx, double cy) {
+    final pen = _stroke(_Ink.gold, 5.5);
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(cx + 3, cy), width: 28, height: 32),
+      50 * _deg,
+      260 * _deg,
+      false,
+      pen,
+    );
+    canvas.drawLine(Offset(cx - 16, cy - 4), Offset(cx + 5, cy - 4), pen..strokeWidth = 4);
+    canvas.drawLine(Offset(cx - 16, cy + 4), Offset(cx + 5, cy + 4), pen);
+  }
+
+  /// The dealer's eyeshade over the sweatband and the bow tie under the chin.
+  void _shopOutfit(Canvas canvas) {
+    final brim = Path()
+      ..moveTo(40, 106)
+      ..quadraticBezierTo(120, 88, 200, 106)
+      ..quadraticBezierTo(206, 124, 192, 130)
+      ..quadraticBezierTo(120, 106, 48, 130)
+      ..quadraticBezierTo(34, 124, 40, 106)
+      ..close();
+    canvas.drawPath(brim, _fill(_Ink.shade.withValues(alpha: 0.86)));
+    canvas.drawPath(brim, _stroke(_Ink.shadeEdge, 3));
+    canvas.drawPath(
+      Path()
+        ..moveTo(62, 110)
+        ..quadraticBezierTo(120, 97, 160, 104),
+      _stroke(Colors.white.withValues(alpha: 0.4), 4),
+    );
+
+    final wings = Path()
+      ..moveTo(120, 218)
+      ..lineTo(90, 204)
+      ..quadraticBezierTo(84, 218, 90, 233)
+      ..close()
+      ..moveTo(120, 218)
+      ..lineTo(150, 204)
+      ..quadraticBezierTo(156, 218, 150, 233)
+      ..close();
+    canvas.drawPath(
+      wings,
+      _linearPaint(
+        const Offset(0, 204),
+        const Offset(0, 233),
+        _Ink.orangeLight,
+        _Ink.orangeDeep,
+      ),
+    );
+    canvas.drawPath(wings, _stroke(_Ink.orangeEdge, 3));
+    final knot = _rr(112, 210, 16, 17, 5);
+    canvas.drawRRect(knot, _fill(_Ink.orange));
+    canvas.drawRRect(knot, _stroke(_Ink.orangeEdge, 3));
   }
 
   /// Stalk and flame. Sways when idle, wags on the hop, droops and dims when
@@ -1053,5 +1156,6 @@ class _CoachMaxPainter extends CustomPainter {
       old.previousStreak != previousStreak ||
       old.flameColours != flameColours ||
       old.still != still ||
-      old.milestone != milestone;
+      old.milestone != milestone ||
+      old.shop != shop;
 }

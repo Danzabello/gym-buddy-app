@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import 'avatar_unlock_tree_screen.dart';
+import 'bought_avatars.dart';
 import 'wardrobe_preview_header.dart';
 
 class WardrobeAvatarScreen extends StatelessWidget {
@@ -19,6 +20,8 @@ class WardrobeAvatarScreen extends StatelessWidget {
           WardrobePreviewHeader(),
           SizedBox(height: 16),
           AvatarUnlockTree(),
+          SizedBox(height: 16),
+          BoughtAvatars(),
         ],
       ),
     );

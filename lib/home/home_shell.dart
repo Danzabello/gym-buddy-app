@@ -110,6 +110,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     if (goShop == true && mounted) _onTabChanged(3);
   });
 
+  /// The Shop put another avatar on.
+  void _reloadHeader() => _dashboardKey.currentState?._loadHeaderData();
+
   /// Leaving Profile: the avatar may have changed there (Wardrobe), and the
   /// header no longer opens the Wardrobe itself, so its data is read again.
   /// After the slide, so a jump that only crosses a tab on its way into
@@ -177,6 +180,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         avatarId: _headerAvatar,
         onAvatarTap: _openProfile,
         onCoinsTap: _openCoinHistory,
+        onAvatarChanged: _reloadHeader,
         child: PageView(
           controller: _tabPageController,
           physics: const PageScrollPhysics(),

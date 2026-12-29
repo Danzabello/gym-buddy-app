@@ -6,14 +6,19 @@ import '../theme/app_theme.dart';
 import '../theme/accent_theme_provider.dart';
 import '../services/coin_service.dart';
 import '../services/economy_sync.dart';
+import '../services/shop_picks.dart';
 import '../services/tab_refresh.dart';
 import '../services/saved_copy.dart';
 import '../services/level_service.dart';
-import '../utils/hex_color.dart';
+import '../utils/app_dates.dart';
 import '../utils/run_once.dart';
 import '../widgets/app_header.dart';
-import '../widgets/coin_glyph.dart';
+import '../widgets/avatars/animated_coach_max.dart';
 import '../widgets/tab_keep_alive.dart';
+import 'shop/fitting_room_page.dart';
+import 'shop/shop_scene.dart';
+import 'shop/shop_shelf.dart';
+import 'wardrobe/wardrobe_page.dart';
 
 /// What the Shop saves after a load, or null when any of its three reads
 /// failed: a failed balance read must never be saved as 0 (the saved balance
@@ -32,15 +37,25 @@ Map<String, dynamic>? shopSavedPayload({
   };
 }
 
+/// The Shop: a rare item for the week, three avatars and three rings for the
+/// day ([shopPicks]). A tap opens the item's [FittingRoomPage].
 class ShopPage extends StatefulWidget {
-  const ShopPage({super.key});
+  const ShopPage({super.key, this.now = DateTime.now});
+
+  /// The clock, for tests.
+  final DateTime Function() now;
+
+  /// The Shop has shown its medals since the app was launched, so they have
+  /// had their one drop. Static: signing out and in is not a launch.
+  @visibleForTesting
+  static bool opened = false;
 
   @override
   State<ShopPage> createState() => _ShopPageState();
 }
 
 class _ShopPageState extends State<ShopPage>
-    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin, TabKeepAlive {
+    with TickerProviderStateMixin, AutomaticKeepAliveClientMixin, TabKeepAlive {
   @override
   AppTab get tab => AppTab.shop;
 
@@ -48,38 +63,105 @@ class _ShopPageState extends State<ShopPage>
   void refreshInBackground() => _loadData(showLoading: false);
 
   final CoinService _coinService = CoinService();
-  late TabController _tabController;
 
-  int _coinBalance = 0;
-  List<ShopItem> _allItems = [];
+  /// The catalogue, balance and level, shared with an open fitting room.
+  final _data = ValueNotifier<ShopData>((items: const [], coins: 0, level: 1));
+
+  /// What is on show; null until the picks for now are known.
+  ShopPicks? _picks;
   bool _isLoading = true;
+
+  /// Items, balance and level are all known, from the saved copy or a load:
+  /// until then nothing is picked, so nobody is shown a level 1 shop with 0
+  /// coins because a read failed.
+  bool _known = false;
+
+  /// A load this session answered items and level, so the picks may be saved.
+  bool _fresh = false;
   final _once = RunOnce();
 
-  final List<Map<String, dynamic>> _categories = [
-    {'key': 'all', 'label': 'All', 'icon': Icons.storefront_rounded},
-    {'key': 'avatar_frame', 'label': 'Frames', 'icon': Icons.filter_frames_rounded},
-    {'key': 'badge', 'label': 'Badges', 'icon': Icons.military_tech_rounded},
-    {'key': 'streak_emoji', 'label': 'Emojis', 'icon': Icons.emoji_emotions_rounded},
-    {'key': 'avatar', 'label': 'Avatars', 'icon': Icons.face_rounded},
-    {'key': 'ring_color', 'label': 'Ring Colors', 'icon': Icons.trip_origin_rounded},
-  ];
+  /// The rare's shine: once per visit.
+  late final AnimationController _entrance;
+  bool _entered = false;
 
-  int _userLevel = 1;
+  /// What the medals still have to do, or are doing: [_motion] stands at 0
+  /// until the Shop is on screen, runs once, and ends it.
+  MedalMotion _move = MedalMotion.none;
+  late final AnimationController _motion;
 
-  /// The header's owned-items toggle: every tab shows only what is owned.
-  bool _ownedOnly = false;
+  /// The picks the medals turn from, during a spin.
+  ShopPicks? _before;
+
+  /// The medals' endless sway.
+  late final AnimationController _sway;
+
+  /// An item is being opened: Coach Max is happy about it.
+  bool _opening = false;
+
+  /// Stands in for the shell's avatar where a page is pumped on its own.
+  final _noAvatar = ValueNotifier<String?>(null);
 
   /// Ends when the first refresh does (loaded or failed). While the page
-  /// shows the saved copy, a tap on an item waits for it, at most about 3 s.
+  /// shows the saved copy, a purchase waits for it, at most about 3 s.
   final _firstRefresh = Completer<void>();
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _categories.length, vsync: this);
-    _restoreSaved();
-    _loadData();
+    _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+    _motion = AnimationController(vsync: this)
+      ..addStatusListener((s) {
+        if (s != AnimationStatus.completed || !mounted) return;
+        setState(() {
+          _move = MedalMotion.none;
+          _before = null;
+        });
+      });
+    _sway = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200));
+    final saved = _restoreSaved();
+    _loadData(saved: saved);
     EconomySync.instance.numbers.addListener(_onEconomyChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _runMedals(); // reduced motion may have been switched
+  }
+
+  @override
+  void onTabShown() {
+    _entered = false;
+    if (!MediaQuery.disableAnimationsOf(context)) _entrance.value = 0;
+    if (!_isLoading) _repick(); // else the load does, when it lands
+  }
+
+  /// Also a resume, where the countdown's timer can be late by a phone's sleep.
+  @override
+  void onTabSettled() {
+    if (!_isLoading) _repick();
+  }
+
+  @override
+  void onTabHidden() {
+    // A nav tap that only crossed the Shop: the drop or spin waits for a real
+    // visit. After more than that, it is over.
+    if (_motion.isAnimating) {
+      final seen = _motion.lastElapsedDuration ?? Duration.zero;
+      _motion.value = seen < const Duration(milliseconds: 350) ? 0 : 1;
+    }
+    _runMedals();
+  }
+
+  /// Runs what the medals owe, and their sway, while the Shop is the tab on
+  /// screen. Behind a pushed page [TickerMode] holds both, and in the
+  /// background no frames are made.
+  void _runMedals() {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (reduced && _move != MedalMotion.none) _motion.value = 1;
+    if (reduced || !tabShown || _picks == null || !_known) return _sway.stop();
+    if (!_sway.isAnimating) _sway.repeat();
+    if (_move != MedalMotion.none && !_motion.isAnimating) _motion.forward(from: 0);
   }
 
   /// Coins or level changed (a check-in, an achievement, a coin row). The
@@ -89,7 +171,7 @@ class _ShopPageState extends State<ShopPage>
   /// marks it stale outright (applyFinishResult).
   void _onEconomyChanged() {
     final n = EconomySync.instance.numbers.value;
-    if (n != null && mounted) setState(() => _coinBalance = n.coins);
+    if (n != null && mounted) _setData(coins: n.coins);
     if (!tabShown) markDirty({AppTab.shop});
   }
 
@@ -97,554 +179,353 @@ class _ShopPageState extends State<ShopPage>
   void dispose() {
     EconomySync.instance.numbers.removeListener(_onEconomyChanged);
     _once.dispose();
-    _tabController.dispose();
+    _entrance.dispose();
+    _motion.dispose();
+    _sway.dispose();
+    _data.dispose();
+    _noAvatar.dispose();
     super.dispose();
   }
 
-  /// First paint from the saved copy: catalogue, owned items, balance and
-  /// level. A load that finished first wins.
-  Future<void> _restoreSaved() async {
-    final saved = await SavedCopy.read<({List<ShopItem> items, int coins, int level})>(
-      SavedCopy.uid,
-      'shop',
-      maxAge: kSavedMaxAgeShop,
-      parse: (d) {
-        final m = d as Map<String, dynamic>;
-        final items = [
-          for (final i in m['items'] as List)
-            ShopItem.fromSaved(Map<String, dynamic>.from(i as Map)),
-        ];
-        if (items.isEmpty) throw const FormatException('no items saved');
-        return (items: items, coins: m['coins'] as int, level: m['level'] as int);
-      },
+  void _setData({List<ShopItem>? items, int? coins, int? level}) {
+    final d = _data.value;
+    _data.value =
+        (items: items ?? d.items, coins: coins ?? d.coins, level: level ?? d.level);
+  }
+
+  /// Today's picks from what is known now, keeping those already on show.
+  /// They are saved only once a load has answered.
+  void _repick() {
+    if (!mounted || !_known) return;
+    final uid = SavedCopy.uid;
+    final picks = shopPicks(
+      items: _data.value.items,
+      level: _data.value.level,
+      uid: uid ?? '',
+      now: widget.now(),
+      saved: _picks,
     );
-    if (saved == null || !mounted || !_isLoading || _firstRefresh.isCompleted) return;
-    setState(() {
-      _allItems = saved.items;
-      _coinBalance = saved.coins;
-      _userLevel = saved.level;
-      _isLoading = false;
-    });
+    final move = medalMotion(
+      shown: _picks,
+      next: picks,
+      opened: ShopPage.opened,
+      reduced: MediaQuery.disableAnimationsOf(context),
+    );
+    ShopPage.opened = true;
+    if (move != MedalMotion.none) {
+      if (move == MedalMotion.spin) _before ??= _picks;
+      _move = move;
+      _motion.duration = move == MedalMotion.spin ? kMedalSpin : kMedalDrop;
+      _motion.value = 0;
+    }
+    setState(() => _picks = picks);
+    _runMedals();
+    if (_fresh) unawaited(picks.save(uid));
   }
 
-  /// [showLoading] false (keep-alive refreshes) keeps the grid on screen.
-  Future<void> _loadData({bool showLoading = true}) => refreshState.track(() async {
-    try {
-      if (showLoading) setState(() => _isLoading = true);
-      final (balance, items, levelInfo) = await (
-        _coinService.getBalanceOrNull(),
-        _coinService.getShopItems(),
-        LevelService().getLevelInfo(),
-      ).wait;
-      // The shop is never empty and a level read fails as null, so either
-      // means the read failed: a saved copy on screen stays as it is.
-      final failed = items.isEmpty || levelInfo == null;
-      final keepSaved = failed && _allItems.isNotEmpty;
-      if (mounted && !keepSaved) {
-        setState(() {
-          // A failed balance read keeps what is shown (the saved balance),
-          // as it never says 0.
-          _coinBalance = balance ?? _coinBalance;
-          _allItems = items;
-          _userLevel = levelInfo?.level ?? 1;
-          _isLoading = false;
-        });
-      } else if (mounted) {
-        setState(() => _isLoading = false);
-      }
-      if (items.isEmpty) refreshState.failed();
-      final payload = shopSavedPayload(items: items, balance: balance, level: levelInfo?.level);
-      if (payload != null) {
-        unawaited(SavedCopy.write(SavedCopy.uid, 'shop', payload, zone: profileZone));
-      }
-    } finally {
-      if (!_firstRefresh.isCompleted) _firstRefresh.complete();
-    }
-  });
-
-  List<ShopItem> _getItemsForCategory(String category) => [
-        for (final i in _allItems)
-          if ((category == 'all' || i.category == category) && (!_ownedOnly || i.isOwned)) i
-      ];
-
-  /// Ring colors have no emoji (the DB row's `emoji` is null → defaults to
-  /// ⭐), so every place that shows an item's identity needs to swap in the
-  /// actual color swatch instead.
-  Widget _itemPreview(ShopItem item, {required double size}) {
-    if (item.category == 'ring_color' && item.colorHex != null) {
-      return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: hexToColor(item.colorHex!),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 2),
-        ),
-      );
-    }
-    return Text(item.emoji, style: TextStyle(fontSize: size * 0.65));
+  /// First paint from the saved copy: catalogue, owned items, balance and
+  /// level, but only with picks saved earlier today: new ones wait for the
+  /// load, or they could move when it lands. A load that finished first wins.
+  Future<void> _restoreSaved() async {
+    final (picks, saved) = await (
+      ShopPicks.read(SavedCopy.uid),
+      SavedCopy.read<ShopData>(
+        SavedCopy.uid,
+        'shop',
+        maxAge: kSavedMaxAgeShop,
+        parse: (d) {
+          final m = d as Map<String, dynamic>;
+          final items = [
+            for (final i in m['items'] as List)
+              ShopItem.fromSaved(Map<String, dynamic>.from(i as Map)),
+          ];
+          if (items.isEmpty) throw const FormatException('no items saved');
+          return (items: items, coins: m['coins'] as int, level: m['level'] as int);
+        },
+      ),
+    ).wait;
+    if (!mounted) return;
+    _picks = picks;
+    if (saved == null || _firstRefresh.isCompleted) return;
+    _data.value = saved;
+    _known = true;
+    if (picks == null || picks.day != localDateString(widget.now())) return;
+    _repick();
+    setState(() => _isLoading = false);
   }
 
-  bool _isLevelLocked(ShopItem item) =>
-      !item.isOwned &&
-      item.unlockAchievementId == null &&
-      _userLevel < item.unlockLevel;
+  /// [showLoading] false (keep-alive refreshes) keeps the shelves on screen.
+  /// [saved]: the first load waits for the saved picks before it picks.
+  Future<void> _loadData({bool showLoading = true, Future<void>? saved}) =>
+      refreshState.track(() async {
+        try {
+          if (showLoading && saved == null) setState(() => _isLoading = true);
+          final (balance, items, levelInfo, _) = await (
+            _coinService.getBalanceOrNull(),
+            _coinService.getShopItems(),
+            LevelService().getLevelInfo(),
+            saved ?? Future<void>.value(),
+          ).wait;
+          if (mounted) {
+            // The shop is never empty and a level read fails as null, so
+            // either means the read failed: what is on screen stays. A failed
+            // balance read keeps the balance shown, as it never says 0.
+            _setData(
+              items: items.isEmpty ? null : items,
+              coins: balance,
+              level: levelInfo?.level,
+            );
+            if (items.isNotEmpty && levelInfo != null) {
+              _fresh = true;
+              if (balance != null) _known = true;
+            }
+            _repick();
+            setState(() => _isLoading = false);
+          }
+          if (items.isEmpty || !_known) refreshState.failed();
+          final payload =
+              shopSavedPayload(items: items, balance: balance, level: levelInfo?.level);
+          if (payload != null) {
+            unawaited(SavedCopy.write(SavedCopy.uid, 'shop', payload, zone: profileZone));
+          }
+        } finally {
+          if (!_firstRefresh.isCompleted) _firstRefresh.complete();
+        }
+      });
 
-  Future<void> _purchaseItem(ShopItem tapped) async {
+  ShopItem? _item(String? id) => _data.value.items.where((i) => i.id == id).firstOrNull;
+
+  /// The fitting room's Buy. True: bought. False: the server said no, or could
+  /// not be reached, and the user has been told. Null: nothing to buy (owned
+  /// by now, or no longer affordable), which the fitting room then shows.
+  Future<bool?> _buy(ShopItem tapped) async {
     // Still showing the saved copy: wait for the first refresh (at most
     // about 3 s), then act on what it brought. The server decides either way.
     await awaitConfirmed(_firstRefresh.future);
-    if (!mounted) return;
-    final item = _allItems.firstWhere((i) => i.id == tapped.id, orElse: () => tapped);
+    if (!mounted) return null;
+    final item = _item(tapped.id) ?? tapped;
     // Achievement-gated items are auto-granted by a DB trigger, never bought,
     // and level-locked items aren't actionable until the user levels up.
-    if (!item.isOwned &&
-        (item.unlockAchievementId != null || _isLevelLocked(item))) {
-      return;
+    if (item.isOwned ||
+        item.unlockAchievementId != null ||
+        _data.value.level < item.unlockLevel ||
+        _data.value.coins < item.cost) {
+      return null;
     }
-
-    if (item.isOwned) {
-      await _coinService.equipItem(itemId: item.id);
-      if (mounted) {
-        showTabSnackBar(
-          SnackBar(
-            content: Text('${item.name} equipped!'),
-            backgroundColor: AppColors.of(context).successGreen,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        );
-        _loadData();
-      }
-      return;
-    }
-
-    if (_coinBalance < item.cost) {
-      return _showInsufficientCoins(item);
-    }
-
-    final confirmed = await _showPurchaseDialog(item);
-    if (confirmed != true) return;
-
+    final before = _data.value.coins;
     final success = await _coinService.purchaseItem(
       itemId: item.id,
       cost: item.cost,
       itemName: item.name,
     );
-
-    if (mounted) {
-      if (success) {
-        showTabSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                _itemPreview(item, size: 20),
-                const SizedBox(width: 8),
-                Text('${item.name} purchased!'),
-              ],
-            ),
-            backgroundColor: AppColors.of(context).successGreen,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        );
-        _loadData();
-      } else {
-        showTabSnackBar(
-          SnackBar(
-              content: const Text('Purchase failed. Try again.'),
-              backgroundColor:
-                  context.read<AccentThemeProvider>().palette.statusDanger),
-        );
-      }
+    if (!mounted) return success;
+    if (success) {
+      _setData(
+        coins: before - item.cost,
+        items: [
+          for (final i in _data.value.items)
+            i.id == item.id ? i.marked(owned: true, equipped: false) : i,
+        ],
+      );
+      setState(() {});
+    } else {
+      showTabSnackBar(
+        SnackBar(
+            content: const Text('Purchase failed. Try again.'),
+            backgroundColor: context.read<AccentThemeProvider>().palette.statusDanger),
+      );
     }
+    unawaited(_loadData(showLoading: false));
+    return success;
   }
 
-  Future<bool?> _showPurchaseDialog(ShopItem item) {
-    return showDialog<bool>(
-      context: context,
-      builder: (context) {
-        final colors = AppColors.of(context);
-        return Dialog(
-          backgroundColor: colors.cardBackground,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: colors.sectionBackground,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Center(child: _itemPreview(item, size: 40)),
-                ),
-                const SizedBox(height: 16),
-                Text(item.name,
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onSurface)),
-                const SizedBox(height: 8),
-                Text(item.description,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: colors.subtleText, fontSize: 14)),
-                const SizedBox(height: 20),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: colors.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.claySurface),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CoinGlyph(size: 20),
-                      const SizedBox(width: 8),
-                      Text('${item.cost} coins',
-                          style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: colors.warn)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.onSurface,
-                          side: BorderSide(color: colors.divider),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: const Text('Cancel'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                              colors: [colors.info, colors.secondaryAccent]),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: ElevatedButton(
-                          onPressed: () => Navigator.pop(context, true),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.transparent,
-                            shadowColor: Colors.transparent,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: Text('Buy!',
-                              style: TextStyle(
-                                  color: colors.readableForeground(Color.lerp(
-                                      colors.info, colors.secondaryAccent, 0.5)!),
-                                  fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+  /// The fitting room's Put it on.
+  Future<bool> _wear(ShopItem item) async {
+    final onAvatarChanged = AppHeaderScope.maybeOf(context)?.onAvatarChanged;
+    if (!await _coinService.wearItem(item)) return false;
+    if (!mounted) return true;
+    _setData(items: [
+      for (final i in _data.value.items)
+        i.category == item.category ? i.marked(owned: i.isOwned, equipped: i.id == item.id) : i,
+    ]);
+    if (item.category == kShopAvatar) onAvatarChanged?.call();
+    unawaited(_loadData(showLoading: false));
+    return true;
+  }
+
+  void _open(ShopItem item) => _once.run(() async {
+        final avatar = AppHeaderScope.maybeOf(context)?.avatarId ?? _noAvatar;
+        setState(() => _opening = true);
+        await Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => FittingRoomPage(
+              itemId: item.id,
+              rare: item.id == _picks?.weekly,
+              data: _data,
+              avatarId: avatar,
+              onBuy: _buy,
+              onWear: _wear,
             ),
           ),
         );
-      },
-    );
-  }
+        if (mounted) setState(() => _opening = false);
+      });
 
-  Future<void> _showInsufficientCoins(ShopItem item) {
-    final needed = item.cost - _coinBalance;
-    return showDialog(
-      context: context,
-      builder: (context) {
-        final colors = AppColors.of(context);
-        return Dialog(
-          backgroundColor: colors.cardBackground,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CoinGlyph(size: 48),
-                const SizedBox(height: 16),
-                Text('Not enough coins!',
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onSurface)),
-                const SizedBox(height: 8),
-                Text('You need $needed more coins to buy ${item.name}.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: colors.subtleText, fontSize: 14)),
-                const SizedBox(height: 8),
-                Text('Keep checking in daily to earn more!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: colors.subtleText, fontSize: 13)),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Theme.of(context).colorScheme.primary,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    child: const Text('Got it!',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                ),
-              ],
-            ),
-          ),
+  void _openWardrobe() => _once.run(() async {
+        final onAvatarChanged = AppHeaderScope.maybeOf(context)?.onAvatarChanged;
+        final saved = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(builder: (_) => const WardrobePage()),
         );
-      },
-    );
+        if (saved != true || !mounted) return;
+        onAvatarChanged?.call();
+        unawaited(_loadData(showLoading: false));
+      });
+
+  /// Plays the shine once the shelves are there, or jumps to its end.
+  void _enter() {
+    if (_entered) return;
+    _entered = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      MediaQuery.disableAnimationsOf(context) ? _entrance.value = 1 : _entrance.forward(from: 0);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context); // keep-alive
     final cs = Theme.of(context).colorScheme;
-    final colors = AppColors.of(context);
     return Scaffold(
-      backgroundColor: colors.sectionBackground,
-      body: SafeArea(
-        bottom: false,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          AppHeader(title: 'Shop', actions: [
-            HeaderCircleButton(
-              icon: _ownedOnly ? Icons.inventory_2_rounded : Icons.inventory_2_outlined,
-              tooltip: _ownedOnly ? 'Show all items' : 'Show owned items',
-              onTap: () => setState(() => _ownedOnly = !_ownedOnly),
-            ),
-          ]),
-          TabBar(
-            controller: _tabController,
-            isScrollable: true,
-            indicatorColor: cs.onSurface,
-            labelColor: cs.onSurface,
-            unselectedLabelColor: colors.subtleText,
-            labelStyle:
-                const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-            tabs: _categories
-                .map((c) => Tab(
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(c['icon'] as IconData, size: 18),
-                        const SizedBox(width: 6),
-                        Text(c['label'] as String),
-                      ]),
-                    ))
-                .toList(),
-          ),
-          Expanded(
-            child: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
-                controller: _tabController,
-                children: _categories.map((category) {
-                  final items = _getItemsForCategory(category['key']!);
-                  if (items.isEmpty) {
-                    return Center(
-                      child: Text(
-                        _ownedOnly ? 'No owned items here yet' : 'No items available',
-                        style: TextStyle(color: colors.subtleText),
-                      ),
-                    );
-                  }
-                  return RefreshIndicator(
-                    onRefresh: _loadData,
-                    child: GridView.builder(
-                      // The nav bar floats over the body (extendBody), so
-                      // reserve its height or the last row hides under it.
-                      padding: EdgeInsets.fromLTRB(
-                        16, 16, 16,
-                        16 + 62 + MediaQuery.paddingOf(context).bottom,
-                      ),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 0.8,
-                      ),
-                      itemCount: items.length,
-                      itemBuilder: (context, index) =>
-                          _buildShopCard(items[index]),
-                    ),
-                  );
-                }).toList(),
+      backgroundColor: AppColors.of(context).sectionBackground,
+      body: Stack(
+        children: [
+          const Positioned.fill(child: ShopStripes()),
+          SafeArea(
+            bottom: false,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              ShopHeaderColours(
+                child: AppHeader(title: 'Shop', actions: [
+                  HeaderCircleButton(
+                    icon: Icons.inventory_2_outlined,
+                    tooltip: 'Wardrobe',
+                    onTap: _openWardrobe,
+                  ),
+                ]),
               ),
+              Expanded(
+                // The shelves scroll away behind the awning.
+                child: Stack(children: [
+                  Positioned.fill(
+                    child: _isLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : !_known || _picks == null
+                            ? Center(
+                                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                  Text('Could not load the Shop',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 16, color: cs.onSurface)),
+                                  TextButton(
+                                    onPressed: _loadData,
+                                    style: TextButton.styleFrom(foregroundColor: cs.onSurface),
+                                    child: const Text('Try again',
+                                        style: TextStyle(
+                                            fontSize: 15, fontWeight: FontWeight.w700)),
+                                  ),
+                                ]),
+                              )
+                            : _shelves(context, _picks!),
+                  ),
+                  const Positioned(top: 0, left: 0, right: 0, child: ShopAwning()),
+                ]),
+              ),
+            ]),
           ),
-        ]),
+        ],
       ),
     );
   }
 
-  Widget _buildShopCard(ShopItem item) {
-    final colors = AppColors.of(context);
-    final canAfford = _coinBalance >= item.cost;
-    final isAchievementGated = item.unlockAchievementId != null;
-    final isLevelLocked = _isLevelLocked(item);
-    final isLocked = !item.isOwned && (isAchievementGated || isLevelLocked);
-    final isTappable = item.isOwned || !isLocked;
-    return GestureDetector(
-      onTap: isTappable ? () => _once.run(() => _purchaseItem(item)) : null,
-      child: Container(
-        decoration: BoxDecoration(
-          color: colors.cardBackground,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: item.isOwned
-                ? colors.successGreen
-                : colors.divider,
-            width: item.isOwned ? 2 : 1,
+  Widget _shelves(BuildContext context, ShopPicks picks) {
+    if (tabShown) _enter();
+    final avatar = AppHeaderScope.maybeOf(context)?.avatarId ?? _noAvatar;
+    final rare = _item(picks.weekly);
+    final before = _before;
+    final rareBefore =
+        before == null || before.week == picks.week ? null : _item(before.weekly);
+    final sway = MediaQuery.disableAnimationsOf(context) ? null : _sway;
+    return ValueListenableBuilder<String?>(
+      valueListenable: avatar,
+      builder: (context, avatarId, _) {
+        List<ShopItem> found(List<String>? ids) => [for (final id in ids ?? const []) ?_item(id)];
+        ShopShelf shelf(
+            String title, String category, List<String> ids, List<String>? before, int first) {
+          return ShopShelf(
+            title: title,
+            items: found(ids),
+            before: found(before),
+            emptyText: emptyShelfText(_data.value.items, category, _data.value.level),
+            avatarId: avatarId,
+            move: _move,
+            motion: _motion,
+            sway: sway,
+            firstMedal: first,
+            onTap: _open,
+          );
+        }
+
+        return RefreshIndicator(
+          onRefresh: () => _loadData(showLoading: false),
+          edgeOffset: ShopAwning.height, // the spinner shows below the awning
+          // Not a lazy list: the countdown has to run wherever it is scrolled.
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            // The nav bar floats over the body (extendBody), so reserve its
+            // height or the last line hides under it.
+            padding: EdgeInsets.fromLTRB(
+              16, ShopAwning.height + 14, 16,
+              16 + 62 + MediaQuery.paddingOf(context).bottom,
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (rare != null) ...[
+                AnimatedBuilder(
+                  animation: _motion,
+                  builder: (_, _) {
+                    final spin = rareBefore == null
+                        ? (turn: 0.0, changed: true)
+                        : medalSpin(_motion.value, 0);
+                    final item = spin.changed ? rare : rareBefore!;
+                    return RareCard(
+                      item: item,
+                      avatarId: avatarId,
+                      daysLeft: rareDaysLeft(widget.now()),
+                      entrance: _entrance,
+                      turn: spin.turn,
+                      onTap: () => _open(item),
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+              ],
+              const ShopBubble(text: 'Fresh picks today!'),
+              Center(
+                child: AnimatedCoachMax(
+                  size: 116,
+                  mood: _opening ? CoachMaxMood.happy : CoachMaxMood.idle,
+                  shop: CoachMaxShop.keeper,
+                ),
+              ),
+              const SizedBox(height: 12),
+              shelf('AVATARS', kShopAvatar, picks.avatars, before?.avatars, 0),
+              const SizedBox(height: 22),
+              shelf('RINGS', kShopRing, picks.rings, before?.rings, kShelfSize),
+              const SizedBox(height: 20),
+              NewPicksCountdown(now: widget.now, onNewDay: _repick),
+            ]),
           ),
-          boxShadow: [
-            BoxShadow(
-                color: AppColors.of(context).shadowSoft05,
-                blurRadius: 8,
-                offset: const Offset(0, 2)),
-          ],
-        ),
-        child: Column(
-          children: [
-            // Item preview
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: item.isOwned
-                      ? colors.successGreen.withValues(alpha: 0.12)
-                      : colors.sectionBackground,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(15)),
-                ),
-                child: Stack(
-                  children: [
-                    Center(child: _itemPreview(item, size: 52)),
-                    if (item.isOwned)
-                      Positioned(
-                        top: 8,
-                        right: 8,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: colors.successGreen,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.check,
-                              color: AppColors.of(context).readableForeground(colors.successGreen), size: 12),
-                        ),
-                      ),
-                    if (!item.isOwned && (isLocked || !canAfford))
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.of(context).shadowSoft05,
-                            borderRadius: const BorderRadius.vertical(
-                                top: Radius.circular(15)),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            // Item info
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(item.name,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: Theme.of(context).colorScheme.onSurface),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 6),
-                  if (item.isOwned)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: colors.successGreen,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text('Equip',
-                          style: TextStyle(
-                              color: AppColors.of(context).readableForeground(colors.successGreen),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600)),
-                    )
-                  else if (isAchievementGated)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Not purchasable',
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: colors.subtleText)),
-                        Text(
-                            item.unlockAchievementName ?? 'Achievement locked',
-                            style: TextStyle(
-                                fontSize: 11, color: colors.subtleText),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
-                      ],
-                    )
-                  else if (isLevelLocked)
-                    Row(
-                      children: [
-                        Icon(Icons.lock_outline,
-                            size: 13, color: colors.subtleText),
-                        const SizedBox(width: 4),
-                        Text('Locked · Lvl ${item.unlockLevel}',
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: colors.subtleText)),
-                      ],
-                    )
-                  else
-                    Row(
-                      children: [
-                        CoinGlyph(size: 13),
-                        const SizedBox(width: 4),
-                        Text('${item.cost}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: canAfford
-                                  ? colors.warn
-                                  : colors.subtleText,
-                            )),
-                        if (!canAfford) ...[
-                          const Spacer(),
-                          Icon(Icons.lock_outline,
-                              size: 14, color: colors.subtleText),
-                        ],
-                      ],
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+        );
+      },
     );
   }
 }
