@@ -1,0 +1,46 @@
+import 'package:flutter/painting.dart';
+
+import '../theme/app_theme.dart';
+
+/// The raw colours of Home's mountain scene and what lies on it
+/// (dev/home_mountain_spec.md). Fixed: the scene is a picture and is always
+/// night, on every skin.
+abstract final class SceneColors {
+  static const cream = Color(0xFFF8E7C9);
+  static const softText = Color(0xFFD6E5DC);
+
+  /// Under text that lies on the bare scene, for when both lights are on.
+  static const textHalo = [
+    Shadow(color: Color(0xFF050E0C), blurRadius: 4),
+    Shadow(color: Color(0xFF050E0C), blurRadius: 12),
+  ];
+
+  static const nightSky = [Color(0xFF050E0C), Color(0xFF0B231E), Color(0xFF1C4A40)];
+  static const dawnSky = [
+    Color(0xFF0A2422),
+    Color(0xFF1B5247),
+    Color(0xFF8FB58A),
+    Color(0xFFFBE3A6),
+  ];
+  static const farRidge = Color(0xFF1B5044);
+  static const trees = Color(0xFF0F332A);
+  static const mist = Color(0xFF9FD8C4);
+  static const nearHill = [Color(0xFF0F332A), Color(0xFF081C16), Color(0xFF050F0C)];
+  static const lowHill1 = Color(0xB3164438); // 70 %
+  static const lowHill2 = Color(0xFF0C2B23);
+  static const lowHill3 = Color(0xFF071C16);
+  static const sunCore = Color(0xFFFFF4D6);
+  static const sunEdge = Color(0xFFFBE3A6);
+
+  /// Coach Max wears no shop ring, so his light has its own colour.
+  static const coachMax = Color(0xFF67E8F9);
+
+  static const glass = Color(0xFF103026);
+  static const glassEdge = Color(0x29F8E7C9); // cream at 16 %
+  static const glassShine = Color(0x24FFFFFF); // white at 14 %
+  static const glassShadow = Color(0x47000000); // black at 28 %
+}
+
+/// The Emerald Ink set, for the parts of Home that lie on the glass: that is
+/// dark on every skin, so they cannot take the skin's own ink.
+final nightColors = AppColors.fromAccent(AccentPalette.emeraldInk);

@@ -1,0 +1,85 @@
+# New Home: approved design (28 Dec 2026)
+
+Sizes are dp on a 412 x 915 screen (Pixel 7a). Space moves in steps of 8. Side margin 24.
+Text sizes: 80, 24, 16, 12 only. Font: the app's own.
+
+## Colours (fixed, the scene is always night)
+cream F8E7C9 (main text) | soft text D6E5DC | faint text 9DB5A9 | dark text on buttons 111827
+sheet 113229 | disc 245A41 to 163828 | nameplate 12392E | faint line: cream at 24 %
+glass card: 103026 at 52 %, 1 dp border cream at 16 %, radius 24, blur 18
+  used without blur, 103026 at 80 %: blur missed more frames on the Pixel 7a (decided by test, 29 Dec 2026)
+  bright top edge: 1 px inset, white at 14 % | soft shadow: 0 8 24, black at 28 %, outside the card only (added 29 Dec 2026)
+Check In: gradient ED7130 to EA580C | Checked In: 10B981
+Ring halves: my half on the left in my own ring colour, buddy on the right in theirs. Not in yet: cream at 24 %.
+
+## Scene (behind everything, viewBox 412 x 915, stretched to fill the width)
+Sky, top 540: gradient 050E0C, 0B231E at 55 %, 1C4A40.
+Dawn sky (only when both are in): 0A2422, 1B5247 at 56 %, 8FB58A at 84 %, FBE3A6.
+Stars (cream, x y r opacity): 38 150 1.2 .7 | 318 160 1.4 .8 | 366 214 1 .6 | 270 206 1 .5 | 246 142 1 .5 | 390 148 1 .5 | 342 284 1.2 .6 | 296 250 1 .4 | 20 300 1.1 .5
+Far ridge, 1B5044: M0 438L34 410L70 366L104 408L134 432L176 468L206 480L240 462L282 424L316 396L346 346L380 394L412 420V640H0Z
+Snow, cream at 75 %: M70 366L56 383L66 390L73 384L82 392L87 387Z and M346 346L333 368L343 376L351 368L361 378L364 371Z
+Left peak light (my colour, 55 %): M70 366L104 408L134 432L176 468L120 462L92 430Z
+Right peak light (buddy colour, 55 %): M346 346L316 396L282 424L240 462L298 456L330 416Z
+Small pine trees, 0F332A, along the far ridge between y 420 and 500, denser at both sides.
+Mist: 9FD8C4, y 410 to 510, up to 20 %.
+Near hill, gradient 0F332A, 081C16, 050F0C: M0 480L48 456L96 478L150 500L206 506L262 496L322 470L370 452L412 476V915H0Z
+Lower hills: M0 590L90 556L190 604L300 562L412 600V915H0Z 164438 at 70 % | M0 700L120 654L240 712L340 668L412 694V915H0Z 0C2B23 | M0 810L100 770L220 822L330 778L412 806V915H0Z 071C16
+Light that follows check-ins, soft round glows that fade in over 0.9 s: I am in: my colour, centre 142 404, radius 250. Buddy in: their colour, centre 270 404, radius 250. Both in: warm light FFF4D6 to FBE3A6, centre 206 440, radius 200, plus the dawn sky.
+Two low lights on the hills (added 29 Dec 2026): I am in: my colour, centre 70 610, radius 170. Buddy in: their colour, centre 342 610, radius 170.
+
+## Layout, from the top
+1. Header as it is today (avatar, coins, level bar). Right side: the climb button, then the bell. The filter button leaves the header.
+   Climb button: 48 high pill with two overlapping 32 dp faces of my first two buddies, each with their ring colour. Label "Your climb".
+2. Number at 144: the streak, 80 bold cream, then "day streak" 24. Left aligned at 24.
+3. Ring at 240: 224 across, centred, stroke as today scaled up. Inside: a disc and the face at 164. The favourite star stays at the top right, as today.
+   The buddies before and after sit at the sides at 328, 64 across, half off the screen, 75 % visible. Swipe or tap to change.
+   Nameplate: 36 high pill over the bottom edge of the ring. Name in 16 bold, one line, cut with "…", at most 280 wide. A tick when the buddy is in. A small shield instead of the tick when the buddy is on a break. Coach Max shows his AI tag. Nickname wins over name.
+   In the last hours, as today's danger window decides, the nameplate shows the time left after the name, for example "Smoke One · 3 h left".
+4. Calendar card (glass) at 488, 148 high. See Calendar.
+5. Two glass boxes at 652, 64 high, 16 apart: workout on the left, Coach Max on the right.
+6. Check In at 732, 72 high, full width, radius 24, 24 bold. One of: "Check In" (orange), "Checked In" with a tick (green), "On a break" (glass, words only). Never a second line, never a Nudge button.
+7. Nav bar as it is today.
+Shorter screens: the ring shrinks first, down to 160. If it still does not fit, the page scrolls.
+
+## Calendar
+Row 1: next milestone name (16 bold) and "2 days to go" (12). On the right the pill "2 breaks left" with the shield; it opens the break sheet. Hidden once I am in or on a break.
+Row 2: progress bar, 8 high, cream.
+Row 3: seven days, symbol 28 x 36, letter under it in 12. Today's letter is bold.
+- done (I checked in): the lit flame
+- today, not done: cream outline flame
+- days to come: flame shape, cream at 20 %
+- break day: the shield, 38 across, no circle
+- forgotten: logs with smoke. No red, no X
+- before I joined: letter only, faint, no symbol
+Checking in or taking a break pops the new symbol in.
+Break sheet: big shield, "Take a break day?", "2 left until next week", "Taking a break counts as your workout for today without breaking your streak.", "Yes, take a break", "Cancel".
+
+## Symbols (48 x 48 space; day symbols are cropped to x 11 to 37, y 7 to 40)
+Flame outer: M24 9C30 17 34.5 21 34.5 28A10.5 10.5 0 0 1 13.5 28C13.5 23 16.5 20 18.5 17C19.5 20 21 21.5 22.5 21.5C24 18 23 13 24 9Z
+  gradient from the bottom FBBF24, F97316, EA580C; right half 22 % darker
+Flame core, FFF1CC: M24 24C27 28 29 29.5 29 32.5A5 5 0 0 1 19 32.5C19 29.5 22 28 24 24Z
+Shield: M24 2.5C30 7 36.5 8.5 42.5 8.5V23C42.5 34.5 34.5 42 24 46C13.5 42 5.5 34.5 5.5 23V8.5C11.5 8.5 18 7 24 2.5Z
+  gradient 2F7A66 to 123A30, 3 wide cream rim, inside: flame outer in FFF1CC with the core shape in FBBF24, right half 14 % darker
+Logs: two round-ended lines 4.5 wide, 15,37 to 33,31.5 in 8A7460 and 33,37 to 15,31.5 in A78D74
+Smoke: M24 27C20.5 23.5 27.5 21 24 17C21.5 14 25 12 24 9, D6E5DC at 55 %, 2.2 wide
+
+## The two boxes
+Workout, same order of importance as today: active workout, invite, planned, nothing. Small line on top (time or who), bold line below.
+Invite: gold border, a cross and a cream tick button, and the box grows to 276 wide while Coach Max's box shrinks to 72 with only his face. Nothing planned: "No invites today" and a plus, dashed border.
+Coach Max: face, "Coach Max · AI", "Today's tip". Tap: he crouches, jumps out of the box, and the box grows into a speech bubble (364 x 144, at 452) with the tip appearing word by word while his mouth moves. Tap again to close. The AI tag is always visible.
+
+## Your climb (sheet, 768 high, radius 32, opened from the header)
+Title "Your climb" (24), filter button, close button. A mountain with a flag at the top and a tent at the bottom.
+Five places, 72 dp faces, centre x and y inside the sheet: 130 196 | 300 312 | 112 428 | 300 544 | 112 656. A dotted cream path joins them.
+Places 1 to 4: my 4 buddies, longest current streak at the top. Place 5: Coach Max, always, not ranked.
+Next to each face, on the free side: "33 days" (24 bold) and the name (16 bold, up to two lines, then "…"). Both ring halves, and a green tick when in. Not in yet: face at 60 %.
+Empty place: dashed circle with a plus, "Add a buddy".
+Tap a face: Home shows that streak.
+Filter sheet "Who climbs with you?", "4 buddies at a time. Coach Max always comes along." The four existing choices, each with the 4 faces it gives: Highest Streak, Most Workouts, Best All-Time, Custom. The filter decides who; the current streak decides how high.
+
+## Moves
+Sheet up: 380 ms, ease out. Sheet down, always, also on close: 340 ms.
+Climb opens: faces pop in one after another from the top, 70 ms apart, 420 ms each with a little bounce.
+Filter opens over the climb: the climb stays, shrinks to 95 % and goes dark. Choosing a filter: the filter slides away, then the faces pop in again.
+Tap a face: it leaves the mountain, grows and lands in the ring on Home in 620 ms while the sheet slides down. Then the ring halves draw in over 900 ms and the number and nameplate fade in over 300 ms.
+The face in the ring breathes slowly, as today.

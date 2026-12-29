@@ -927,7 +927,7 @@ class _DashboardPageState extends State<DashboardPage>
   Widget _buildDashboardHeader() {
     final c = AppColors.of(context);
     final ink = headerInk(context);
-    return AppHeader(
+    final header = AppHeader(
       title: 'Streaks',
       actions: [
         // Sort/filter lived in the old carousel header, which this
@@ -985,6 +985,40 @@ class _DashboardPageState extends State<DashboardPage>
         ),
       ],
     );
+    // A light skin's level text is dark, and here it lies on the night scene.
+    final page = context.watch<AccentThemeProvider>().palette.background;
+    if (ThemeData.estimateBrightnessForColor(page) == Brightness.dark) return header;
+    return Theme(
+      data: Theme.of(context).copyWith(extensions: [
+        c.copyWith(inkMuted: SceneColors.softText, warn: nightColors.warn),
+      ]),
+      child: header,
+    );
+  }
+
+  /// The scene's lights: today's check-ins of the streak on screen, as the
+  /// ring reads them. None on an "Add Buddy" slot or before the first load.
+  SceneLights _sceneLights() {
+    if (_allStreaks.isEmpty) return kNoLights;
+    final streak = _focusedOf(_wheelItems());
+    if (streak is! TeamStreak) return kNoLights;
+    final myId = _supabase.auth.currentUser?.id;
+    bool isIn(String? id) => streak.todayCheckIns.any((ci) => ci.userId == id);
+    final buddy = _buddyOf(streak);
+    final buddyIn = buddy != null && isIn(buddy.userId);
+    return (
+      me: myId != null && isIn(myId) ? _memberColor(myId) : null,
+      buddy: !buddyIn
+          ? null
+          : buddy.isCoachMax
+              ? SceneColors.coachMax
+              : _memberColor(buddy.userId),
+      label: sceneLabel(
+        meIn: isIn(myId),
+        buddy: buddy == null ? null : _getDisplayName(streak),
+        buddyIn: buddyIn,
+      ),
+    );
   }
 
   /// A member's check-in ring colour: their equipped ring, else the Default.
@@ -995,7 +1029,6 @@ class _DashboardPageState extends State<DashboardPage>
   /// it takes over the section label directly above the wheel — same position,
   /// same tap target.
   Widget _buildStreakListEntry() {
-    final c = AppColors.of(context);
     return GestureDetector(
       onTap: () => _once.run(_showAllStreaks),
       behavior: HitTestBehavior.opaque,
@@ -1008,8 +1041,8 @@ class _DashboardPageState extends State<DashboardPage>
               child: Text(
                 'YOUR ACTIVE STREAKS',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: c.inkMuted,
+                style: const TextStyle(
+                  color: SceneColors.softText,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.5,
@@ -1018,7 +1051,7 @@ class _DashboardPageState extends State<DashboardPage>
               ),
             ),
             const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 16, color: c.inkMuted),
+            const Icon(Icons.chevron_right_rounded, size: 16, color: SceneColors.softText),
           ],
         ),
       ),
@@ -1104,7 +1137,6 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _buildSwipeHint() {
-    final c = AppColors.of(context);
     return Opacity(
       opacity: 0.6,
       child: Padding(
@@ -1112,14 +1144,15 @@ class _DashboardPageState extends State<DashboardPage>
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.chevron_left_rounded, size: 18, color: c.inkMuted),
+            Icon(Icons.chevron_left_rounded, size: 18, color: SceneColors.softText),
             const SizedBox(width: 6),
             Text(
               'swipe to pick a buddy',
-              style: TextStyle(color: c.inkMuted, fontSize: 12),
+              style: TextStyle(
+                  color: SceneColors.softText, shadows: SceneColors.textHalo, fontSize: 12),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded, size: 18, color: c.inkMuted),
+            Icon(Icons.chevron_right_rounded, size: 18, color: SceneColors.softText),
           ],
         ),
       ),
@@ -1155,7 +1188,7 @@ class _DashboardPageState extends State<DashboardPage>
   /// [displayItems] is the wheel's items, needed to resolve the leading
   /// team-status card exactly the way the old standalone slab did.
   Widget _buildInfoTray(List<dynamic> displayItems, DateTime now) {
-    final c = AppColors.of(context);
+    final c = nightColors;
     final tip =
         coachTips[CoachTipRotation.session.indexAt(now, coachTips.length)];
     // Same condition/result the old standalone "Team Activity" slab used —
@@ -1181,6 +1214,7 @@ class _DashboardPageState extends State<DashboardPage>
         children: [
           PageView(
             controller: _trayController,
+            clipBehavior: Clip.none, // the glass's soft shadow falls below the box
             onPageChanged: (i) => setState(() => _trayIndex = i),
             children: cards,
           ),
@@ -1219,12 +1253,21 @@ class _DashboardPageState extends State<DashboardPage>
   static const _kTrayCardPaddingWithDots = EdgeInsets.fromLTRB(16, 12, 16, 24);
 
   /// The clay slab every tray card sits on. One shell, so the three card types
-  /// can't drift apart in radius, shadow or padding.
+  /// can't drift apart in radius, shadow or padding. [glass] is the same card
+  /// inside the info tray, where the ink is [nightColors] on every skin.
   Widget _clayTraySlab({
     required Widget child,
     EdgeInsets? padding,
-    Color? color,
+    bool glass = false,
   }) {
+    padding ??= const EdgeInsets.fromLTRB(16, 12, 16, 12);
+    if (glass) {
+      return GlassCard(
+        margin: const EdgeInsets.symmetric(horizontal: 26),
+        padding: padding,
+        child: child,
+      );
+    }
     final c = AppColors.of(context);
     return Container(
       // 26 (not 20) so clayShadow()'s ~20px reach (offset 6 + blur 14 on the
@@ -1232,9 +1275,9 @@ class _DashboardPageState extends State<DashboardPage>
       // visible now the Scaffold sits on the true accent background instead
       // of the closer-toned clayBg.
       margin: const EdgeInsets.symmetric(horizontal: 26),
-      padding: padding ?? const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: padding,
       decoration: BoxDecoration(
-        color: color ?? c.claySurface,
+        color: c.claySurface,
         borderRadius: BorderRadius.circular(26),
         boxShadow: c.clayShadow(),
       ),
@@ -1256,13 +1299,12 @@ class _DashboardPageState extends State<DashboardPage>
     Color? titleColor,
     String? subtitle,
     Widget? trailing,
-    Color? color,
     Widget? below,
     bool inTray = false,
   }) {
-    final c = AppColors.of(context);
+    final c = inTray ? nightColors : AppColors.of(context);
     return _clayTraySlab(
-      color: color,
+      glass: inTray,
       padding: inTray ? _kTrayCardPaddingWithDots : null,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1344,7 +1386,7 @@ class _DashboardPageState extends State<DashboardPage>
 
   /// A small raised clay action pill.
   Widget _trayAction(String text, Color role, FutureOr<void> Function() onTap) {
-    final c = AppColors.of(context);
+    final c = nightColors;
     return GestureDetector(
       onTap: () => _trayOnce.run(onTap),
       behavior: HitTestBehavior.opaque,
@@ -1372,7 +1414,7 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _trayIconAction(IconData icon, Color role, FutureOr<void> Function() onTap) {
-    final c = AppColors.of(context);
+    final c = nightColors;
     return GestureDetector(
       onTap: () => _trayOnce.run(onTap),
       child: Container(
@@ -1392,10 +1434,9 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _buildTrayWorkout() {
-    final c = AppColors.of(context);
-    // Only site on the dashboard needing "danger"; AppColors carries no such
-    // token, so read it off the palette rather than adding a field for one use.
-    final danger = context.watch<AccentThemeProvider>().palette.statusDanger;
+    final c = nightColors;
+    // AppColors carries no "danger" token, so read it off the palette.
+    final danger = AccentPalette.emeraldInk.statusDanger;
     final currentUserId = _supabase.auth.currentUser?.id;
 
     // ── Priority 1: Active workout (in_progress) ──
@@ -1474,8 +1515,9 @@ class _DashboardPageState extends State<DashboardPage>
     String? subtitle,
     required Widget trailing,
   }) {
-    final c = AppColors.of(context);
+    final c = nightColors;
     return _clayTraySlab(
+      glass: true,
       padding: _kTrayCardPaddingWithDots,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1528,8 +1570,9 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _buildTrayCoachTip(Map<String, dynamic> tip) {
-    final c = AppColors.of(context);
+    final c = nightColors;
     return _clayTraySlab(
+      glass: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -1613,14 +1656,17 @@ class _DashboardPageState extends State<DashboardPage>
   /// reserves room for the dots overlay in that fixed 128px box; the
   /// standalone persistent placement sizes to its own content as before.
   Widget _buildWeekCard(DateTime today, {bool inTray = false}) {
-    final c = AppColors.of(context);
-    final danger = context.watch<AccentThemeProvider>().palette.statusDanger;
+    final c = inTray ? nightColors : AppColors.of(context);
+    final danger = inTray
+        ? AccentPalette.emeraldInk.statusDanger
+        : context.watch<AccentThemeProvider>().palette.statusDanger;
     final monday = today.subtract(Duration(days: today.weekday - 1));
     final week = List.generate(7, (i) => monday.add(Duration(days: i)));
     final checkedCount =
         week.where((d) => !d.isAfter(today) && _isDateCheckedIn(d)).length;
 
     return _clayTraySlab(
+      glass: inTray,
       padding: inTray ? _kTrayCardPaddingWithDots : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1653,7 +1699,7 @@ class _DashboardPageState extends State<DashboardPage>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children:
-                week.map((date) => _buildWeekDay(date, today, danger)).toList(),
+                week.map((date) => _buildWeekDay(date, today, danger, c)).toList(),
           ),
         ],
       ),
@@ -1663,8 +1709,7 @@ class _DashboardPageState extends State<DashboardPage>
   /// One day's circle for [_buildWeekCard]. "Missed" = a past day that's
   /// neither checked in nor a logged break — a day still in progress today
   /// never counts (see isPast).
-  Widget _buildWeekDay(DateTime date, DateTime today, Color danger) {
-    final c = AppColors.of(context);
+  Widget _buildWeekDay(DateTime date, DateTime today, Color danger, AppColors c) {
     // Straight row lookup for every column, today included — the
     // _hasCheckedInToday special-case caused the boundary-hour double-🔥
     // (see _isDateCheckedIn).
@@ -1772,7 +1817,6 @@ class _DashboardPageState extends State<DashboardPage>
   /// Clay avatar for one wheel slot. [d] is 0.0 focused → 1.0 fully peeked.
   Widget _buildCarouselAvatar(TeamStreak streak, double d) {
     final c = AppColors.of(context);
-    final accentPalette = context.watch<AccentThemeProvider>().palette;
     final size = 108.0 - 32.0 * d;      // 108 focused → 76 peeked
     final focused = d < 0.5;
 
@@ -1894,8 +1938,9 @@ class _DashboardPageState extends State<DashboardPage>
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: c.readableForeground(accentPalette.background),
+                style: const TextStyle(
+                  color: SceneColors.cream,
+                  shadows: SceneColors.textHalo,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -2032,7 +2077,8 @@ class _DashboardPageState extends State<DashboardPage>
             Text(
               'Add Buddy',
               style: TextStyle(
-                color: c.inkMuted,
+                color: SceneColors.softText,
+                shadows: SceneColors.textHalo,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
@@ -2312,8 +2358,8 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _buildStreakDangerCard(TeamMember buddy, Duration remaining) {
-    final c = AppColors.of(context);
-    final danger = context.read<AccentThemeProvider>().palette.statusDanger;
+    final c = nightColors;
+    final danger = AccentPalette.emeraldInk.statusDanger;
     final surface = c.tint(danger, surface: c.claySurface);
     // Fills up toward the deadline — the inverse of `remaining`, off the same
     // window/value the "Xh Ym" text reads, so it recomputes on that text's
@@ -2328,7 +2374,7 @@ class _DashboardPageState extends State<DashboardPage>
     // row, which _trayRow's single Row-with-trailing shape can't express
     // without changing every other card built on it.
     return _clayTraySlab(
-      color: surface,
+      glass: true,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2384,7 +2430,7 @@ class _DashboardPageState extends State<DashboardPage>
   /// Full-width counterpart to [_trayAction], for a card whose button gets
   /// its own row instead of sitting beside the title.
   Widget _fullWidthTrayButton(String text, Color role, FutureOr<void> Function() onTap) {
-    final c = AppColors.of(context);
+    final c = nightColors;
     return GestureDetector(
       onTap: () => _trayOnce.run(onTap),
       behavior: HitTestBehavior.opaque,
@@ -2414,7 +2460,7 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _buildTeamFeedCard(TeamStreak streak) {
-    final c = AppColors.of(context);
+    final c = nightColors;
     return FutureBuilder<List<_FeedEvent>>(
       future: _teamFeeds.putIfAbsent(streak.id, () => _loadTeamFeed(streak)),
       builder: (context, snapshot) {
@@ -2423,6 +2469,7 @@ class _DashboardPageState extends State<DashboardPage>
         // reads as a bug, so the card simply isn't there.
         if (events.isEmpty) return const SizedBox.shrink();
         return _clayTraySlab(
+          glass: true,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2446,8 +2493,8 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _buildFeedRow(_FeedEvent e) {
-    final c = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
+    final c = nightColors;
+    const palette = AccentPalette.emeraldInk;
     final (icon, role) = switch (e.kind) {
       _FeedKind.checkIn => (Icons.local_fire_department_rounded, c.streakOrange),
       _FeedKind.milestone => (Icons.emoji_events_rounded, palette.statusWarning),
@@ -3592,10 +3639,10 @@ class _DashboardPageState extends State<DashboardPage>
       children: [
         Scaffold(
           backgroundColor: context.watch<AccentThemeProvider>().palette.background,
-          // The doodles sit under everything on Home; the body fills the
-          // screen (the shell's extendBody), so their fractions are of it.
+          // The mountains sit under everything on Home; the body fills the
+          // screen (the shell's extendBody).
           body: Stack(fit: StackFit.expand, children: [
-            const HomeDoodles(),
+            MountainScene(lights: _sceneLights()),
             _isLoading
               ? _buildLoadingSkeleton()
               : SafeArea(
