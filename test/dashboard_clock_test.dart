@@ -304,10 +304,10 @@ void main() {
       '_minute.dispose();',
       'tick: _minute,',
     });
-    expect(lines.where((l) => l == 'tick: _minute,').length, 4,
-        reason: 'tray, standalone week card, danger card, feed age');
+    expect(lines.where((l) => l == 'tick: _minute,').length, 2,
+        reason: 'tray, nameplate');
     expect(lines.where((l) => l == '_minute.value++;').length, 2);
-    expect(lines.length, 8);
+    expect(lines.length, 6);
 
     final timer = RegExp(
         r'_countdownTimer = Timer\.periodic\(const Duration\(minutes: 1\), \(_\) \{\s*'

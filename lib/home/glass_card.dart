@@ -21,15 +21,15 @@ class GlassCard extends StatelessWidget {
     required this.child,
     this.padding = EdgeInsets.zero,
     this.margin = EdgeInsets.zero,
+    this.radius = const BorderRadius.all(Radius.circular(24)),
     this.blur = kGlassBlur,
   });
 
   final Widget child;
   final EdgeInsets padding;
   final EdgeInsets margin;
+  final BorderRadius radius;
   final bool blur;
-
-  static const radius = BorderRadius.all(Radius.circular(24));
 
   @override
   Widget build(BuildContext context) {
@@ -43,8 +43,8 @@ class GlassCard extends StatelessWidget {
     return Padding(
       padding: margin,
       child: CustomPaint(
-        painter: const _GlassShadow(),
-        foregroundPainter: const _GlassEdge(),
+        painter: _GlassShadow(radius),
+        foregroundPainter: _GlassEdge(radius),
         child: blur
             ? ClipRRect(
                 borderRadius: radius,
@@ -62,11 +62,13 @@ class GlassCard extends StatelessWidget {
 /// 0 8 24. Only outside the card: a BoxShadow also fills the space under it,
 /// which would darken the glass.
 class _GlassShadow extends CustomPainter {
-  const _GlassShadow();
+  const _GlassShadow(this.radius);
+
+  final BorderRadius radius;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final card = GlassCard.radius.toRRect(Offset.zero & size);
+    final card = radius.toRRect(Offset.zero & size);
     canvas
       ..save()
       ..clipPath(Path()
@@ -83,16 +85,18 @@ class _GlassShadow extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GlassShadow old) => false;
+  bool shouldRepaint(_GlassShadow old) => old.radius != radius;
 }
 
 /// The 1 px rim, and the bright line just inside its top.
 class _GlassEdge extends CustomPainter {
-  const _GlassEdge();
+  const _GlassEdge(this.radius);
+
+  final BorderRadius radius;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final card = GlassCard.radius.toRRect(Offset.zero & size);
+    final card = radius.toRRect(Offset.zero & size);
     final inner = card.deflate(1);
     canvas
       ..drawDRRect(card, inner, Paint()..color = SceneColors.glassEdge)
@@ -107,5 +111,5 @@ class _GlassEdge extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GlassEdge old) => false;
+  bool shouldRepaint(_GlassEdge old) => old.radius != radius;
 }

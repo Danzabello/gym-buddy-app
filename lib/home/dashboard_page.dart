@@ -164,17 +164,6 @@ class DashboardPage extends StatefulWidget {
   State<DashboardPage> createState() => _DashboardPageState();
 }
 
-/// One row of the post-check-in team activity feed. Nothing persists these —
-/// they're assembled from the tables that already record the underlying facts.
-enum _FeedKind { checkIn, milestone, breakDay }
-
-class _FeedEvent {
-  final _FeedKind kind;
-  final String text;
-  final DateTime at;
-  const _FeedEvent(this.kind, this.text, this.at);
-}
-
 class _DashboardPageState extends State<DashboardPage>
     with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   /// Kept alive across tab switches: the dashboard loads once and refreshes
@@ -187,7 +176,6 @@ class _DashboardPageState extends State<DashboardPage>
   final WorkoutService _workoutService = WorkoutService();
   final TeamSyncService _teamSyncService = TeamSyncService();
   final BreakDayService _breakDayService = BreakDayService();
-  final NudgeService _nudgeService = NudgeService();
   final _once = RunOnce();
   final _trayOnce = RunOnce();
   /// A favourite tapped but not yet reloaded, by streak id.
@@ -202,22 +190,11 @@ class _DashboardPageState extends State<DashboardPage>
   /// falls back the way safe_user_tz does.
   Map<String, String> _buddyTimezones = {};
 
-  /// Activity-feed futures per team_streak_id, memoised so a page rebuild
-  /// (every carousel swipe) doesn't refire the query. Dropped
-  /// on refresh and whenever a live check-in lands for that team — which is
-  /// all the realtime wiring the feed needs.
-  final Map<String, Future<List<_FeedEvent>>> _teamFeeds = {};
-
-  
   Set<String> _myCheckInDates = {}; // real check-in dates, fixes heatmap fabrication bug
   Set<String> _myBreakDates = {};   // own uncancelled break_day_usage dates (local-labelled)
   bool _isOnBreakToday = false;     // signed-in user on break for their local today
   Map<String, bool> _buddyOnBreakToday = {}; // buddy id -> on break in THEIR local today
   List<TeamStreak> _allStreaks = [];
-  /// What the "All Streaks" list shows: friends only, in the selected order.
-  /// In favourites mode this is a *filtered* subset — use [_streakCount] for
-  /// labels so a mode with no matches never reads as "no streaks".
-  List<TeamStreak> get _listStreaks => sortStreaks(_allStreaks, _streakSortMode);
   List<Map<String, dynamic>> _todaysWorkouts = [];
   bool _hasCheckedInToday = false;
   /// Equipped `ring_color` shop item per team member (userId → color),
@@ -337,8 +314,8 @@ class _DashboardPageState extends State<DashboardPage>
 
   /// A wheel that opens on [slot]. 10080 is divisible by every wheel size
   /// (1–9), so it swipes both directions.
-  PageController _wheelController(int slot) =>
-      PageController(viewportFraction: 0.35, initialPage: 10080 + slot);
+  PageController _wheelController(int slot, [double fraction = 0.38]) =>
+      PageController(viewportFraction: fraction, initialPage: 10080 + slot);
 
   @override
   void initState() {
@@ -810,7 +787,6 @@ class _DashboardPageState extends State<DashboardPage>
     final viewerCheckedIn = updatedCheckIns.any((ci) => ci.userId == viewerId);
     setState(() {
       _allStreaks = [..._allStreaks]..[streakIndex] = updatedStreak;
-      _teamFeeds.remove(teamStreakId);  // feed reloads with the new check-in
       // Banner is only ever for a buddy's check-in, never the viewer's own
       // (that path already has its own on-screen feedback), and only when
       // the live_checkin_banner setting allows it and this tab is showing
@@ -858,66 +834,90 @@ class _DashboardPageState extends State<DashboardPage>
   dynamic _focusedOf(List<dynamic> items) =>
       items[_currentCarouselIndex.clamp(0, items.length - 1)];
 
-  Widget _buildDashboardBody() {
+  /// [height] is the room between the header and the nav bar.
+  Widget _buildDashboardBody(double height) {
     if (_allStreaks.isEmpty) return _buildNoStreaksCard();
-    final displayItems = _wheelItems();
+    final items = _wheelItems();
 
     // ✅ Debug output
-    debugLog('📊 WHEEL ITEMS (${displayItems.length}):');
-    for (var i = 0; i < displayItems.length; i++) {
-      final it = displayItems[i];
+    debugLog('📊 WHEEL ITEMS (${items.length}):');
+    for (var i = 0; i < items.length; i++) {
+      final it = items[i];
       debugLog('  [$i] ${it is TeamStreak ? it.teamName : 'Add Buddy'}');
     }
     debugLog('  Current index: $_currentCarouselIndex');
 
-    // On nearly every phone the persistent week card would push the tray
-    // off-screen, so it folds into the tray's own swipe instead — see
-    // _buildInfoTray.
-    final compact = _isCompactHeight(context);
+    final focused = _focusedOf(items);
+    final ring = ringLayout(
+      MediaQuery.sizeOf(context).width,
+      height - StreakNumber.height - _kTrayHeight - 16 - _kLinkHeight - 16 - CheckInButton.height - 7,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildStreakListEntry(),
-        _buildBuddyWheel(displayItems),
-        _buildSwipeHint(),
-        _buildCheckInCard(displayItems),
-        // Fills the room the "Take a break day" link vacates once you've
-        // checked in. Follows the focused wheel slot, same as the streak
-        // count and the "on break today" line above it.
-        if (_hasCheckedInToday) ...[
-          const SizedBox(height: 8),
-          _buildMilestoneCard(displayItems),
-        ],
-        const SizedBox(height: 8),
-        // The tip, the folded week card and the status slot take their value
-        // from the clock but change rarely: a tick rebuilds the tray only when
-        // one of them has changed.
-        ClockPart(
-          tick: _minute,
-          clock: widget.clock,
-          select: (now) => _trayClockValues(displayItems, now),
-          builder: (_, now) => _buildInfoTray(displayItems, now),
-        ),
-        if (!compact) ...[
-          const SizedBox(height: 8),
-          ClockPart(
+        StreakNumber(streak: focused is TeamStreak ? focused.currentStreak : null),
+        SizedBox(height: ring.above - BuddyWheel.over),
+        _buildBuddyWheel(items, ring.size),
+        SizedBox(height: ring.below - BuddyWheel.under),
+        // The tip and the week card take their value from the clock but change
+        // rarely: a tick rebuilds the tray only when one of them has changed.
+        // The old tray cards sit in a fixed height, so their text stops growing
+        // here until the calendar card replaces them (step 4).
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.1,
+          child: ClockPart(
             tick: _minute,
             clock: widget.clock,
-            select: _dayOf,
-            builder: (_, now) => _buildWeekCard(now),
+            select: (now) => (_dayOf(now), CoachTipRotation.session.indexAt(now, coachTips.length)),
+            builder: (_, now) => _buildInfoTray(now),
           ),
-        ],
-        const SizedBox(height: 2),
+        ),
+        const SizedBox(height: 16),
+        // Its room stays when it goes, so Check In never moves.
+        SizedBox(
+          height: _kLinkHeight,
+          child: _hasCheckedInToday ? null : _buildBreakLink(),
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: CheckInButton(
+            done: _hasCheckedInToday,
+            onBreak: _isOnBreakToday,
+            busy: _isCheckingIn,
+            // Also when both taps land before the spinner is drawn.
+            onTap: () => _isCheckingIn ? null : _checkIn(),
+          ),
+        ),
+        const SizedBox(height: 7),
       ],
     );
   }
 
-  /// True for nearly every phone (a Pixel 7a is ~919dp) — the tray and a
-  /// separate persistent week card don't both fit, so the week card folds
-  /// into the tray instead. See _buildDashboardBody/_buildInfoTray.
-  bool _isCompactHeight(BuildContext context) =>
-      MediaQuery.of(context).size.height < 1000;
+  static const _kTrayHeight = 128.0;
+  static const _kLinkHeight = 56.0;
+
+  Widget _buildBreakLink() => Center(
+        child: TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            foregroundColor: SceneColors.softText,
+          ),
+          onPressed: _showTakeBreakDialog,
+          child: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'Take a break day',
+              style: TextStyle(
+                shadows: SceneColors.textHalo,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      );
 
   /// Mirrors [AppColors.actionGradient]'s formula for the non-orange tokens, so
   /// every clay gradient is derived from one role colour, never a second hex.
@@ -1025,137 +1025,128 @@ class _DashboardPageState extends State<DashboardPage>
   Color _memberColor(String userId) =>
       _memberRingColors[userId] ?? AppColors.of(context).avatarRing;
 
-  /// The "Your Active Streaks (N)" entry point. The old header pill is gone, so
-  /// it takes over the section label directly above the wheel — same position,
-  /// same tap target.
-  Widget _buildStreakListEntry() {
-    return GestureDetector(
-      onTap: () => _once.run(_showAllStreaks),
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 2),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Flexible(
-              child: Text(
-                'YOUR ACTIVE STREAKS',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: SceneColors.softText,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.5,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded, size: 16, color: SceneColors.softText),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// ✅ INFINITE CAROUSEL - Wraps around in a circle.
-  /// Centre slot focused, neighbours peeking; the 10080 % N wrap is unchanged.
-  Widget _buildBuddyWheel(List<dynamic> displayItems) {
+  /// The wheel, wrapping round: 10080 % N, see [_wheelController].
+  Widget _buildBuddyWheel(List<dynamic> displayItems, double size) {
     // Off screen (first load, or a reload behind the skeleton): the wheel
     // would mount on slot 0, so open it on the slot the card shows.
-    if (!_carouselController.hasClients) {
-      _carouselController.dispose();
+    // A turned phone has another width: the new controller takes over the page
+    // the wheel is on, and the old one goes once the wheel has let go of it.
+    final fraction = BuddyWheel.viewportFraction(MediaQuery.sizeOf(context).width);
+    final old = _carouselController;
+    if (!old.hasClients || old.viewportFraction != fraction) {
       _carouselController = _wheelController(
-          _currentCarouselIndex.clamp(0, displayItems.length - 1));
+          _currentCarouselIndex.clamp(0, displayItems.length - 1), fraction);
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     }
-    return SizedBox(
-      height: 170,
-      child: AnimatedBuilder(
-        animation: _carouselEntranceAnimation,
-        builder: (context, child) {
-          return Transform.translate(
-            offset: Offset(
-              0,
-              (1 - _carouselEntranceAnimation.value) * 100,
+    final focused = _focusedOf(displayItems);
+    final wheel = BuddyWheel(
+      controller: _carouselController,
+      size: size,
+      buddies: [
+        for (final item in displayItems) item is TeamStreak ? _wheelBuddy(item) : null,
+      ],
+      coachMaxFace: coachMaxWheelFace,
+      // ✅ ONLY update index - preset stays locked
+      onPageChanged: (index) => setState(() => _currentCarouselIndex = index),
+      onAddBuddy: () {
+        // _onTabChanged moves the PageView and the nav bar's highlight.
+        HapticFeedback.selectionClick();
+        context.findAncestorStateOfType<_HomeScreenState>()?._onTabChanged(1);
+      },
+      star: focused is TeamStreak && !focused.isCoachMaxTeam ? _starBadge(focused) : null,
+      plate: _buildNamePlate(focused),
+    );
+    return Theme(
+      // The star and the AI tag lie on the night scene, on every skin.
+      data: Theme.of(context).copyWith(extensions: [nightColors]),
+      child: _reduceMotion
+          ? wheel
+          : AnimatedBuilder(
+              animation: _carouselEntranceAnimation,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(0, (1 - _carouselEntranceAnimation.value) * 100),
+                child: Opacity(
+                  opacity: _carouselEntranceAnimation.value.clamp(0.0, 1.0),
+                  child: child,
+                ),
+              ),
+              child: wheel,
             ),
-            child: Opacity(
-              opacity: _carouselEntranceAnimation.value.clamp(0.0, 1.0),
-              child: child,
-            ),
-          );
-        },
-        child: PageView.builder(
-          controller: _carouselController,
-          // The favourite star's sparks fly past the 170px box.
-          clipBehavior: Clip.none,
-          onPageChanged: (index) {
-            final newIndex = index % displayItems.length;
+    );
+  }
 
-            // ✅ ONLY update index - preset stays locked
-            setState(() {
-              _currentCarouselIndex = newIndex;
-            });
-          },
-          itemCount: null,
-          itemBuilder: (context, index) {
-            final displayIndex = index % displayItems.length;
-            final item = displayItems[displayIndex];
+  WheelBuddy _wheelBuddy(TeamStreak streak) {
+    final buddy = _buddyOf(streak);
+    final myId = _supabase.auth.currentUser?.id;
+    return WheelBuddy(
+      streakId: streak.id,
+      name: _getDisplayName(streak),
+      avatarId: buddy?.avatarId,
+      isCoachMax: streak.isCoachMaxTeam,
+      ring: [
+        // The painter starts at the top and goes clockwise: the signed-in user
+        // last puts their half on the left, whatever order the members came in.
+        for (final m in [
+          ...streak.members.where((m) => m.userId != myId),
+          ...streak.members.where((m) => m.userId == myId),
+        ])
+          (
+            color: m.isCoachMax ? SceneColors.coachMax : _memberColor(m.userId),
+            checkedIn: _isIn(streak, m.userId),
+          ),
+      ],
+      onOpen: streak.isCoachMaxTeam || buddy == null
+          ? null
+          : () => _once.run(() => _showBuddyProfile(streak, buddy)),
+    );
+  }
 
-            return AnimatedBuilder(
-              animation: _carouselController,
-              builder: (context, child) {
-                // 0.0 = centred/focused, 1.0 = fully peeked at the edge.
-                double d;
-                if (_carouselController.position.haveDimensions &&
-                    _carouselEntranceAnimation.value >= 1.0) {
-                  final page = _carouselController.page ?? index.toDouble();
-                  d = (page - index).abs().clamp(0.0, 1.0);
-                } else {
-                  d = displayIndex == _currentCarouselIndex ? 0.0 : 1.0;
-                }
-
-                return Center(
-                  child: GestureDetector(
-                    onTap: () {
-                      _carouselController.animateToPage(
-                        index,
-                        duration: const Duration(milliseconds: 300),
-                        curve: Curves.easeInOut,
-                      );
-                    },
-                    child: item != null
-                        ? _buildCarouselAvatar(item as TeamStreak, d)
-                        : _buildAddFriendPlaceholder(d),
-                  ),
-                );
-              },
-            );
-          },
-        ),
+  /// The nameplate of the place in the middle. Only this rebuilds on a minute
+  /// tick, and only when the time on it changes.
+  Widget _buildNamePlate(dynamic focused) {
+    if (focused is! TeamStreak) return const NamePlate(name: 'Add Buddy');
+    final buddy = _buddyOf(focused);
+    String? shown(DateTime now) => switch (_timeLeft(focused, now)) {
+          null => null,
+          final left => timeLeftText(left),
+        };
+    return ClockPart(
+      tick: _minute,
+      clock: widget.clock,
+      select: shown,
+      builder: (_, now) => NamePlate(
+        name: _getDisplayName(focused),
+        isCoachMax: focused.isCoachMaxTeam,
+        checkedIn: buddy != null && _isIn(focused, buddy.userId),
+        onBreak: _isBuddyOnBreak(focused),
+        timeLeft: _timeLeft(focused, now),
       ),
     );
   }
 
-  Widget _buildSwipeHint() {
-    return Opacity(
-      opacity: 0.6,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 0, bottom: 2),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.chevron_left_rounded, size: 18, color: SceneColors.softText),
-            const SizedBox(width: 6),
-            Text(
-              'swipe to pick a buddy',
-              style: TextStyle(
-                  color: SceneColors.softText, shadows: SceneColors.textHalo, fontSize: 12),
-            ),
-            const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded, size: 18, color: SceneColors.softText),
-          ],
-        ),
-      ),
+  bool _isIn(TeamStreak streak, String? userId) =>
+      streak.todayCheckIns.any((ci) => ci.userId == userId);
+
+  /// See [streakTimeLeft]. Coach Max checks in by himself, so his streak only
+  /// ever waits for me.
+  Duration? _timeLeft(TeamStreak streak, DateTime now) {
+    final buddy = _buddyOf(streak);
+    final needMe = !_isOnBreakToday &&
+        !_hasCheckedInToday &&
+        !_isIn(streak, _supabase.auth.currentUser?.id);
+    final needBuddy = buddy != null &&
+        !streak.isCoachMaxTeam &&
+        !_isBuddyOnBreak(streak) &&
+        !_isIn(streak, buddy.userId);
+    final myZone = _myZone;
+    return streakTimeLeft(
+      streak: streak.currentStreak,
+      mine: !needMe
+          ? null
+          : myZone == null
+              ? now
+              : tz.TZDateTime.from(now, myZone),
+      buddys: needBuddy ? tz.TZDateTime.from(now, _zoneOf(buddy.userId)) : null,
     );
   }
 
@@ -1169,47 +1160,22 @@ class _DashboardPageState extends State<DashboardPage>
 
   static DateTime _dayOf(DateTime now) => DateTime(now.year, now.month, now.day);
 
-  /// What the info tray takes from the clock: the day (folded week card), the
-  /// coach tip, and whether the focused buddy is inside the danger window
-  /// (which card the status slot shows, and so the tray's page count).
-  Object _trayClockValues(List<dynamic> displayItems, DateTime now) {
-    final focused = _focusedOf(displayItems);
-    final buddy =
-        _hasCheckedInToday && focused is TeamStreak && !focused.isCoachMaxTeam
-            ? _buddyOf(focused)
-            : null;
-    return (
-      _dayOf(now),
-      CoachTipRotation.session.indexAt(now, coachTips.length),
-      buddy != null && _dangerRemaining(buddy, now) != null,
-    );
-  }
-
-  /// [displayItems] is the wheel's items, needed to resolve the leading
-  /// team-status card exactly the way the old standalone slab did.
-  Widget _buildInfoTray(List<dynamic> displayItems, DateTime now) {
+  Widget _buildInfoTray(DateTime now) {
     final c = nightColors;
     final tip =
         coachTips[CoachTipRotation.session.indexAt(now, coachTips.length)];
-    // Same condition/result the old standalone "Team Activity" slab used —
-    // just relocated here as the tray's leading, unshuffled page.
-    final teamStatusCard =
-        _hasCheckedInToday ? _buildTeamStatusCard(displayItems, now) : null;
     final rotating = [_buildTrayWorkout(), _buildTrayCoachTip(tip)];
     final orderedRotating = _trayOrder.map((i) => rotating[i]).toList();
 
     final cards = <Widget>[
-      // Compact-height phones fold the persistent week card into the tray
-      // itself instead of also rendering it below — see _buildDashboardBody.
-      if (_isCompactHeight(context)) _buildWeekCard(now, inTray: true),
-      if (teamStatusCard != null) teamStatusCard,
+      _buildWeekCard(now),
       ...orderedRotating,
     ];
 
     return SizedBox(
       // Sized to the tallest real card (the 3-line coach tip) with its
       // trimmed padding — not a clamp: nothing is cut at this height.
-      height: 128,
+      height: _kTrayHeight,
       child: Stack(
         children: [
           PageView(
@@ -1263,7 +1229,7 @@ class _DashboardPageState extends State<DashboardPage>
     padding ??= const EdgeInsets.fromLTRB(16, 12, 16, 12);
     if (glass) {
       return GlassCard(
-        margin: const EdgeInsets.symmetric(horizontal: 26),
+        margin: const EdgeInsets.symmetric(horizontal: 24),
         padding: padding,
         child: child,
       );
@@ -1286,29 +1252,21 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   /// Shared [icon] · [label]/[title] · optional [trailing] row used by every
-  /// state of the workout tray card. [inTray] centers the content vertically
-  /// and reserves room at the bottom for the dots overlay — see
-  /// _kTrayCardPaddingWithDots — since only the workout tray states sit
-  /// inside that fixed 128px PageView box; _buildMilestoneCard's calls sit
-  /// in the normal scrolling column and don't pass it.
+  /// state of the workout tray card.
   Widget _trayRow({
     required Widget leading,
     required String label,
     required String title,
-    Color? labelColor,
     Color? titleColor,
-    String? subtitle,
     Widget? trailing,
-    Widget? below,
-    bool inTray = false,
   }) {
-    final c = inTray ? nightColors : AppColors.of(context);
+    final c = nightColors;
     return _clayTraySlab(
-      glass: inTray,
-      padding: inTray ? _kTrayCardPaddingWithDots : null,
+      glass: true,
+      padding: _kTrayCardPaddingWithDots,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: inTray ? MainAxisAlignment.center : MainAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -1324,7 +1282,7 @@ class _DashboardPageState extends State<DashboardPage>
                       label,
                       style: TextStyle(
                         fontSize: 10,
-                        color: labelColor ?? c.inkMuted,
+                        color: c.inkMuted,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.8,
                       ),
@@ -1340,18 +1298,12 @@ class _DashboardPageState extends State<DashboardPage>
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (subtitle != null)
-                      Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 11, color: c.inkMuted),
-                      ),
                   ],
                 ),
               ),
               if (trailing != null) ...[const SizedBox(width: 10), trailing],
             ],
           ),
-          if (below != null) below,
         ],
       ),
     );
@@ -1453,7 +1405,6 @@ class _DashboardPageState extends State<DashboardPage>
         title: activeWorkout['workout_type'] ?? 'Workout',
         titleColor: c.streakOrange,
         trailing: _trayAction('Continue', c.streakOrange, () => _checkIn()),
-        inTray: true,
       );
     }
 
@@ -1479,7 +1430,6 @@ class _DashboardPageState extends State<DashboardPage>
                 () => _answerInviteDash(pendingInvite['id'], accept: false)),
           ],
         ),
-        inTray: true,
       );
     }
 
@@ -1507,7 +1457,7 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   /// Vector-icon, vertically-centered variant of the "TODAY'S WORKOUT" tray
-  /// card. Bespoke rather than a _trayRow(inTray: true) call: this one
+  /// card. Bespoke rather than a _trayRow call: this one
   /// always needs the centering/dots-clearance treatment, so it's baked in
   /// directly rather than threading the flag through.
   Widget _buildTodayWorkoutCard({
@@ -1650,28 +1600,22 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// Persistent (non-swipeable) 7-day week card — see _buildDashboardBody
-  /// and _buildInfoTray for where it's placed depending on screen height.
-  /// [inTray] is true only for the latter: it centers the content and
-  /// reserves room for the dots overlay in that fixed 128px box; the
-  /// standalone persistent placement sizes to its own content as before.
-  Widget _buildWeekCard(DateTime today, {bool inTray = false}) {
-    final c = inTray ? nightColors : AppColors.of(context);
-    final danger = inTray
-        ? AccentPalette.emeraldInk.statusDanger
-        : context.watch<AccentThemeProvider>().palette.statusDanger;
+  /// The 7-day week card, the tray's first page.
+  Widget _buildWeekCard(DateTime today) {
+    final c = nightColors;
+    final danger = AccentPalette.emeraldInk.statusDanger;
     final monday = today.subtract(Duration(days: today.weekday - 1));
     final week = List.generate(7, (i) => monday.add(Duration(days: i)));
     final checkedCount =
         week.where((d) => !d.isAfter(today) && _isDateCheckedIn(d)).length;
 
     return _clayTraySlab(
-      glass: inTray,
-      padding: inTray ? _kTrayCardPaddingWithDots : null,
+      glass: true,
+      padding: _kTrayCardPaddingWithDots,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: inTray ? MainAxisAlignment.center : MainAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1814,187 +1758,12 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// Clay avatar for one wheel slot. [d] is 0.0 focused → 1.0 fully peeked.
-  Widget _buildCarouselAvatar(TeamStreak streak, double d) {
-    final c = AppColors.of(context);
-    final size = 108.0 - 32.0 * d;      // 108 focused → 76 peeked
-    final focused = d < 0.5;
-
-    // Get the friend's info
-    final friendMember = streak.isCoachMaxTeam ? null : _buddyOf(streak);
-
-    // Viewer-relative order for the check-in ring: with the painter's
-    // clockwise-from-top layout, the first member lands on the RIGHT arc
-    // and the last on the LEFT — so put the signed-in user last, resolved
-    // fresh every build rather than trusting streak.members' fetch order.
-    final myId = Supabase.instance.client.auth.currentUser?.id;
-    final orderedMembers = [
-      ...streak.members.where((m) => m.userId != myId),
-      ...streak.members.where((m) => m.userId == myId),
-    ];
-
-    return Opacity(
-      opacity: 1.0 - 0.4 * d,            // 1.0 focused → 0.6 peeked
-      child: GestureDetector(
-        onTap: focused && !streak.isCoachMaxTeam && friendMember != null
-            ? () => _once.run(() => _showBuddyProfile(streak, friendMember))
-            : null,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: size + 26,
-              height: size + 26,
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    width: size,
-                    height: size,
-                    decoration: streak.isCoachMaxTeam
-                        ? coachMaxCircleDecoration(context)
-                            .copyWith(boxShadow: c.clayShadow())
-                        : BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(
-                              colors: [c.claySurfaceLight, c.claySurface],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            boxShadow: c.clayShadow(),
-                          ),
-                    foregroundDecoration: streak.isCoachMaxTeam
-                        ? coachMaxRingDecoration(context, size)
-                        : null,
-                    child: Center(
-                      child: streak.isCoachMaxTeam
-                          ? coachMaxWheelFace(size, focused)
-                          : ClipOval(
-                              child: UserAvatar(
-                                avatarId: friendMember?.avatarId ?? 'avatar_1',
-                                size: size * 0.82,
-                                animated: focused,
-                              ),
-                            ),
-                    ),
-                  ),
-
-                  // Check-in ring: one arc per team member, filled once they
-                  // have checked in today. Reads the same members/todayCheckIns
-                  // the old floating chip did — no extra query. Focused slot
-                  // only; it fades out as the avatar peeks away.
-                  if (focused)
-                    IgnorePointer(
-                      child: Opacity(
-                        opacity: (1 - d * 2).clamp(0.0, 1.0),
-                        child: _AnimatedCheckInRing(
-                          key: ValueKey('checkin_ring_${streak.id}'),
-                          size: size + 14,
-                          segmentColors: [
-                            for (final m in orderedMembers)
-                              _memberColor(m.userId),
-                          ],
-                          checkedIn: [
-                            for (final m in orderedMembers)
-                              streak.todayCheckIns
-                                  .any((ci) => ci.userId == m.userId),
-                          ],
-                          track: c.claySurfaceLight,
-                        ),
-                      ),
-                    ),
-
-                  // 🤖 AI disclosure — Coach Max shares this wheel with real
-                  // buddies, so the tag has to ride on the avatar itself.
-                  if (streak.isCoachMaxTeam)
-                    const Positioned(bottom: 0, child: AiCornerBadge()),
-
-                  // ⭐ Favorite toggle (non-Coach Max, focused slot only)
-                  if (!streak.isCoachMaxTeam && focused)
-                    // 48px tap box, 32px badge where it always sat.
-                    Positioned(top: -8, right: -8, child: _starBadge(streak)),
-
-                  // ✓ Team completed today
-                  if (!streak.isCoachMaxTeam && streak.isCompleteToday)
-                    Positioned(bottom: 0, right: 0, child: _doneBadge()),
-
-                  // 🛡 On-break status dot — human buddies only. Server-resolved
-                  // for THEIR local today.
-                  if (friendMember != null &&
-                      _buddyOnBreakToday[friendMember.userId] == true)
-                    Positioned(bottom: 0, left: 0, child: _onBreakBadge()),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            // A peeked page is centred ~85% across the screen, so its label has
-            // only ~2x(width-centre) before the edge slices it. Sizing to the
-            // avatar keeps long names ellipsised rather than cut.
-            SizedBox(
-              width: size + 30,
-              child: Text(
-                _getDisplayName(streak),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: SceneColors.cream,
-                  shadows: SceneColors.textHalo,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _starBadge(TeamStreak streak) => _FavStarBadge(
         key: ValueKey('fav_star_${streak.id}'),
         on: _favOverrides[streak.id] ?? streak.isFavorite,
         gradOn: _grad(AppColors.of(context).warn),
         onTap: () => _once.run(() => _toggleFavorite(streak)),
       );
-
-  Widget _doneBadge() {
-    final c = AppColors.of(context);
-    return Container(
-      width: 30,
-      height: 30,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: _grad(c.success),
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Icon(Icons.check_rounded,
-          size: 17, color: c.readableForeground(c.success)),
-    );
-  }
-
-  Widget _onBreakBadge() {
-    final c = AppColors.of(context);
-    return Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: _grad(c.info),
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Icon(Icons.shield, size: 14, color: c.readableForeground(c.info)),
-    );
-  }
 
   /// The other member of a two-person team, or null if the viewer is the only
   /// member. `get_user_streaks` filters solo teams out (migration
@@ -2033,230 +1802,6 @@ class _DashboardPageState extends State<DashboardPage>
     return friendMember.displayName;  // Fall back to display name
   }
 
-  Widget _buildAddFriendPlaceholder(double d) {
-    final c = AppColors.of(context);
-    final size = 108.0 - 32.0 * d;
-    return Opacity(
-      opacity: 1.0 - 0.4 * d,
-      child: GestureDetector(
-        onTap: () {
-          // Navigate to Buddies tab. Was only mutating _selectedIndex
-          // directly, which re-highlights the bottom nav bar but never
-          // moves the PageView -- _onTabChanged() is the method that
-          // actually does both (confirmed via GymBuddyNavBar's own
-          // onTabSelected wiring).
-          HapticFeedback.selectionClick();
-          final homeState = context.findAncestorStateOfType<_HomeScreenState>();
-          homeState?._onTabChanged(1); // Switch to Buddies tab
-        },
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: size + 18,
-              height: size + 18,
-              child: Center(
-                child: Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [c.claySurfaceLight, c.claySurface],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: c.clayShadow(inset: true),
-                  ),
-                  child: Icon(Icons.person_add_rounded,
-                      size: size * 0.34, color: c.inkMuted),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Add Buddy',
-              style: TextStyle(
-                color: SceneColors.softText,
-                shadows: SceneColors.textHalo,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Social nudge built from the focused streak's own check-ins. Presentation
-  /// only — [CheckInStatus] already carries name, time and order.
-  String? _nudgeCopy(TeamStreak streak) {
-    if (_hasCheckedInToday) return null;
-    final currentUserId = Supabase.instance.client.auth.currentUser?.id;
-    final others = streak.todayCheckIns
-        .where((c) => c.userId != currentUserId)
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
-    if (others.isEmpty) return null;
-
-    final first = _nicknames[others.first.userId] ?? others.first.displayName;
-    if (others.length == 1) return '$first already checked in, keep pace';
-    return '$first +${others.length - 1} already checked in, keep pace';
-  }
-
-  /// ✅ The clay check-in slab: focused streak's name and count, the nudge,
-  /// the CTA, and the Take a Break escape hatch.
-  Widget _buildCheckInCard(List<dynamic> displayItems) {
-    final c = AppColors.of(context);
-    final ink = c.readableForeground(c.claySurface);
-    final focused = _focusedOf(displayItems);
-    final streak = focused is TeamStreak ? focused : null;
-    final nudge = streak == null ? null : _nudgeCopy(streak);
-
-    return Container(
-      // 26, matching _clayTraySlab — keeps clayShadow()'s ~20px reach clear
-      // of the screen edge now that the Scaffold sits on the true accent
-      // background (see _clayTraySlab's margin comment).
-      margin: const EdgeInsets.symmetric(horizontal: 26),
-      padding: const EdgeInsets.fromLTRB(22, 16, 22, 14),
-      decoration: BoxDecoration(
-        color: c.claySurface,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Column(
-        children: [
-          // The wheel already names and pictures whoever is focused, so the
-          // card leads with the number instead of repeating the name.
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              streak != null
-                  ? '${streak.currentStreak} DAY STREAK'
-                  : '— DAY STREAK',
-              maxLines: 1,
-              style: TextStyle(
-                color: streak != null ? ink : c.inkMuted,
-                fontSize: 36,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
-              ),
-            ),
-          ),
-          if (_isBuddyOnBreak(focused)) ...[
-            const SizedBox(height: 6),
-            Text(
-              'on break today',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: c.info,
-              ),
-            ),
-          ],
-          if (nudge != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              nudge,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: c.streakOrange, // actionGradient's base stop
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          _buildCheckInCta(),
-          if (_isOnBreakToday) ...[
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.shield, size: 13, color: c.info),
-                const SizedBox(width: 5),
-                Text(
-                  'Your streak is protected today.',
-                  style: TextStyle(fontSize: 12, color: c.inkMuted),
-                ),
-              ],
-            ),
-          ],
-          // Take a Break — subtle text link
-          if (!_hasCheckedInToday) ...[
-            const SizedBox(height: 12),
-            GestureDetector(
-              onTap: _showTakeBreakDialog,
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  'Take a break day',
-                  style: TextStyle(
-                    color: c.inkMuted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCheckInCta() {
-    final c = AppColors.of(context);
-    final done = _hasCheckedInToday;
-    // Done reads as a status, not an action, so it drops the action gradient.
-    final fill = done ? _grad(c.success) : c.actionGradient;
-    final label = c.readableForeground(fill.last);
-
-    return PressScale(
-      onTap: done || _isCheckingIn ? null : _checkIn,
-      child: Container(
-        width: double.infinity,
-        height: 58,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: fill,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(19),
-          boxShadow: c.clayShadow(inset: done),
-        ),
-        child: Center(
-          child: _isCheckingIn
-              ? SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 3, color: label),
-                )
-              : Text(
-                  done ? 'Checked In' : 'Check In',
-                  style: TextStyle(
-                    color: label,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-        ),
-      ),
-    );
-  }
-
-  // ── Post-check-in cards ─────────────────────────────────────────────────
-  // Two slabs that only exist once you've checked in, filling the space the
-  // "Take a break day" link leaves behind. Both read the focused wheel slot,
-  // so a swipe re-renders them with no extra plumbing.
-
-  /// Streak danger opens at 18:00 in the BUDDY's own zone — the same cutoff
-  /// coach-max-cron's PART 3 now fires on, so the card and the push agree.
-  static const int _kDangerHour = 18;
-
   /// What safe_user_tz() falls back to for a missing or null timezone. Kept
   /// identical to the DB helper and to coach-max-cron's FALLBACK_TZ.
   static const String _kFallbackTz = 'Europe/Dublin';
@@ -2293,426 +1838,6 @@ class _DashboardPageState extends State<DashboardPage>
     } catch (_) {
       return null;
     }
-  }
-
-  String _displayName(String userId, String fallback) =>
-      _nicknames[userId] ?? fallback;
-
-  /// Time left before the streak breaks for [buddy], or null while it isn't
-  /// yet their evening — resolved entirely in the buddy's own zone.
-  Duration? _dangerRemaining(TeamMember buddy, DateTime now) =>
-      dangerRemainingAt(
-        tz.TZDateTime.from(now, _zoneOf(buddy.userId)),
-        cutoffHour: _kDangerHour,
-      );
-
-  String _feedAge(DateTime now, DateTime at) {
-    final d = now.difference(at);
-    if (d.inMinutes < 1) return 'just now';
-    if (d.inMinutes < 60) return '${d.inMinutes}m ago';
-    if (d.inHours < 24) return '${d.inHours}h ago';
-    return '${d.inDays}d ago';
-  }
-
-  /// CARD 1 — one slot, two rendered states: the danger countdown or the
-  /// activity feed. "Secured" is still a real resolved state out of
-  /// [resolveStatusSlot] (its own regression coverage in
-  /// test/status_slot_test.dart depends on that), it just has no card of its
-  /// own anymore — the slot renders nothing for it, and the caller omits the
-  /// slot's spacing too so no gap is left behind.
-  ///
-  /// The danger window owns the slot: inside it the card reports where the
-  /// team's streak stands, and outside it the feed has the slot to itself.
-  Widget? _buildTeamStatusCard(List<dynamic> displayItems, DateTime now) {
-    final focused = _focusedOf(displayItems);
-    if (focused is! TeamStreak) return const SizedBox.shrink();
-
-    // Coach Max never reaches either status variant — there's no real buddy
-    // whose check-in the streak is waiting on. His team falls through to the
-    // feed, which still has his daily check-ins and yours to show.
-    final buddy = focused.isCoachMaxTeam ? null : _buddyOf(focused);
-    final remaining = buddy == null ? null : _dangerRemaining(buddy, now);
-    switch (resolveStatusSlot(
-      hasBuddy: buddy != null,
-      buddyCheckedIn: buddy != null &&
-          focused.todayCheckIns.any((ci) => ci.userId == buddy.userId),
-      inDangerWindow: remaining != null,
-    )) {
-      case StatusSlot.danger:
-        // The countdown text and the bar move every minute. The window closing
-        // is the tray's business (_trayClockValues), so a tick that lands on
-        // the deadline shows zero until the tray swaps the card.
-        return ClockPart(
-          tick: _minute,
-          clock: widget.clock,
-          builder: (_, now) => _buildStreakDangerCard(
-            buddy!,
-            _dangerRemaining(buddy, now) ?? Duration.zero,
-          ),
-        );
-      case StatusSlot.secured:
-        return null;
-      case StatusSlot.feed:
-        return _buildTeamFeedCard(focused);
-    }
-  }
-
-  Widget _buildStreakDangerCard(TeamMember buddy, Duration remaining) {
-    final c = nightColors;
-    final danger = AccentPalette.emeraldInk.statusDanger;
-    final surface = c.tint(danger, surface: c.claySurface);
-    // Fills up toward the deadline — the inverse of `remaining`, off the same
-    // window/value the "Xh Ym" text reads, so it recomputes on that text's
-    // 1-minute tick (the card sits in a ClockPart) with no rebuild trigger of
-    // its own.
-    final totalWindowMinutes =
-        const Duration(hours: 24 - _kDangerHour).inMinutes;
-    final elapsed =
-        (1 - remaining.inMinutes / totalWindowMinutes).clamp(0.0, 1.0);
-
-    // Bespoke layout, not _trayRow: the nudge button needs its own full-width
-    // row, which _trayRow's single Row-with-trailing shape can't express
-    // without changing every other card built on it.
-    return _clayTraySlab(
-      glass: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _trayIconGlyph(Icons.hourglass_bottom_rounded, role: danger),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'STREAK AT RISK',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: danger,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    // The focused buddy wheel above already identifies who —
-                    // no name here.
-                    Text(
-                      "Hasn't checked in yet",
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: c.readableForeground(surface),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Streak breaks in ${remaining.inHours}h ${remaining.inMinutes % 60}m',
-                      style: TextStyle(fontSize: 11, color: c.inkMuted),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          _thinTrack(elapsed, danger, track: c.tint(danger, surface: surface)),
-          const SizedBox(height: 10),
-          _fullWidthTrayButton('Nudge →', danger, () => _nudgeBuddy(buddy)),
-        ],
-      ),
-    );
-  }
-
-  /// Full-width counterpart to [_trayAction], for a card whose button gets
-  /// its own row instead of sitting beside the title.
-  Widget _fullWidthTrayButton(String text, Color role, FutureOr<void> Function() onTap) {
-    final c = nightColors;
-    return GestureDetector(
-      onTap: () => _trayOnce.run(onTap),
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        width: double.infinity,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: _grad(role),
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: c.clayShadow(),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: c.readableForeground(role),
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTeamFeedCard(TeamStreak streak) {
-    final c = nightColors;
-    return FutureBuilder<List<_FeedEvent>>(
-      future: _teamFeeds.putIfAbsent(streak.id, () => _loadTeamFeed(streak)),
-      builder: (context, snapshot) {
-        final events = snapshot.data ?? const <_FeedEvent>[];
-        // Still loading, or a team with nothing to say yet — an empty slab
-        // reads as a bug, so the card simply isn't there.
-        if (events.isEmpty) return const SizedBox.shrink();
-        return _clayTraySlab(
-          glass: true,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'TEAM ACTIVITY',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: c.inkMuted,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(height: 6),
-              for (final e in events) _buildFeedRow(e),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildFeedRow(_FeedEvent e) {
-    final c = nightColors;
-    const palette = AccentPalette.emeraldInk;
-    final (icon, role) = switch (e.kind) {
-      _FeedKind.checkIn => (Icons.local_fire_department_rounded, c.streakOrange),
-      _FeedKind.milestone => (Icons.emoji_events_rounded, palette.statusWarning),
-      _FeedKind.breakDay => (Icons.nightlight_round, c.info),
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: role),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              e.text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: c.readableForeground(c.claySurface),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          ClockPart(
-            tick: _minute,
-            clock: widget.clock,
-            builder: (_, now) => Text(
-              _feedAge(now, e.at),
-              style: TextStyle(fontSize: 11, color: c.inkMuted),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// CARD 2 — the focused team's next streak milestone.
-  Widget _buildMilestoneCard(List<dynamic> displayItems) {
-    final focused = _focusedOf(displayItems);
-    if (focused is! TeamStreak) return const SizedBox.shrink();
-
-    final role = context.read<AccentThemeProvider>().palette.statusWarning;
-    final current = focused.currentStreak;
-    final next = getNextMilestone(current);
-
-    if (next == null) {
-      return _trayRow(
-        leading: _trayIconGlyph(Icons.workspace_premium_rounded, role: role),
-        label: 'MILESTONES',
-        labelColor: role,
-        title: 'Every milestone cleared',
-        subtitle: '${daysLabel(current)} and counting',
-      );
-    }
-
-    return _trayRow(
-      leading: _trayIconGlyph(Icons.emoji_events_rounded, role: role),
-      label: 'NEXT MILESTONE',
-      labelColor: role,
-      title: '${next.name} · ${daysLabel(next.target)}',
-      subtitle: '${daysLabel(next.toGo)} to go',
-      below: _thinTrack(next.progress, role),
-    );
-  }
-
-  Widget _thinTrack(double value, Color role, {Color? track}) {
-    final c = AppColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: LinearProgressIndicator(
-          value: value,
-          minHeight: 6,
-          backgroundColor: track ?? c.claySurfaceLight,
-          color: role,
-        ),
-      ),
-    );
-  }
-
-  Future<void> _nudgeBuddy(TeamMember buddy) async {
-    final name = _displayName(buddy.userId, buddy.displayName);
-    final result = await _nudgeService.sendNudge(
-      targetUserId: buddy.userId,
-      targetDisplayName: name,
-    );
-    if (!mounted) return;
-
-    final c = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
-    final (message, background) = switch (result) {
-      NudgeResult.sent => ('Nudge sent to $name.', c.success),
-      NudgeResult.alreadySent => ('Already nudged $name today', c.inkMuted),
-      NudgeResult.tooEarly =>
-        ('Too early to nudge — try after 10am', palette.statusWarning),
-      NudgeResult.error => ('Couldn\'t send that nudge', palette.statusDanger),
-    };
-    if (result == NudgeResult.sent) HapticFeedback.mediumImpact();
-
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: background,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    ));
-  }
-
-  /// The focused team's last few events, built entirely from tables that
-  /// already record them: daily_team_checkins for check-ins, break_day_usage
-  /// for break days (both are teammate-readable under existing RLS). No events
-  /// table and no new RPC — milestones aren't stored anywhere, so they're
-  /// derived in [_deriveMilestones].
-  Future<List<_FeedEvent>> _loadTeamFeed(TeamStreak streak) async {
-    final me = _supabase.auth.currentUser?.id;
-    final memberIds = streak.members.map((m) => m.userId).toList();
-
-    String who(String id) {
-      if (id == me) return 'You';
-      final member = streak.members.firstWhere(
-        (m) => m.userId == id,
-        orElse: () =>
-            TeamMember(userId: id, displayName: 'Buddy', isCoachMax: false),
-      );
-      return _displayName(id, member.displayName);
-    }
-
-    try {
-      final (checkIns, breaks) = await (
-        _supabase
-            .from('daily_team_checkins')
-            .select('user_id, check_in_date, check_in_time')
-            .eq('team_streak_id', streak.id)
-            .order('check_in_time', ascending: false)
-            .limit(40),
-        _supabase
-            .from('break_day_usage')
-            .select('user_id, break_date')
-            .inFilter('user_id', memberIds)
-            .isFilter('cancelled_at', null)
-            .order('break_date', ascending: false)
-            .limit(6),
-      ).wait;
-
-      final events = <_FeedEvent>[];
-
-      for (final row in checkIns) {
-        final raw = (row['check_in_time'] ?? row['check_in_date']) as String?;
-        final at = raw == null ? null : DateTime.tryParse(raw);
-        final userId = row['user_id'] as String?;
-        if (at == null || userId == null) continue;
-        events.add(_FeedEvent(
-          _FeedKind.checkIn,
-          '${who(userId)} checked in',
-          at.toLocal(),
-        ));
-      }
-
-      for (final row in breaks) {
-        final at = DateTime.tryParse(row['break_date'] as String? ?? '');
-        final userId = row['user_id'] as String?;
-        if (at == null || userId == null) continue;
-        events.add(_FeedEvent(
-          _FeedKind.breakDay,
-          '${who(userId)} took a break day',
-          at,
-        ));
-      }
-
-      events.addAll(_deriveMilestones(streak, checkIns));
-      events.sort((a, b) => b.at.compareTo(a.at));
-      return events.take(4).toList();
-    } catch (e) {
-      if (kDebugMode) debugLog('❌ Team feed load failed: $e');
-      return [];
-    }
-  }
-
-  /// Milestones live in no table, so they're reconstructed: one complete day
-  /// (every member checked in) is one streak day, so the Nth-newest complete
-  /// day sat at `currentStreak - N`. Walks back only while the dates stay
-  /// consecutive — a gap means that run had already ended.
-  // ponytail: only sees the fetched window (~40 rows). If milestones ever need
-  // to survive further back than that, that's when an events table earns its
-  // keep.
-  List<_FeedEvent> _deriveMilestones(
-      TeamStreak streak, List<Map<String, dynamic>> checkIns) {
-    if (streak.currentStreak <= 0 || streak.members.isEmpty) return [];
-
-    final byDate = <String, Set<String>>{};
-    for (final row in checkIns) {
-      final date = row['check_in_date'] as String?;
-      final userId = row['user_id'] as String?;
-      if (date == null || userId == null) continue;
-      byDate.putIfAbsent(date, () => <String>{}).add(userId);
-    }
-
-    final complete = byDate.entries
-        .where((e) => e.value.length >= streak.members.length)
-        .map((e) => DateTime.tryParse(e.key))
-        .whereType<DateTime>()
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
-
-    final events = <_FeedEvent>[];
-    for (var i = 0; i < complete.length; i++) {
-      if (i > 0 && complete[i - 1].difference(complete[i]).inDays != 1) break;
-      final name = kStreakMilestones[streak.currentStreak - i];
-      if (name != null) {
-        events.add(_FeedEvent(
-          _FeedKind.milestone,
-          '$name — ${streak.currentStreak - i}-day streak',
-          complete[i],
-        ));
-      }
-    }
-    return events;
   }
 
   Future<void> _showTakeBreakDialog() async {
@@ -3254,7 +2379,6 @@ class _DashboardPageState extends State<DashboardPage>
         };
       }
       _hasCheckedInToday     = today(hasCheckedIn, _hasCheckedInToday, false);
-      _teamFeeds.clear();
       _todaysWorkouts        = today(todaysWorkouts, _todaysWorkouts, <Map<String, dynamic>>[]);
       _isLoading             = false;
       _loadedFresh           = true;
@@ -3651,20 +2775,14 @@ class _DashboardPageState extends State<DashboardPage>
                     children: [
                       _buildDashboardHeader(),
                       const NoticeHomeCard(),
+                      // The safe area ends at the nav bar (the shell's
+                      // extendBody), so this is all the room there is.
                       Expanded(
-                        child: SingleChildScrollView(
-                          // Explicit rather than relying on the platform
-                          // default: no iOS-style rubber-band when content
-                          // already fits (checked — nothing overrides
-                          // MaterialApp's own ClampingScrollPhysics here,
-                          // this just makes it not implicit).
-                          physics: const ClampingScrollPhysics(),
-                          // The nav bar floats over the body (extendBody), so
-                          // reserve its height or the last card hides under it.
-                          padding: EdgeInsets.only(
-                            bottom: 62 + MediaQuery.paddingOf(context).bottom,
+                        child: LayoutBuilder(
+                          builder: (context, box) => SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
+                            child: _buildDashboardBody(box.maxHeight),
                           ),
-                          child: _buildDashboardBody(),
                         ),
                       ),
                     ],
@@ -3828,13 +2946,6 @@ class _DashboardPageState extends State<DashboardPage>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     _loadStreakData();
-  }
-
-  Future<void> _showAllStreaks() {
-    return showDialog(
-      context: context,
-      builder: (context) => _AllStreaksDialog(streaks: _listStreaks),
-    );
   }
 
   // Pure lookup against real server rows. No _hasCheckedInToday special-case:
@@ -4210,72 +3321,78 @@ class _FavStarBadgeState extends State<_FavStarBadge>
     final c = AppColors.of(context);
     final on = widget.on;
     final innerSpark = Color.lerp(c.warn, Colors.white, 0.5)!;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: SizedBox(
-        width: 48,
-        height: 48,
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_star, _sparks]),
-          builder: (context, _) {
-            final p = _star.value;
-            final pose = _pose(_move, p);
-            final ms = _sparks.value * _sparkMs;
-            final outerQ = (ms / 520).clamp(0.0, 1.0);
-            final innerQ = ((ms - 70) / 460).clamp(0.0, 1.0);
-            return Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                // Behind the badge, so they burst out from under it.
-                if (_sparks.isAnimating)
-                  IgnorePointer(
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        for (var i = 0; i < 6; i++)
-                          _spark(i * 60.0, 6, 38, 8, c.warn, outerQ),
-                        for (var i = 0; i < 6; i++)
-                          _spark(30 + i * 60.0, 4, 24, 5, innerSpark, innerQ),
-                      ],
-                    ),
-                  ),
-                Opacity(
-                  opacity: (pose.opacity + _cut.opacity * (1 - p))
-                      .clamp(0.0, 1.0),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: on
-                            ? widget.gradOn
-                            : [c.claySurfaceLight, c.claySurface],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+    return Semantics(
+      container: true,
+      button: true,
+      toggled: on,
+      label: 'Favourite',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_star, _sparks]),
+            builder: (context, _) {
+              final p = _star.value;
+              final pose = _pose(_move, p);
+              final ms = _sparks.value * _sparkMs;
+              final outerQ = (ms / 520).clamp(0.0, 1.0);
+              final innerQ = ((ms - 70) / 460).clamp(0.0, 1.0);
+              return Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  // Behind the badge, so they burst out from under it.
+                  if (_sparks.isAnimating)
+                    IgnorePointer(
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          for (var i = 0; i < 6; i++)
+                            _spark(i * 60.0, 6, 38, 8, c.warn, outerQ),
+                          for (var i = 0; i < 6; i++)
+                            _spark(30 + i * 60.0, 4, 24, 5, innerSpark, innerQ),
+                        ],
                       ),
-                      boxShadow: c.clayShadow(inset: on),
                     ),
-                    child: Transform.rotate(
-                      angle: pose.turn + _cut.turn * (1 - p),
-                      child: Transform.scale(
-                        scale: pose.scale + _cut.scale * (1 - p),
-                        child: Icon(
-                          on ? Icons.star_rounded : Icons.star_border_rounded,
-                          size: 18,
-                          color:
-                              on ? c.readableForeground(c.warn) : c.inkMuted,
+                  Opacity(
+                    opacity: (pose.opacity + _cut.opacity * (1 - p))
+                        .clamp(0.0, 1.0),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: on
+                              ? widget.gradOn
+                              : [c.claySurfaceLight, c.claySurface],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        boxShadow: c.clayShadow(inset: on),
+                      ),
+                      child: Transform.rotate(
+                        angle: pose.turn + _cut.turn * (1 - p),
+                        child: Transform.scale(
+                          scale: pose.scale + _cut.scale * (1 - p),
+                          child: Icon(
+                            on ? Icons.star_rounded : Icons.star_border_rounded,
+                            size: 18,
+                            color:
+                                on ? c.readableForeground(c.warn) : c.inkMuted,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

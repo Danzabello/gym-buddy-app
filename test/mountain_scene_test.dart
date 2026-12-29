@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_buddy_app/home/buddy_wheel.dart';
 import 'package:gym_buddy_app/home/glass_card.dart';
 import 'package:gym_buddy_app/home/mountain_scene.dart';
 import 'package:gym_buddy_app/home/scene_colors.dart';
@@ -236,11 +237,7 @@ void main() {
     }
 
     Future<void> swipeTo(WidgetTester t, int page) async {
-      t
-          .widgetList<PageView>(find.byType(PageView))
-          .map((p) => p.controller!)
-          .singleWhere((c) => c.viewportFraction == 0.35)
-          .jumpToPage(page);
+      t.widget<BuddyWheel>(find.byType(BuddyWheel)).controller.jumpToPage(page);
       for (var i = 0; i < 12; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }
@@ -321,9 +318,14 @@ void main() {
       testWidgets('${palette.name}: text on the scene and the glass can be read', (t) async {
         await open(t, palette: palette, size: const Size(412, 915));
         double onNight(Color c) => AppColors.contrastRatio(c, SceneColors.nightSky.last);
-        for (final text in ['YOUR ACTIVE STREAKS', 'swipe to pick a buddy', 'Sam']) {
-          expect(onNight(t.widget<Text>(find.text(text).first).style!.color!), greaterThan(4.5), reason: text);
-        }
+        t.widget<Text>(find.text('14 day streak')).textSpan!.visitChildren((span) {
+          expect(onNight(span.style!.color!), greaterThan(4.5), reason: span.toPlainText());
+          return true;
+        });
+        expect(onNight(DefaultTextStyle.of(t.element(find.text('Take a break day'))).style.color!),
+            greaterThan(4.5));
+        expect(AppColors.contrastRatio(t.widget<Text>(find.text('Sam')).style!.color!, SceneColors.nameplate),
+            greaterThan(4.5));
         final header = t.element(find.descendant(of: find.byType(AppHeader), matching: find.byType(Stack)).first);
         // The header lies at the top, where the sky is darker than nightSky[1].
         expect(AppColors.contrastRatio(AppColors.of(header).inkMuted, SceneColors.nightSky[1]), greaterThan(4.5));

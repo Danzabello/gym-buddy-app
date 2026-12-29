@@ -35,6 +35,16 @@ abstract final class SceneColors {
   /// Coach Max wears no shop ring, so his light has its own colour.
   static const coachMax = Color(0xFF67E8F9);
 
+  /// The disc behind a face, and the pill with the name.
+  static const disc = [Color(0xFF245A41), Color(0xFF163828)];
+  static const nameplate = Color(0xFF12392E);
+  static const faintLine = Color(0x3DF8E7C9); // cream at 24 %
+  static const dashedLine = Color(0x73F8E7C9); // cream at 45 %
+
+  static const checkIn = [Color(0xFFED7130), Color(0xFFEA580C)];
+  static const checkedIn = Color(0xFF10B981);
+  static const onButton = Color(0xFF111827);
+
   static const glass = Color(0xFF103026);
   static const glassEdge = Color(0x29F8E7C9); // cream at 16 %
   static const glassShine = Color(0x24FFFFFF); // white at 14 %

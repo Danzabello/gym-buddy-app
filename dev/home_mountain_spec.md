@@ -1,6 +1,6 @@
 # New Home: approved design (28 Dec 2026)
 
-Sizes are dp on a 412 x 915 screen (Pixel 7a). Space moves in steps of 8. Side margin 24.
+The scene's sizes are dp on a 412 x 915 screen. The layout's are for 376 x 835, what the owner's Pixel 7a gives apps (29 Dec 2026). Space moves in steps of 8. Side margin 24.
 Text sizes: 80, 24, 16, 12 only. Font: the app's own.
 
 ## Colours (fixed, the scene is always night)
@@ -27,19 +27,24 @@ Lower hills: M0 590L90 556L190 604L300 562L412 600V915H0Z 164438 at 70 % | M0 70
 Light that follows check-ins, soft round glows that fade in over 0.9 s: I am in: my colour, centre 142 404, radius 250. Buddy in: their colour, centre 270 404, radius 250. Both in: warm light FFF4D6 to FBE3A6, centre 206 440, radius 200, plus the dawn sky.
 Two low lights on the hills (added 29 Dec 2026): I am in: my colour, centre 70 610, radius 170. Buddy in: their colour, centre 342 610, radius 170.
 
-## Layout, from the top
-1. Header as it is today (avatar, coins, level bar). Right side: the climb button, then the bell. The filter button leaves the header.
+## Layout, from the top (sizes of 29 Dec 2026)
+All y values are from the top of a 376 x 835 screen, status bar (41) included. The code uses the safe area and the gaps, never these positions.
+The header's own box ends at 145 and the nav bar starts at 749 on that screen (measured).
+1. Header as it is today (avatar, coins, level bar), from y 41. Right side: the climb button, then the bell. The filter button leaves the header.
    Climb button: 48 high pill with two overlapping 32 dp faces of my first two buddies, each with their ring colour. Label "Your climb".
-2. Number at 144: the streak, 80 bold cream, then "day streak" 24. Left aligned at 24.
-3. Ring at 240: 224 across, centred, stroke as today scaled up. Inside: a disc and the face at 164. The favourite star stays at the top right, as today.
-   The buddies before and after sit at the sides at 328, 64 across, half off the screen, 75 % visible. Swipe or tap to change.
-   Nameplate: 36 high pill over the bottom edge of the ring. Name in 16 bold, one line, cut with "…", at most 280 wide. A tick when the buddy is in. A small shield instead of the tick when the buddy is on a break. Coach Max shows his AI tag. Nickname wins over name.
-   In the last hours, as today's danger window decides, the nameplate shows the time left after the name, for example "Smoke One · 3 h left".
-4. Calendar card (glass) at 488, 148 high. See Calendar.
-5. Two glass boxes at 652, 64 high, 16 apart: workout on the left, Coach Max on the right.
-6. Check In at 732, 72 high, full width, radius 24, 24 bold. One of: "Check In" (orange), "Checked In" with a tick (green), "On a break" (glass, words only). Never a second line, never a Nudge button.
+2. Number at 145: the streak, 80 bold cream on a 72 line, then "day streak" 24 beside it on the same line. Left aligned at 24.
+3. Ring at 229: 200 across, centred, stroke as today scaled up. Inside: a disc and the face, scaled with it (196 and 164 in a ring of 224). The favourite star stays at the top right, as today.
+   My half is on the left. Coach Max's half is 67E8F9, the colour of his light.
+   The buddies before and after: 64 across, fully on screen, 12 from each edge, centred on the ring's height, 75 % visible. Swipe or tap to change. Coach Max at the side keeps a small AI tag.
+   Nameplate: 36 high pill over the bottom edge of the ring, 14 below it. Name in 16 bold, one line, cut with "…", at most 280 wide. A tick when the buddy is in. A small shield instead of the tick when the buddy is on a break. Coach Max shows his AI tag. Nickname wins over name.
+   Time left after the name, for example "Smoke One · 3 h left", and minutes in the last hour. It shows while the streak is above 0 and one of the two still needs to check in today; someone on a break does not need to, and Coach Max never does. Only I am missing: down to my midnight. Only my buddy: to theirs. Both: the sooner one. It opens at 18:00 for whoever the countdown is for.
+4. Calendar card (glass) at 462, 128 high. See Calendar.
+5. Two glass boxes at 606, 56 high, 16 apart: workout on the left, Coach Max on the right.
+6. Check In at 678, 64 high, full width, radius 24, 24 bold. One of: "Check In" (orange), "Checked In" with a tick (green), "On a break" (glass, words only; a tap still starts a check-in, which ends the break). Never a second line, never a Nudge button.
 7. Nav bar as it is today.
-Shorter screens: the ring shrinks first, down to 160. If it still does not fit, the page scrolls.
+Update card (when it shows): a glass pill under the header at 145, 48 high, radius 16, "You have 2 more updates" and "View". The number moves down to 201 and the ring to 277, 160 across. The rest stays.
+"Add a buddy" in the middle: "Start a streak" (24 bold) and "Add a buddy and climb together." (16) instead of the number. The ring is a see-through circle with a 2 dp dashed cream border at 45 % and an add-person icon at 48, no halves and no star. Nameplate "Add Buddy". A tap goes to Buddies. An empty place at the side shows a small add-person icon.
+Taller or wider screens: the ring is 53 % of the width (200 at 376), at most 224, and extra height goes above the calendar card. Shorter screens: the gaps round the ring shrink (12 to 4 above it, down to 24 below it), then the ring, down to 160, then the page scrolls.
 
 ## Calendar
 Row 1: next milestone name (16 bold) and "2 days to go" (12). On the right the pill "2 breaks left" with the shield; it opens the break sheet. Hidden once I am in or on a break.

@@ -1,4 +1,7 @@
-part of '../home_screen.dart';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
 
 /// Splits a ring into one arc per team member: solid in that member's colour
 /// once they have checked in today, a faint track if not. Recon confirmed teams
@@ -6,14 +9,15 @@ part of '../home_screen.dart';
 /// a larger team degrades gracefully rather than silently mis-rendering.
 ///
 /// [fillProgress] is 0.0 (track) → 1.0 (fully checked in) per segment, so
-/// _AnimatedCheckInRing can tween a segment in rather than popping it — the
+/// CheckInRing can tween a segment in rather than popping it — the
 /// endpoints are pixel-identical to the old boolean on/off draw.
 class _CheckInRingPainter extends CustomPainter {
   final List<Color> segmentColors;
   final List<double> fillProgress;
   final Color track;
 
-  static const stroke = 5.0;
+  /// The stroke of a ring [size] across: 5 at 122, as it was on the old wheel.
+  static double strokeOf(double size) => size * 5 / 122;
 
   const _CheckInRingPainter({
     required this.segmentColors,
@@ -25,6 +29,7 @@ class _CheckInRingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final n = segmentColors.length;
     if (n == 0) return;
+    final stroke = strokeOf(size.width);
 
     final rect = Rect.fromLTWH(
         stroke / 2, stroke / 2, size.width - stroke, size.height - stroke);
@@ -59,13 +64,13 @@ class _CheckInRingPainter extends CustomPainter {
 /// Tweens _CheckInRingPainter's fill from whatever it last was to the new
 /// checked-in state — reused for both the user's own check-in and a buddy's
 /// realtime one, so the ring never pops, only fills in.
-class _AnimatedCheckInRing extends StatefulWidget {
+class CheckInRing extends StatefulWidget {
   final List<Color> segmentColors;
   final List<bool> checkedIn;
   final Color track;
   final double size;
 
-  const _AnimatedCheckInRing({
+  const CheckInRing({
     super.key,
     required this.segmentColors,
     required this.checkedIn,
@@ -74,10 +79,10 @@ class _AnimatedCheckInRing extends StatefulWidget {
   });
 
   @override
-  State<_AnimatedCheckInRing> createState() => _AnimatedCheckInRingState();
+  State<CheckInRing> createState() => _CheckInRingState();
 }
 
-class _AnimatedCheckInRingState extends State<_AnimatedCheckInRing>
+class _CheckInRingState extends State<CheckInRing>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _anim;
@@ -101,7 +106,7 @@ class _AnimatedCheckInRingState extends State<_AnimatedCheckInRing>
   }
 
   @override
-  void didUpdateWidget(covariant _AnimatedCheckInRing old) {
+  void didUpdateWidget(covariant CheckInRing old) {
     super.didUpdateWidget(old);
     final newTarget = _fillFor(widget.checkedIn);
     if (newTarget.length != _toFill.length) {
@@ -115,9 +120,11 @@ class _AnimatedCheckInRingState extends State<_AnimatedCheckInRing>
     if (newTarget.toString() != _toFill.toString()) {
       _fromFill = _currentFill();
       _toFill = newTarget;
-      _controller
-        ..value = 0.0
-        ..forward();
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0);
+      }
     }
   }
 

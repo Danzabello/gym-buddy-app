@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:gym_buddy_app/home/buddy_wheel.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
@@ -58,10 +59,8 @@ void main() {
     }
   }
 
-  PageController wheel(WidgetTester t) => t
-      .widgetList<PageView>(find.byType(PageView))
-      .map((p) => p.controller!)
-      .singleWhere((c) => c.viewportFraction == 0.35);
+  PageController wheel(WidgetTester t) =>
+      t.widget<BuddyWheel>(find.byType(BuddyWheel)).controller;
 
   Future<void> open(WidgetTester t) async {
     t.view.physicalSize = const Size(600, 2000);
@@ -99,7 +98,7 @@ void main() {
   }
 
   void expectFocused(WidgetTester t, {required int streak, required int slot, required int of}) {
-    expect(find.text('$streak DAY STREAK'), findsOneWidget, reason: 'card');
+    expect(find.text('$streak day streak'), findsOneWidget, reason: 'number');
     expect(wheel(t).page!.round() % of, slot, reason: 'wheel');
   }
 

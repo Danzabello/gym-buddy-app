@@ -16,7 +16,6 @@ import 'widgets/avatars/coach_max_circle.dart';
 import 'widgets/quiet_close_button.dart';
 import 'package:flutter/services.dart';
 import 'widgets/user_avatar.dart';
-import 'widgets/press_scale.dart';
 import 'services/team_sync_service.dart';
 import 'package:flutter/foundation.dart';
 import 'services/break_day_service.dart';
@@ -32,7 +31,6 @@ import 'services/handshake_service.dart';
 import 'widgets/custom_streak_selector.dart';
 import 'widgets/buddy_profile_sheet.dart';
 import 'services/nickname_service.dart';
-import 'services/nudge_service.dart';
 import 'widgets/schedule_workout_sheet.dart';
 import 'widgets/workout_checkin_sheet.dart';
 import 'services/workout_history_service.dart';
@@ -62,9 +60,13 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'theme/app_theme.dart';
 import 'widgets/status_toast.dart';
+import 'home/buddy_wheel.dart';
+import 'home/check_in_button.dart';
 import 'home/glass_card.dart';
 import 'home/mountain_scene.dart';
+import 'home/name_plate.dart';
 import 'home/scene_colors.dart';
+import 'home/streak_number.dart';
 import 'theme/tier_style.dart';
 import 'theme/accent_theme_provider.dart';
 import 'data/coach_tips.dart';
@@ -85,7 +87,6 @@ import 'package:gym_buddy_app/utils/crash_report.dart';
 
 part 'home/all_streaks_dialog.dart';
 part 'home/capped_count.dart';
-part 'home/checkin_ring.dart';
 part 'home/dashboard_page.dart';
 part 'home/home_shell.dart';
 part 'home/logout_button.dart';
@@ -153,28 +154,23 @@ extension StreakSortModeExtension on StreakSortMode {
 /// local midnight is the boundary reconcile_stale_streaks judges them against,
 /// so a UTC frame quoted anyone far from UTC a deadline hours off their real
 /// one. Absolute-time arithmetic, so a night that springs forward is 23h.
-Duration? dangerRemainingAt(tz.TZDateTime now, {int cutoffHour = 18}) {
+/// A plain [DateTime] is judged by the device's calendar.
+Duration? dangerRemainingAt(DateTime now, {int cutoffHour = 18}) {
   if (now.hour < cutoffHour) return null;
-  return tz.TZDateTime(now.location, now.year, now.month, now.day + 1)
-      .difference(now);
+  final midnight = now is tz.TZDateTime
+      ? tz.TZDateTime(now.location, now.year, now.month, now.day + 1)
+      : DateTime(now.year, now.month, now.day + 1);
+  return midnight.difference(now);
 }
 
-/// Which variant Card 1's single slot shows.
-enum StatusSlot { danger, secured, feed }
-
-/// The danger window owns the slot: inside it the card reports where the
-/// team's streak stands, outside it the feed has the slot to itself.
-/// "Secured" is the resolved half of the countdown, not an all-day badge —
-/// gating it the same way as [StatusSlot.danger] is what keeps the feed
-/// reachable on a day the buddy checked in early. No buddy (Coach Max, solo
-/// team) means there's no check-in to wait on, so those always get the feed.
-StatusSlot resolveStatusSlot({
-  required bool hasBuddy,
-  required bool buddyCheckedIn,
-  required bool inDangerWindow,
-}) {
-  if (!hasBuddy || !inDangerWindow) return StatusSlot.feed;
-  return buddyCheckedIn ? StatusSlot.secured : StatusSlot.danger;
+/// The countdown on Home's nameplate. [mine] and [buddys] are the time now in
+/// each one's own zone, null for whoever does not need to check in today (in
+/// already, on a break, or Coach Max). With both missing the sooner midnight
+/// counts, and that one's window is always the first to open.
+Duration? streakTimeLeft({required int streak, DateTime? mine, DateTime? buddys}) {
+  if (streak <= 0) return null;
+  final left = [?mine, ?buddys].map(dangerRemainingAt).nonNulls;
+  return left.isEmpty ? null : left.reduce((a, b) => a < b ? a : b);
 }
 
 /// Streak milestones and their celebration names. One source for both the

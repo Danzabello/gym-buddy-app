@@ -15,8 +15,7 @@ part of '../home_screen.dart';
 /// ones, so a row's height never depends on whether its number happened to
 /// cross 99 — otherwise a card with one capped and one uncapped stat would
 /// render them at different heights.
-// Public (not _CappedCount) for the same reason resolveStatusSlot/StatusSlot
-// are: this file's widget tests reach it directly, and Dart privacy is
+// Public (not _CappedCount): this file's widget tests reach it directly, and Dart privacy is
 // library-level so a private class is untestable from test/.
 class CappedCount extends StatefulWidget {
   const CappedCount({super.key, required this.value, required this.style});
