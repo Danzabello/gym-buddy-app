@@ -11,6 +11,7 @@ import '../services/achievement_service.dart';
 import '../services/break_day_service.dart';
 import '../services/checkin_history_service.dart';
 import '../theme/app_theme.dart';
+import '../home/buddies_layout.dart';
 import 'status_toast.dart';
 import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
@@ -19,6 +20,7 @@ import 'user_avatar.dart';
 import 'profile_view_dialog.dart';
 import 'schedule_workout_sheet.dart';
 import 'achievement_toast.dart';
+import 'add_buddies_button.dart';
 import 'app_header.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -743,79 +745,58 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   @override
   Widget build(BuildContext context) {
     super.build(context); // keep-alive
-    final palette = context.watch<AccentThemeProvider>().palette;
-    final cs = Theme.of(context).colorScheme;
+    context.watch<AccentThemeProvider>(); // a new skin redraws the page
+    final header = AppHeader(title: 'Buddies', actions: [
+      // Searches your own buddies, so not shown without any (board 14).
+      if (widget.showChat && _friends.isNotEmpty)
+        HeaderCircleButton(
+          icon: Icons.search,
+          tooltip: 'Search buddies',
+          onTap: () => _once.run(() async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => _SearchBuddiesPage(
+                      friends: _friends,
+                      streaks: _buddyStreaks,
+                      onOpenChat: _openChat)),
+            );
+            _reloadChat();
+          }),
+        ),
+      AddBuddiesButton(requests: _pendingRequests.length, onTap: _openAddBuddies),
+    ]);
+    Widget feed(BuildContext context) {
+      final colour = Theme.of(context).colorScheme.primary;
+      return _isLoading
+          ? Center(child: CircularProgressIndicator(color: colour))
+          : RefreshIndicator(onRefresh: _load, color: colour, child: _buildBuddiesFeed(context));
+    }
 
+    if (widget.showChat) {
+      return BuddiesLayout(
+        header: header,
+        panel: feed,
+        loading: _isLoading && _friends.isEmpty,
+        friends: _friends,
+        inToday: _checkedInToday,
+        onBreak: _onBreakToday,
+        streaks: _buddyStreaks,
+        unread: _unread,
+        newest: _newest,
+        ringColors: _ringColors,
+        myId: Supabase.instance.client.auth.currentUser?.id,
+        clock: widget.now ?? DateTime.now,
+      );
+    }
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         bottom: false,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          AppHeader(title: 'Buddies', actions: [
-            // Searches your own buddies, so not shown without any (board 14).
-            if (widget.showChat && _friends.isNotEmpty)
-              HeaderCircleButton(
-                icon: Icons.search,
-                tooltip: 'Search buddies',
-                onTap: () => _once.run(() async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => _SearchBuddiesPage(
-                            friends: _friends,
-                            streaks: _buddyStreaks,
-                            onOpenChat: _openChat)),
-                  );
-                  _reloadChat();
-                }),
-              ),
-            // Add + requests (badge = pending count)
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                HeaderCircleButton(
-                  icon: Icons.person_add_outlined,
-                  tooltip: 'Add buddies & requests',
-                  onTap: _openAddBuddies,
-                ),
-                if (_pendingRequests.isNotEmpty)
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    child: Container(
-                      padding: const EdgeInsets.all(2),
-                      constraints:
-                          const BoxConstraints(minWidth: 16, minHeight: 16),
-                      decoration: BoxDecoration(
-                        color: palette.statusDanger,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: Theme.of(context).scaffoldBackgroundColor,
-                            width: 1.5),
-                      ),
-                      child: Center(
-                        child: Text('${_pendingRequests.length}',
-                            style: TextStyle(
-                                color: AppColors.of(context)
-                                    .readableForeground(palette.statusDanger),
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800)),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ]),
-          Expanded(
-            child: _isLoading
-                ? Center(child: CircularProgressIndicator(color: cs.primary))
-                : RefreshIndicator(
-                    onRefresh: _load,
-                    color: cs.primary,
-                    child: _buildBuddiesFeed(),
-                  ),
-          ),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [header, Expanded(child: feed(context))],
+        ),
       ),
     );
   }
@@ -823,7 +804,8 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   // ══════════════════════════════════════════════════════════
   // BUDDIES FEED — activity feed layout
   // ══════════════════════════════════════════════════════════
-  Widget _buildBuddiesFeed() {
+  /// [context] is the panel's, so the list takes its colours.
+  Widget _buildBuddiesFeed(BuildContext context) {
     if (widget.showChat) {
       // Accepted buddies only: Coach Max is a team, never a friendship.
       return _friends.isEmpty
@@ -832,7 +814,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
               onInvite: () => _once.run(_shareInviteLink),
               onAddBuddies: _openAddBuddies,
             )
-          : _buildChatList();
+          : _buildChatList(context);
     }
     if (_friends.isEmpty) return _buildEmptyBuddies();
     final appColors = AppColors.of(context);
@@ -875,7 +857,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         // ── Ghost invite link ──────────────────────────────
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: _inviteGhost(),
+          child: _inviteGhost(context),
         ),
       ],
     );
@@ -885,7 +867,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   // CHAT LIST (board 15, flag on): one list, newest message first, pairs with
   // no message after in today's order, Coach Max last.
   // ══════════════════════════════════════════════════════════
-  Widget _buildChatList() {
+  Widget _buildChatList(BuildContext context) {
     final me = Supabase.instance.client.auth.currentUser?.id;
     final now = widget.now?.call() ?? DateTime.now();
     final zone = profileZone;
@@ -944,11 +926,11 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         for (final f in rows) row(f),
         if (_hasCoachMax)
           CoachMaxChatRow(
-            onTap: () => showClayToast(context, StatusKind.info, 'Chat with Coach Max is coming soon'),
+            onTap: () => showClayToast(this.context, StatusKind.info, 'Chat with Coach Max is coming soon'),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: _inviteGhost(),
+          child: _inviteGhost(context),
         ),
       ],
     );
@@ -1198,11 +1180,12 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   }
 
   // ── Subtle invite link at list end ─────────────────────────
-  Widget _inviteGhost() {
+  Widget _inviteGhost(BuildContext context) {
     final appColors = AppColors.of(context);
     return GestureDetector(
       onTap: () => _once.run(_shareInviteLink),
       child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(vertical: 13),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),

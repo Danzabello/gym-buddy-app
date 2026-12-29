@@ -1,10 +1,10 @@
-import 'package:flutter/painting.dart';
+import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// The raw colours of Home's mountain scene and what lies on it
-/// (dev/home_mountain_spec.md). Fixed: the scene is a picture and is always
-/// night, on every skin.
+/// The raw colours of the mountain scenes of Home and Buddies and what lies on
+/// them (dev/home_mountain_spec.md, dev/buddies_mountain_spec.md). Fixed: a
+/// scene is a picture and is always night, on every skin.
 abstract final class SceneColors {
   static const cream = Color(0xFFF8E7C9);
   static const softText = Color(0xFFD6E5DC);
@@ -86,6 +86,14 @@ abstract final class SceneColors {
   static const tentShade = Color(0x4D04110D); // 30 %
   static const choice = Color(0x0FF8E7C9); // cream at 6 %
 
+  /// The tents of Buddies. A lit one has its buddy's ring colour.
+  static const tentDark = Color(0xFF1F4F42);
+  static const tentFold = Color(0x4704110D); // 28 %
+  static const tentDoorLit = Color(0xFFFFF1CC);
+  static const tentDoorDark = Color(0xFF0A211B);
+  static const tentGuys = Color(0x80F8E7C9); // cream at 50 %
+  static const nameDark = Color(0xFFC3D3CA);
+
   static const glass = Color(0xFF103026);
   static const glassEdge = Color(0x29F8E7C9); // cream at 16 %
   static const glassShine = Color(0x24FFFFFF); // white at 14 %
@@ -95,3 +103,47 @@ abstract final class SceneColors {
 /// The Emerald Ink set, for the parts of Home that lie on the glass: that is
 /// dark on every skin, so they cannot take the skin's own ink.
 final nightColors = AppColors.fromAccent(AccentPalette.emeraldInk);
+
+/// [header] on a night scene: its level text lies there, not on the skin's page.
+Widget onNightScene(BuildContext context, Widget header) => Theme(
+      data: Theme.of(context).copyWith(extensions: [
+        AppColors.of(context).copyWith(inkMuted: SceneColors.softText, warn: nightColors.warn),
+      ]),
+      child: header,
+    );
+
+/// The panel of Buddies: midnight on every skin (dev/buddies_mountain_spec.md).
+abstract final class MidnightColors {
+  static const panel = Color(0xFF111A2B);
+  static const card = Color(0xFF1C2840);
+  static const text = SceneColors.cream;
+  static const muted = Color(0xFFAAB9D4);
+  static const line = Color(0x24F8E7C9); // cream at 14 %
+  static const unread = Color(0xFF16A34A);
+}
+
+/// The theme of what lies on the midnight panel. Only the default ring colour
+/// stays the skin's own.
+ThemeData midnightTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.copyWith(
+    colorScheme: theme.colorScheme.copyWith(
+      surface: MidnightColors.panel,
+      onSurface: MidnightColors.text,
+      primary: nightColors.avatarRing,
+    ),
+    extensions: [
+      nightColors.copyWith(
+        cardBackground: MidnightColors.card,
+        cardBorder: MidnightColors.line,
+        sectionBackground: MidnightColors.panel,
+        subtleText: MidnightColors.muted,
+        inkMuted: MidnightColors.muted,
+        divider: MidnightColors.line,
+        inputFill: MidnightColors.card,
+        successGreen: MidnightColors.unread,
+        avatarRing: AppColors.of(context).avatarRing,
+      ),
+    ],
+  );
+}

@@ -8,19 +8,20 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
+import 'package:gym_buddy_app/home/buddies_layout.dart';
+import 'package:gym_buddy_app/home/buddy_scene.dart';
+import 'package:gym_buddy_app/home/buddy_scene_logic.dart';
+import 'package:gym_buddy_app/home/scene_colors.dart';
 import 'package:gym_buddy_app/home_screen.dart' show GymBuddyNavBar;
 import 'package:gym_buddy_app/pages/chat_thread_page.dart';
 import 'package:gym_buddy_app/services/chat_service.dart' show ChatService, buddiesUnread;
 import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
-import 'package:gym_buddy_app/widgets/app_header.dart';
 import 'package:gym_buddy_app/widgets/buddy_chat_row.dart';
 import 'package:gym_buddy_app/widgets/friends_page_modern.dart';
-import 'package:gym_buddy_app/widgets/header_motion.dart';
 import 'package:gym_buddy_app/widgets/pair_ring.dart';
 import 'package:gym_buddy_app/widgets/profile_view_dialog.dart';
-import 'package:gym_buddy_app/widgets/user_avatar.dart';
 import 'package:gym_buddy_app/widgets/zero_buddies_view.dart';
 
 import 'support/fake_supabase_instance.dart';
@@ -230,6 +231,10 @@ void main() {
     final c = AppColors.fromAccent(AccentPalette.emeraldInk);
 
     Future<void> pumpChat(WidgetTester t, DateTime now, {bool samBothIn = false, String alexName = 'Alex'}) async {
+      // The list lies on a panel under the scene: a phone, or there is no room for it.
+      t.view.physicalSize = const Size(376, 835);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
       FakeSupabaseInstance.reply = _serverWith(now: now, samBothIn: samBothIn, alexName: alexName);
       await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => now)));
       await t.pumpAndSettle();
@@ -447,6 +452,10 @@ void main() {
       )));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
+      // The panel shows about one row at this size.
+      await t.scrollUntilVisible(find.text('Alexandra Montgomery-Featherstonehaugh'), 50,
+          scrollable: find.byType(Scrollable).first);
+      expect(t.takeException(), isNull);
       for (final r in t.widgetList<PairRing>(find.byType(PairRing))) {
         expect(r.size, 44);
       }
@@ -460,10 +469,10 @@ void main() {
       }
     });
 
-    testWidgets('dots are emerald and the chip gold, never the orange CTA colour', (t) async {
+    testWidgets('dots are green and the chip gold, never the orange CTA colour', (t) async {
       await pumpChat(t, DateTime(2026, 12, 9, 18));
       final dot = t.widget<UnreadDot>(find.byType(UnreadDot));
-      expect(dot.color, c.successGreen);
+      expect(dot.color, MidnightColors.unread);
       expect(dot.color, isNot(c.streakOrange));
       final chip = t.widget<Container>(find.byKey(const ValueKey('atRiskChip')).first);
       final border = (chip.decoration! as BoxDecoration).border! as Border;
@@ -606,18 +615,19 @@ void main() {
       expect(find.byIcon(Icons.search), findsOneWidget);
     });
 
-    testWidgets('the ring: my half only, emerald, still, 168 px, spoken', (t) async {
+    testWidgets('my lit tent and an empty one on the scene, no headline, spoken in order', (t) async {
       final sem = t.ensureSemantics();
       FakeSupabaseInstance.reply = zero();
       await t.pumpWidget(_host(const FriendsPageModern(showChat: true)));
       await t.pumpAndSettle();
-      final ring = t.widget<PairRing>(find.byType(PairRing));
-      expect((ring.size, ring.meIn, ring.buddyIn, ring.streak, ring.ended), (168.0, true, false, null, false));
-      expect((ring.meColor, ring.buddyColor), (c.avatarRing, c.inkMuted));
+      final scene = t.widget<BuddyScene>(find.byType(BuddyScene));
+      expect(scene.stage, BuddyStage.none);
+      expect(scene.tents, [(name: '', lit: c.avatarRing, onBreak: false)]);
+      expect(find.byType(BuddiesHeadline), findsNothing);
       expect(_labels(t), [
         'Buddies',
         'Add buddies & requests',
-        'Your half of the ring. The other half is for your buddy.',
+        'Your tent is lit. The empty one beside it is for your buddy.',
         'A streak needs two.',
         body,
         'Invite a buddy',
@@ -625,25 +635,6 @@ void main() {
         coachNote,
       ]);
       sem.dispose();
-    });
-
-    testWidgets('the circle shows the avatar the header loaded, and follows it', (t) async {
-      final motion = HeaderMotion(t);
-      final avatar = ValueNotifier<String?>('bear');
-      addTearDown(motion.dispose);
-      addTearDown(avatar.dispose);
-      await t.pumpWidget(_host(AppHeaderScope(
-        motion: motion,
-        avatarId: avatar,
-        onAvatarTap: () {},
-        onCoinsTap: () {},
-        child: Scaffold(body: ZeroBuddiesView(requests: 0, onInvite: () {}, onAddBuddies: () {})),
-      )));
-      String? shown() => t.widget<UserAvatar>(find.byType(UserAvatar)).avatarId;
-      expect(shown(), 'bear');
-      avatar.value = 'lion';
-      await t.pump();
-      expect(shown(), 'lion');
     });
 
     testWidgets('Invite a buddy makes an invite link', (t) async {

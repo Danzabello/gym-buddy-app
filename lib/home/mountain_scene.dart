@@ -170,7 +170,7 @@ class _MountainSceneState extends State<MountainScene> with SingleTickerProvider
           fit: StackFit.expand,
           children: [
             for (final painter in [
-              _SkyPainter(widget.sky),
+              SkyPainter(widget.sky),
               BehindRidgePainter(_glow, widget.sky.stars),
               const _FarRidgePainter(),
               PeakLightPainter(_glow),
@@ -222,8 +222,8 @@ class _GlowTween extends Animatable<SceneGlow> {
 
 /// Paints in the spec's 412-wide space, scaled to the width from the top. A
 /// shorter screen cuts off the bottom.
-abstract class _ScenePainter extends CustomPainter {
-  const _ScenePainter({super.repaint});
+abstract class ScenePainter extends CustomPainter {
+  const ScenePainter({super.repaint});
 
   /// [height]: how far down the screen reaches, in scene units.
   void draw(Canvas canvas, double height);
@@ -241,11 +241,11 @@ abstract class _ScenePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ScenePainter old) => false;
+  bool shouldRepaint(ScenePainter old) => false;
 }
 
 /// A layer that fades: it repaints itself on each tick, and nothing else does.
-abstract class _LightPainter extends _ScenePainter {
+abstract class _LightPainter extends ScenePainter {
   const _LightPainter(this.glow) : super(repaint: glow);
   final Animation<SceneGlow> glow;
 
@@ -253,7 +253,7 @@ abstract class _LightPainter extends _ScenePainter {
   bool shouldRepaint(_LightPainter old) => old.glow != glow;
 }
 
-Paint _down(Rect box, List<Color> colors, List<double> stops, [double opacity = 1]) => Paint()
+Paint downPaint(Rect box, List<Color> colors, List<double> stops, [double opacity = 1]) => Paint()
   ..color = Colors.black.withValues(alpha: opacity) // only its alpha counts
   ..shader = LinearGradient(
     begin: Alignment.topCenter,
@@ -262,7 +262,7 @@ Paint _down(Rect box, List<Color> colors, List<double> stops, [double opacity = 
     stops: stops,
   ).createShader(box);
 
-void _round(Canvas canvas, Offset centre, double radius, List<Color> colors, double middle, double opacity) {
+void roundGlow(Canvas canvas, Offset centre, double radius, List<Color> colors, double middle, double opacity) {
   if (opacity <= 0) return;
   final box = Rect.fromCircle(center: centre, radius: radius);
   canvas.drawCircle(
@@ -276,25 +276,25 @@ void _round(Canvas canvas, Offset centre, double radius, List<Color> colors, dou
 
 void _ringLight(Canvas canvas, Offset centre, double radius, Color? colour, double opacity) {
   if (colour == null) return;
-  _round(canvas, centre, radius, [for (final a in const [.75, .25, 0.0]) colour.withValues(alpha: a)], .45, opacity);
+  roundGlow(canvas, centre, radius, [for (final a in const [.75, .25, 0.0]) colour.withValues(alpha: a)], .45, opacity);
 }
 
 const _sky = Rect.fromLTWH(0, 0, 412, 540);
 
-class _SkyPainter extends _ScenePainter {
-  const _SkyPainter(this.sky);
+class SkyPainter extends ScenePainter {
+  const SkyPainter(this.sky);
   final SceneSky sky;
 
   @override
   void draw(Canvas canvas, double height) =>
-      canvas.drawRect(_sky, _down(_sky, sky.colors, const [0, .55, 1]));
+      canvas.drawRect(_sky, downPaint(_sky, sky.colors, const [0, .55, 1]));
 
   @override
-  bool shouldRepaint(_SkyPainter old) => old.sky != sky;
+  bool shouldRepaint(SkyPainter old) => old.sky != sky;
 }
 
 /// The dawn sky, the stars on it, and the glows that rise behind the ridge.
-@visibleForTesting
+/// Buddies uses it with no light on, for the stars alone.
 class BehindRidgePainter extends _LightPainter {
   const BehindRidgePainter(super.glow, this.stars);
 
@@ -308,7 +308,7 @@ class BehindRidgePainter extends _LightPainter {
   void draw(Canvas canvas, double height) {
     final g = glow.value;
     if (g.both > 0) {
-      canvas.drawRect(_sky, _down(_sky, SceneColors.dawnSky, const [0, .56, .84, 1], g.both));
+      canvas.drawRect(_sky, downPaint(_sky, SceneColors.dawnSky, const [0, .56, .84, 1], g.both));
     }
     final strength = stars + (1 - stars) * g.both;
     for (final (x, y, r, opacity) in _stars) {
@@ -317,7 +317,7 @@ class BehindRidgePainter extends _LightPainter {
     }
     _ringLight(canvas, const Offset(142, 404), 250, g.meColor, g.me);
     _ringLight(canvas, const Offset(270, 404), 250, g.buddyColor, g.buddy);
-    _round(
+    roundGlow(
       canvas,
       const Offset(206, 440),
       200,
@@ -332,7 +332,7 @@ class BehindRidgePainter extends _LightPainter {
   }
 }
 
-class _FarRidgePainter extends _ScenePainter {
+class _FarRidgePainter extends ScenePainter {
   const _FarRidgePainter();
   static final _ridge = svgPath(kSceneShapes.farRidge);
 
@@ -358,18 +358,12 @@ class PeakLightPainter extends _LightPainter {
   }
 }
 
-/// Snow, pines, mist and the hills. A screen taller than the scene goes on in
-/// the lowest hill's colour.
-class _FrontPainter extends _ScenePainter {
+/// Snow, pines, mist and the hills.
+class _FrontPainter extends ScenePainter {
   const _FrontPainter();
   static final _snow = svgPath(kSceneShapes.snowLeft + kSceneShapes.snowRight);
   static final _pines = svgPath(_trees);
   static final _near = svgPath(kSceneShapes.nearHill);
-  static final _low = [
-    (svgPath(kSceneShapes.lowHill1), SceneColors.lowHill1),
-    (svgPath(kSceneShapes.lowHill2), SceneColors.lowHill2),
-    (svgPath(kSceneShapes.lowHill3), SceneColors.lowHill3),
-  ];
 
   @override
   void draw(Canvas canvas, double height) {
@@ -379,15 +373,27 @@ class _FrontPainter extends _ScenePainter {
       ..drawPath(_pines, Paint()..color = SceneColors.trees)
       ..drawRect(
         mist,
-        _down(mist, [for (final a in const [0.0, .2, .04]) SceneColors.mist.withValues(alpha: a)], const [0, .75, 1]),
+        downPaint(mist, [for (final a in const [0.0, .2, .04]) SceneColors.mist.withValues(alpha: a)], const [0, .75, 1]),
       )
-      ..drawPath(_near, _down(_near.getBounds(), SceneColors.nearHill, const [0, .5, 1]));
-    for (final (hill, colour) in _low) {
-      canvas.drawPath(hill, Paint()..color = colour);
-    }
-    if (height > 914) {
-      canvas.drawRect(Rect.fromLTRB(0, 914, 412, height), Paint()..color = SceneColors.lowHill3);
-    }
+      ..drawPath(_near, downPaint(_near.getBounds(), SceneColors.nearHill, const [0, .5, 1]));
+    paintLowHills(canvas, height);
+  }
+}
+
+final _lowHills = [
+  (svgPath(kSceneShapes.lowHill1), SceneColors.lowHill1),
+  (svgPath(kSceneShapes.lowHill2), SceneColors.lowHill2),
+  (svgPath(kSceneShapes.lowHill3), SceneColors.lowHill3),
+];
+
+/// The three lower hills, and below them the lowest one's colour down to
+/// [height], in scene units.
+void paintLowHills(Canvas canvas, double height) {
+  for (final (hill, colour) in _lowHills) {
+    canvas.drawPath(hill, Paint()..color = colour);
+  }
+  if (height > 914) {
+    canvas.drawRect(Rect.fromLTRB(0, 914, 412, height), Paint()..color = SceneColors.lowHill3);
   }
 }
 

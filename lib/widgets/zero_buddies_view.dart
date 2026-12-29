@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
-import 'app_header.dart';
 import 'buddy_chat_row.dart' show CoachMaxStillAvatar;
-import 'pair_ring.dart';
-import 'user_avatar.dart';
 
-/// The Buddies tab with no accepted buddy (board 14, chat flag on). Coach Max
-/// is not a buddy: he gets the note at the bottom and no list row. Always
-/// scrollable, so pull-to-refresh works and the largest text fits.
+/// The panel of the Buddies tab with no accepted buddy (board 14, chat flag
+/// on), under the scene with my tent and an empty one. Coach Max is not a
+/// buddy: he gets the note at the bottom and no list row. Always scrollable,
+/// so pull-to-refresh works and the largest text fits.
 class ZeroBuddiesView extends StatelessWidget {
   const ZeroBuddiesView({
     super.key,
@@ -53,7 +51,6 @@ class ZeroBuddiesView extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             spacing: 14,
             children: [
-              const _HalfRing(),
               Text(
                 'A streak needs two.',
                 textAlign: TextAlign.center,
@@ -122,49 +119,6 @@ class ZeroBuddiesView extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// The user's half of the ring around their avatar; the buddy half is a ghost.
-class _HalfRing extends StatelessWidget {
-  const _HalfRing();
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        PairRing(
-          size: 168,
-          meColor: c.avatarRing,
-          buddyColor: c.inkMuted,
-          meIn: true,
-          buddyIn: false,
-          semanticLabel: 'Your half of the ring. The other half is for your buddy.',
-        ),
-        ExcludeSemantics(
-          child: Container(
-            width: 84,
-            height: 84,
-            decoration: BoxDecoration(
-              color: c.claySurface,
-              shape: BoxShape.circle,
-              border: Border.all(color: c.cardBorder, width: 2),
-            ),
-            // The avatar the header already loaded. No scope in a bare test.
-            child: ClipOval(
-              child: MediaQuery.withNoTextScaling(
-                child: ValueListenableBuilder<String?>(
-                  valueListenable: AppHeaderScope.maybeOf(context)?.avatarId ?? const AlwaysStoppedAnimation(null),
-                  builder: (_, id, _) => UserAvatar(avatarId: id ?? 'lion', size: 80, bare: true),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

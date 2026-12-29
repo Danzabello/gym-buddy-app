@@ -1070,13 +1070,7 @@ class _DashboardPageState extends State<DashboardPage>
         ),
       ],
     );
-    // The level text lies on the night scene here, not on the skin's page.
-    return Theme(
-      data: Theme.of(context).copyWith(extensions: [
-        c.copyWith(inkMuted: SceneColors.softText, warn: nightColors.warn),
-      ]),
-      child: header,
-    );
+    return onNightScene(context, header);
   }
 
   /// A member's check-in ring colour: their equipped ring, else the Default.
