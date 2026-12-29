@@ -8,6 +8,7 @@ import 'package:gym_buddy_app/home/buddy_wheel.dart';
 import 'package:gym_buddy_app/home/glass_card.dart';
 import 'package:gym_buddy_app/home/mountain_scene.dart';
 import 'package:gym_buddy_app/home/scene_colors.dart';
+import 'package:gym_buddy_app/home/week_calendar.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
@@ -298,15 +299,10 @@ void main() {
       await close(t);
     });
 
-    testWidgets('360 wide: every tray card is one glass card, and fits', (t) async {
+    testWidgets('360 wide: the calendar, the workout and the tip are glass cards, and fit', (t) async {
       await open(t, sam: [_me], size: const Size(360, 800));
-      final tray = t.widgetList<PageView>(find.byType(PageView)).last.controller!;
-      for (var page = 0; page < 3; page++) {
-        tray.jumpToPage(page);
-        await t.pump();
-        expect(find.byType(GlassCard), findsOneWidget, reason: 'page $page');
-        expect(t.takeException(), isNull, reason: 'page $page');
-      }
+      expect(find.byType(GlassCard, skipOffstage: false), findsNWidgets(3));
+      expect(t.takeException(), isNull);
       await close(t);
     });
 
@@ -322,20 +318,15 @@ void main() {
           expect(onNight(span.style!.color!), greaterThan(4.5), reason: span.toPlainText());
           return true;
         });
-        expect(onNight(DefaultTextStyle.of(t.element(find.text('Take a break day'))).style.color!),
-            greaterThan(4.5));
         expect(AppColors.contrastRatio(t.widget<Text>(find.text('Sam')).style!.color!, SceneColors.nameplate),
             greaterThan(4.5));
         final header = t.element(find.descendant(of: find.byType(AppHeader), matching: find.byType(Stack)).first);
         // The header lies at the top, where the sky is darker than nightSky[1].
         expect(AppColors.contrastRatio(AppColors.of(header).inkMuted, SceneColors.nightSky[1]), greaterThan(4.5));
 
-        final glass = find.byType(GlassCard);
-        expect(glass, findsOneWidget);
-        final titles = t
-            .widgetList<Text>(find.descendant(of: glass, matching: find.byType(Text)))
-            .where((x) => x.data == 'THIS WEEK' || x.data == '0/7 days');
-        expect(titles, hasLength(2));
+        final titles = t.widgetList<Text>(
+            find.descendant(of: find.byType(WeekCalendar), matching: find.byType(Text)));
+        expect(titles, hasLength(10)); // milestone, days to go, pill, seven letters
         for (final x in titles) {
           expect(AppColors.contrastRatio(x.style!.color!, SceneColors.glass), greaterThan(4.5), reason: x.data);
         }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:gym_buddy_app/home/buddy_wheel.dart';
 import 'package:gym_buddy_app/home/check_in_button.dart';
 import 'package:gym_buddy_app/home/checkin_ring.dart';
@@ -8,6 +9,8 @@ import 'package:gym_buddy_app/home/glass_card.dart';
 import 'package:gym_buddy_app/home/name_plate.dart';
 import 'package:gym_buddy_app/home/scene_colors.dart';
 import 'package:gym_buddy_app/home/streak_number.dart';
+import 'package:gym_buddy_app/home/home_symbols.dart';
+import 'package:gym_buddy_app/home/week_calendar.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/services/nickname_service.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
@@ -25,6 +28,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'support/fake_supabase_instance.dart';
+import 'support/roboto.dart';
 
 const _me = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const _coach = '00000000-0000-0000-0000-000000000001';
@@ -59,7 +63,10 @@ Map<String, dynamic> _team(String buddy,
 
 void main() {
   tzdata.initializeTimeZones();
-  setUpAll(() => FakeSupabaseInstance.init(_me));
+  setUpAll(() async {
+    await loadRoboto();
+    await FakeSupabaseInstance.init(_me);
+  });
 
   group('the ring and its gaps', () {
     // Free is what the phone leaves: 749 - 7 - 64 - 16 - 56 - 16 - 128 - 217.
@@ -140,6 +147,10 @@ void main() {
     late Map<String, String> zones;
     late bool meIn;
     late Object? notice;
+    late Set<String> checkInDates;
+    late Set<String> breakDates;
+    late Set<String> failing;
+    late bool declared;
 
     setUp(() {
       now = DateTime.utc(2026, 12, 29, 12);
@@ -149,8 +160,14 @@ void main() {
       zones = {};
       meIn = false;
       notice = null;
+      checkInDates = {};
+      breakDates = {};
+      failing = {};
+      declared = true;
       FakeSupabaseInstance.calls.clear();
       FakeSupabaseInstance.reply = (req) => switch (req.url.pathSegments.last) {
+            final t when failing.contains(t) => http.Response('{"message":"no"}', 400, request: req),
+            'declare_break_day' => {'success': declared},
             'get_user_streaks' => teams,
             'get_my_profile' => {
                 'preferred_streak_sort': null,
@@ -173,9 +190,13 @@ void main() {
               ],
             'break_day_usage' => [
                 if (onBreak.contains(_me)) {'break_date': localTodayString()},
+                if (req.url.queryParameters['break_date']!.startsWith('gte.'))
+                  for (final d in breakDates) {'break_date': d},
               ],
             'daily_team_checkins' => [
                 if (meIn) {'id': 'x', 'check_in_date': localTodayString()},
+                if (req.url.queryParameters['check_in_date']?.startsWith('gte.') ?? false)
+                  for (final d in checkInDates) {'id': d, 'check_in_date': d},
               ],
             'user_inventory' => [
                 {'user_id': 'sam', 'shop_items': {'color_hex': '#A78BFA'}},
@@ -195,8 +216,7 @@ void main() {
     Future<void> open(WidgetTester t,
         {Size size = const Size(376, 835),
         double text = 1,
-        bool reduce = false,
-        bool numbers = true}) async {
+        bool reduce = false}) async {
       (await SharedPreferences.getInstance()).clear();
       nicknameService.refreshCache();
       t.view.physicalSize = size;
@@ -220,7 +240,6 @@ void main() {
           home: Builder(builder: (_) {
             final home =
                 DashboardPage(headerMotion: motion, headerAvatar: avatar, clock: () => now);
-            if (!numbers) return home;
             return AppHeaderScope(
               motion: motion,
               avatarId: avatar,
@@ -263,13 +282,11 @@ void main() {
       expect(ring(t).center.dx, 188);
       final button = t.getRect(find.byType(CheckInButton));
       expect(button, const Rect.fromLTRB(24, 678, 352, 742));
-      final card = t.getRect(
-          find.descendant(of: find.byType(GlassCard), matching: find.byType(DecoratedBox)).first);
-      expect(card.left, 24);
-      expect(card.width, 328);
-      expect(card.top, greaterThanOrEqualTo(462));
-      expect(card.bottom, lessThanOrEqualTo(590));
-      expect(page(t).maxScrollExtent, 0);
+      final card = t.getRect(find
+          .descendant(of: find.byType(WeekCalendar), matching: find.byType(DecoratedBox))
+          .first);
+      expect(card, const Rect.fromLTRB(24, 462, 352, 590));
+      expect(page(t).pixels, 0);
       // The faces at the sides: 64 across, 12 from the edges, on the ring's height.
       final left = t.getRect(labelled('Add a buddy'));
       final right = t.getRect(labelled('Show Coach Max'));
@@ -290,9 +307,7 @@ void main() {
             _team('jo', name: _spaced, streak: 1),
             _team(_coach, streak: 9),
           ];
-          // Without the header's level line at double text: the test font is
-          // twice as wide as the real one, in which the line fits.
-          await open(t, size: size, text: text, numbers: text == 1);
+          await open(t, size: size, text: text);
           for (var slot = 0; slot < 3; slot++) {
             await goTo(t, slot);
             expect(t.takeException(), isNull, reason: 'slot $slot');
@@ -300,12 +315,6 @@ void main() {
             expect(r.width, lessThanOrEqualTo(text == 1 ? 280 : size.width - 48));
             expect(r.left, greaterThanOrEqualTo(24));
             expect(ring(t).width, inInclusiveRange(160, 224));
-          }
-          final tray = t.widgetList<PageView>(find.byType(PageView)).last.controller!;
-          for (var card = 0; card < 3; card++) {
-            tray.jumpToPage(card);
-            await t.pump();
-            expect(t.takeException(), isNull, reason: 'tray card $card');
           }
           // Whatever does not fit can be scrolled to.
           page(t).jumpTo(page(t).maxScrollExtent);
@@ -342,10 +351,12 @@ void main() {
 
     testWidgets('Coach Max: his colour, the AI tag in both places, no star', (t) async {
       await open(t);
-      expect(find.byType(AiCornerBadge), findsOneWidget, reason: 'at the side');
+      final badge = find.descendant(
+          of: find.byType(BuddyWheel), matching: find.byType(AiCornerBadge));
+      expect(badge, findsOneWidget, reason: 'at the side');
       expect(find.byType(AiInlinePill), findsNothing);
       await goTo(t, 1);
-      expect(find.byType(AiCornerBadge), findsNothing);
+      expect(badge, findsNothing);
       expect(find.byType(AiInlinePill), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Favourite')), findsNothing);
       expect(t.widget<CheckInRing>(find.byType(CheckInRing)).segmentColors.first,
@@ -381,7 +392,9 @@ void main() {
       await open(t);
       expect(find.text('Sammy'), findsOneWidget);
       expect(find.bySemanticsLabel('Sammy, on a break today'), findsOneWidget);
-      expect(find.byIcon(Icons.shield), findsOneWidget);
+      expect(find.descendant(of: find.byType(NamePlate), matching: find.byType(HomeSymbolIcon)),
+          findsOneWidget);
+      expect(find.byIcon(Icons.shield), findsNothing);
       expect(plate(t).timeLeft, isNull, reason: 'nobody needs to check in');
       await close(t);
     });
@@ -411,7 +424,8 @@ void main() {
         await goTo(t, slot);
         if (left == null) {
           expect(plate(t).timeLeft, isNull);
-          expect(find.textContaining('left', findRichText: true), findsNothing);
+          expect(find.descendant(of: find.byType(NamePlate), matching: find.textContaining('left')),
+              findsNothing);
         } else {
           expect(find.text(' · $left'), findsOneWidget);
         }
@@ -424,12 +438,12 @@ void main() {
       await open(t);
       expect(find.text(' · 42 min left'), findsOneWidget);
       final wheelBefore = wheel(t);
-      final trayBefore = t.widget(find.byType(GlassCard));
+      final calendar = t.widget(find.byType(WeekCalendar));
       now = now.add(const Duration(minutes: 1));
       await t.pump(const Duration(minutes: 1));
       expect(find.text(' · 41 min left'), findsOneWidget);
       expect(identical(wheel(t), wheelBefore), isTrue);
-      expect(identical(t.widget(find.byType(GlassCard)), trayBefore), isTrue);
+      expect(identical(t.widget(find.byType(WeekCalendar)), calendar), isTrue);
       expect(find.ancestor(of: find.byType(NamePlate), matching: find.byType(ClockPart)),
           findsOneWidget);
       await close(t);
@@ -543,7 +557,7 @@ void main() {
       meIn = true;
       await open(t);
       expect(find.text('Checked In'), findsOneWidget);
-      expect(find.text('Take a break day'), findsNothing);
+      expect(find.textContaining('breaks left'), findsNothing);
       await t.tap(find.byType(CheckInButton));
       await settle(t, 10);
       expect(find.byType(WorkoutSelectionModal), findsNothing);
@@ -596,7 +610,7 @@ void main() {
       expect(box, Rect.fromLTWH(24, header, 328, 48));
       expect(t.getRect(find.byType(StreakNumber)).top, header + 56);
       expect(ring(t).width, closeTo(160, 1.5));
-      expect(page(t).maxScrollExtent, 0);
+      expect(t.getRect(find.byType(WeekCalendar)).top, 462);
       expect(t.getRect(find.byType(CheckInButton)).bottom, 742);
 
       final asked = FakeSupabaseInstance.targets.where((c) => c == 'get_pending_notice').length;
@@ -605,6 +619,118 @@ void main() {
       await settle(t);
       expect(FakeSupabaseInstance.targets.where((c) => c == 'get_pending_notice').length, asked + 1);
       expect(find.text('View').hitTestable(), findsNothing);
+      await close(t);
+    });
+
+    // Friday 1 January; the account is from a year earlier.
+    Future<void> friday(WidgetTester t) {
+      now = DateTime.utc(2027, 1, 1, 12);
+      return open(t);
+    }
+
+    testWidgets('the calendar: my own check-ins and breaks, and the rest forgotten', (t) async {
+      checkInDates = {'2026-12-28', '2026-12-29'};
+      breakDates = {'2026-12-30'};
+      await friday(t);
+      for (final label in [
+        'Monday, checked in',
+        'Tuesday, checked in',
+        'Wednesday, break day',
+        'Thursday, forgotten',
+        'Friday, today, not checked in yet',
+        'Saturday, coming up',
+      ]) {
+        expect(labelled(label), findsOneWidget, reason: label);
+      }
+      expect(find.text('1 break left'), findsOneWidget);
+      expect(find.text('Diamond Status'), findsOneWidget);
+      expect(find.text('16 days to go'), findsOneWidget);
+      await goTo(t, 1); // Coach Max, 9 days
+      expect(find.text('Two Weeks'), findsOneWidget);
+      await goTo(t, 2);
+      expect(find.text('No streak yet'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('joined on Thursday 1 January 2026, as the account says', (t) async {
+      now = DateTime.utc(2026, 1, 2, 12);
+      await open(t);
+      for (final day in ['Monday', 'Tuesday', 'Wednesday']) {
+        expect(labelled('$day, before you joined'), findsOneWidget);
+      }
+      expect(labelled('Thursday, forgotten'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('midnight while Home is open: the calendar moves to the new day', (t) async {
+      now = DateTime.utc(2026, 12, 29, 23, 59);
+      await open(t);
+      expect(labelled('Tuesday, today, not checked in yet'), findsOneWidget);
+      now = now.add(const Duration(minutes: 1));
+      await t.pump(const Duration(minutes: 1));
+      expect(labelled('Wednesday, today, not checked in yet'), findsOneWidget);
+      expect(labelled('Tuesday, not loaded'), findsOneWidget, reason: 'asked before it ended');
+      await close(t);
+    });
+
+    for (final table in ['daily_team_checkins', 'break_day_usage']) {
+      testWidgets('$table not loaded: nothing is called forgotten, no number', (t) async {
+        failing = {table};
+        await friday(t);
+        expect(find.textContaining('forgotten'), findsNothing);
+        for (final day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday']) {
+          expect(labelled('$day, not loaded'), findsOneWidget);
+        }
+        expect(find.text('Take a break'), findsOneWidget);
+        await close(t);
+      });
+    }
+
+    testWidgets('taking a break: the shield pops in with no skeleton, and the pill goes', (t) async {
+      now = DateTime.now(); // the break is dated by the phone's own clock
+      await open(t);
+      await t.tap(find.text('2 breaks left'));
+      await settle(t, 5);
+      expect(find.text('2 left until next week'), findsOneWidget);
+      final count = FakeSupabaseInstance.calls
+          .lastWhere((c) => c.url.pathSegments.last == 'break_day_usage')
+          .url
+          .queryParameters;
+      expect(count['cancelled_at'], 'is.null', reason: 'a break given back does not count');
+      onBreak = {_me};
+      await t.tap(find.text('Yes, take a break'));
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+        expect(find.byType(WeekCalendar), findsOneWidget, reason: 'no skeleton');
+      }
+      await settle(t);
+      expect(find.textContaining('breaks left'), findsNothing);
+      expect(find.text('On a break'), findsOneWidget);
+      expect(find.byWidgetPredicate((w) => w is Semantics && (w.properties.label ?? '').endsWith('today, break day')),
+          findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('a refused break keeps its message, and today stays open', (t) async {
+      declared = false;
+      await open(t);
+      await t.tap(find.text('2 breaks left'));
+      await settle(t, 5);
+      await t.tap(find.text('Yes, take a break'));
+      await settle(t, 5);
+      expect(find.textContaining('Couldn\'t take a break day'), findsOneWidget);
+      await settle(t);
+      expect(find.text('Check In'), findsOneWidget);
+      expect(find.text('2 breaks left'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('0 breaks left still opens the sheet, which explains it', (t) async {
+      breakDates = {'2026-12-28', '2026-12-30'};
+      await friday(t);
+      await t.tap(find.text('0 breaks left'));
+      await settle(t, 5);
+      expect(find.textContaining('used all your break days'), findsOneWidget);
       await close(t);
     });
 
@@ -618,6 +744,8 @@ void main() {
         'STREAK AT RISK',
         'TEAM ACTIVITY',
         'NEXT MILESTONE',
+        'THIS WEEK',
+        'Take a break day',
       ]) {
         expect(find.text(text), findsNothing, reason: text);
       }

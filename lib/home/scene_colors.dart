@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 abstract final class SceneColors {
   static const cream = Color(0xFFF8E7C9);
   static const softText = Color(0xFFD6E5DC);
+  static const faintText = Color(0xFF9DB5A9);
 
   /// Under text that lies on the bare scene, for when both lights are on.
   static const textHalo = [
@@ -44,6 +45,24 @@ abstract final class SceneColors {
   static const checkIn = [Color(0xFFED7130), Color(0xFFEA580C)];
   static const checkedIn = Color(0xFF10B981);
   static const onButton = Color(0xFF111827);
+
+  /// The calendar's symbols. The flame's gradient starts at the bottom.
+  static const flame = [Color(0xFFFBBF24), Color(0xFFF97316), Color(0xFFEA580C)];
+  static const flameShade = Color(0x387C2D12); // 22 %
+  static const flameCore = Color(0xFFFFF1CC);
+  static const flameOutlineFill = Color(0x1FF8E7C9); // cream at 12 %
+  static const flameFaint = Color(0x33F8E7C9); // cream at 20 %
+  static const shield = [Color(0xFF2F7A66), Color(0xFF123A30)];
+  static const shieldShade = Color(0x2404110D); // 14 %
+  static const logBack = Color(0xFF8A7460);
+  static const logFront = Color(0xFFA78D74);
+  static const smoke = Color(0x8CD6E5DC); // soft text at 55 %
+
+  /// The breaks pill, and the sheet it opens.
+  static const pill = Color(0x732F7A66); // 45 %
+  static const pillEdge = Color(0x80F8E7C9); // cream at 50 %
+  static const sheet = Color(0xFF113229);
+  static const sheetEdge = Color(0x66F8E7C9); // cream at 40 %
 
   static const glass = Color(0xFF103026);
   static const glassEdge = Color(0x29F8E7C9); // cream at 16 %

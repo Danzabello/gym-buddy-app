@@ -56,7 +56,11 @@ Row 3: seven days, symbol 28 x 36, letter under it in 12. Today's letter is bold
 - break day: the shield, 38 across, no circle
 - forgotten: logs with smoke. No red, no X
 - before I joined: letter only, faint, no symbol
-Checking in or taking a break pops the new symbol in.
+- not loaded: as a day to come. A day is forgotten only when the check-ins and the breaks were both loaded after it ended
+Checking in or taking a break pops the new symbol in, once nothing covers Home any more.
+Words added 29 Dec 2026: "Add a buddy" in the middle: "No streak yet", "Your week still counts", empty bar. 365 days or more: "Immortal", "Every milestone reached", full bar. Pill with none left: "0 breaks left"; number not loaded: "Take a break". Sheet with none left: "You've used all your break days this week. Check back Monday!", the yes button off.
+A break given back by a check-in does not count as used, in the pill and the sheet, as on the server.
+The card is 128 high at normal text size; larger text makes it grow and the page scroll.
 Break sheet: big shield, "Take a break day?", "2 left until next week", "Taking a break counts as your workout for today without breaking your streak.", "Yes, take a break", "Cancel".
 
 ## Symbols (48 x 48 space; day symbols are cropped to x 11 to 37, y 7 to 40)

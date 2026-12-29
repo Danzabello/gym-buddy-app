@@ -37,17 +37,19 @@ final _three = [..._one, _team('alex', 3), _team('jo', 5)];
 
 void main() {
   var teams = _one;
+  var declared = true;
   Completer<void>? hold; // holds the streak read, so a frame draws mid-load
 
   setUpAll(() => FakeSupabaseInstance.init(_me));
   setUp(() {
     teams = _one;
     hold = null;
+    declared = true;
     FakeSupabaseInstance.reply = (req) => switch (req.url.pathSegments.last) {
           'get_user_streaks' =>
             hold == null ? teams : hold!.future.then((_) => teams),
           'get_my_profile' => {'preferred_streak_sort': null, 'current_weekly_goal': 2},
-          'declare_break_day' => {'success': true},
+          'declare_break_day' => {'success': declared},
           _ => <Object>[],
         };
   });
@@ -91,9 +93,9 @@ void main() {
   /// Declaring a break day reloads the dashboard without asking it to keep the
   /// focus, as most of the page's reloads do.
   Future<void> reload(WidgetTester t) async {
-    await t.tap(find.text('Take a break day'));
+    await t.tap(find.text('2 breaks left'));
     await settle(t);
-    await t.tap(find.text('Yes, Take Break'));
+    await t.tap(find.text('Yes, take a break'));
     await settle(t);
   }
 
@@ -153,9 +155,10 @@ void main() {
     await focus(t, 10081);
     teams = _three;
     hold = Completer<void>();
+    declared = false; // a refused break reloads behind the skeleton
 
     await reload(t);
-    expect(find.text('Take a break day'), findsNothing, reason: 'skeleton');
+    expect(find.byType(BuddyWheel), findsNothing, reason: 'skeleton');
     hold!.complete();
     await settle(t);
 

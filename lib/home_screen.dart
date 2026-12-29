@@ -60,6 +60,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'theme/app_theme.dart';
 import 'widgets/status_toast.dart';
+import 'home/break_sheet.dart';
 import 'home/buddy_wheel.dart';
 import 'home/check_in_button.dart';
 import 'home/glass_card.dart';
@@ -67,6 +68,7 @@ import 'home/mountain_scene.dart';
 import 'home/name_plate.dart';
 import 'home/scene_colors.dart';
 import 'home/streak_number.dart';
+import 'home/week_calendar.dart';
 import 'theme/tier_style.dart';
 import 'theme/accent_theme_provider.dart';
 import 'data/coach_tips.dart';
@@ -202,6 +204,23 @@ const kStreakMilestones = <int, String>{
     name: kStreakMilestones[target]!,
     progress: ((current - previous) / (target - previous)).clamp(0.0, 1.0),
     toGo: target - current,
+  );
+}
+
+/// The first row and the bar of Home's calendar card, for the streak in the
+/// ring; null at the "Add buddy" place.
+({String name, String line, double progress}) calendarMilestone(int? streak) {
+  if (streak == null) {
+    return (name: 'No streak yet', line: 'Your week still counts', progress: 0);
+  }
+  final next = getNextMilestone(streak);
+  if (next == null) {
+    return (name: kStreakMilestones.values.last, line: 'Every milestone reached', progress: 1);
+  }
+  return (
+    name: next.name,
+    line: '${next.toGo} ${next.toGo == 1 ? 'day' : 'days'} to go',
+    progress: next.progress,
   );
 }
 

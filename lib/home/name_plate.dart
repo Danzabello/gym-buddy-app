@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../widgets/ai_disclosure_tag.dart';
+import 'home_symbols.dart';
 import 'scene_colors.dart';
 
 /// "3 h left", and minutes in the last hour. [spoken] is the long form.
@@ -80,8 +81,10 @@ class NamePlate extends StatelessWidget {
               ),
             if (onBreak || checkedIn) ...[
               const SizedBox(width: 8),
-              Icon(onBreak ? Icons.shield : Icons.check_rounded,
-                  size: 20, color: SceneColors.cream),
+              if (onBreak)
+                const HomeSymbolIcon.shield(width: 22)
+              else
+                const Icon(Icons.check_rounded, size: 20, color: SceneColors.cream),
             ],
           ],
         ),

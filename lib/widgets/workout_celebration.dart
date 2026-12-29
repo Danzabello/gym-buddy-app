@@ -80,6 +80,10 @@ class WorkoutCelebration {
   /// card's 400 ms exit.
   static bool get isShowing => _isShowing;
 
+  /// Completes when the card on screen is dismissed, as [show]'s future does;
+  /// null while there is none.
+  static Future<void>? get dismissed => _done?.future;
+
   /// Show the celebration overlay. The future completes when it is dismissed
   /// (a tap, Continue or the [kCelebrationStay] auto-dismiss).
   ///

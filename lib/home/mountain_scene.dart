@@ -70,11 +70,12 @@ const _stars = [
   (20.0, 300.0, 1.1, .5),
 ];
 
-/// An SVG path of absolute M, L, H, V and Z, all the scene uses.
-Path _path(String d) {
+/// An SVG path of absolute M, L, H, V, C, A and Z, all that Home's drawings
+/// use. Of an arc, only a small round one (r r 0 0 1 x y).
+Path svgPath(String d) {
   final path = Path();
   var x = 0.0, y = 0.0;
-  for (final m in RegExp('([MLHVZ])([^MLHVZ]*)').allMatches(d)) {
+  for (final m in RegExp('([MLHVCAZ])([^MLHVCAZ]*)').allMatches(d)) {
     final n = [for (final v in m[2]!.trim().split(' ')) if (v.isNotEmpty) double.parse(v)];
     switch (m[1]!) {
       case 'M':
@@ -85,6 +86,10 @@ Path _path(String d) {
         path.lineTo(x = n[0], y);
       case 'V':
         path.lineTo(x, y = n[0]);
+      case 'C':
+        path.cubicTo(n[0], n[1], n[2], n[3], x = n[4], y = n[5]);
+      case 'A':
+        path.arcToPoint(Offset(x = n[5], y = n[6]), radius: Radius.circular(n[0]));
       case 'Z':
         path.close();
     }
@@ -300,7 +305,7 @@ class BehindRidgePainter extends _LightPainter {
 
 class _FarRidgePainter extends _ScenePainter {
   const _FarRidgePainter();
-  static final _ridge = _path(kSceneShapes.farRidge);
+  static final _ridge = svgPath(kSceneShapes.farRidge);
 
   @override
   void draw(Canvas canvas, double height) =>
@@ -311,7 +316,7 @@ class _FarRidgePainter extends _ScenePainter {
 @visibleForTesting
 class PeakLightPainter extends _LightPainter {
   const PeakLightPainter(super.glow);
-  static final _left = _path(kSceneShapes.leftPeak), _right = _path(kSceneShapes.rightPeak);
+  static final _left = svgPath(kSceneShapes.leftPeak), _right = svgPath(kSceneShapes.rightPeak);
 
   @override
   void draw(Canvas canvas, double height) {
@@ -328,13 +333,13 @@ class PeakLightPainter extends _LightPainter {
 /// the lowest hill's colour.
 class _FrontPainter extends _ScenePainter {
   const _FrontPainter();
-  static final _snow = _path(kSceneShapes.snowLeft + kSceneShapes.snowRight);
-  static final _pines = _path(_trees);
-  static final _near = _path(kSceneShapes.nearHill);
+  static final _snow = svgPath(kSceneShapes.snowLeft + kSceneShapes.snowRight);
+  static final _pines = svgPath(_trees);
+  static final _near = svgPath(kSceneShapes.nearHill);
   static final _low = [
-    (_path(kSceneShapes.lowHill1), SceneColors.lowHill1),
-    (_path(kSceneShapes.lowHill2), SceneColors.lowHill2),
-    (_path(kSceneShapes.lowHill3), SceneColors.lowHill3),
+    (svgPath(kSceneShapes.lowHill1), SceneColors.lowHill1),
+    (svgPath(kSceneShapes.lowHill2), SceneColors.lowHill2),
+    (svgPath(kSceneShapes.lowHill3), SceneColors.lowHill3),
   ];
 
   @override

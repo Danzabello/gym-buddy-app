@@ -52,6 +52,7 @@ typedef SavedDashboard = ({
   Map<String, String>? nicknames,
   Set<String>? checkIns,
   Set<String>? breakDates,
+  int? weeklyBreakGoal,
   Map<String, bool>? buddyOnBreak,
   Map<String, String>? buddyZones,
   Map<String, String>? ringHex,
@@ -73,6 +74,7 @@ Map<String, dynamic>? dashboardSavedPayload({
   Map<String, String>? nicknames,
   Set<String>? checkIns,
   Set<String>? breakDates,
+  int? weeklyBreakGoal,
   Map<String, bool>? buddyOnBreak,
   Map<String, String>? buddyZones,
   Map<String, String>? ringHex,
@@ -91,6 +93,7 @@ Map<String, dynamic>? dashboardSavedPayload({
     if (nicknames != null) 'nicknames': nicknames,
     if (checkIns != null) 'checkIns': checkIns.toList(),
     if (breakDates != null) 'breakDates': breakDates.toList(),
+    if (weeklyBreakGoal != null) 'weeklyBreakGoal': weeklyBreakGoal,
     if (buddyOnBreak != null) 'buddyOnBreak': buddyOnBreak,
     if (buddyZones != null) 'buddyZones': buddyZones,
     if (ringHex != null) 'ringHex': ringHex,
@@ -121,6 +124,7 @@ SavedDashboard dashboardFromSaved(Object d) {
     nicknames: strings<String>('nicknames'),
     checkIns: dates('checkIns'),
     breakDates: dates('breakDates'),
+    weeklyBreakGoal: m['weeklyBreakGoal'] as int?,
     buddyOnBreak: strings<bool>('buddyOnBreak'),
     buddyZones: strings<String>('buddyZones'),
     ringHex: strings<String>('ringHex'),
@@ -157,7 +161,7 @@ class DashboardPage extends StatefulWidget {
   final bool headerSeeded;
 
   /// The time the clock-dependent parts of the page are built from (the coach
-  /// tip, the week card, the danger countdown, the feed ages).
+  /// tip, the calendar, the countdown on the nameplate).
   final Clock clock;
 
   @override
@@ -192,6 +196,10 @@ class _DashboardPageState extends State<DashboardPage>
 
   Set<String> _myCheckInDates = {}; // real check-in dates, fixes heatmap fabrication bug
   Set<String> _myBreakDates = {};   // own uncancelled break_day_usage dates (local-labelled)
+  /// The day both of the above were last answered; null while either is
+  /// unknown, and then no day is called forgotten.
+  String? _myDaysLoadedOn;
+  int? _weeklyBreakGoal;            // breaks a week by my plan; null until read
   bool _isOnBreakToday = false;     // signed-in user on break for their local today
   Map<String, bool> _buddyOnBreakToday = {}; // buddy id -> on break in THEIR local today
   List<TeamStreak> _allStreaks = [];
@@ -291,9 +299,6 @@ class _DashboardPageState extends State<DashboardPage>
   StreakSortMode _wheelSort = StreakSortMode.highestCurrent;
 
 
-  late List<int> _trayOrder;
-  int _trayIndex = 0;
-  late PageController _trayController;
   Timer? _countdownTimer;
 
   /// The minute tick. Nothing at page level listens to it: only the
@@ -325,11 +330,6 @@ class _DashboardPageState extends State<DashboardPage>
     _currentCarouselIndex = 0;
     
     _carouselController = _wheelController(0);
-
-    // Workout/coach-tip only — the week card and team-status card are fixed,
-    // unshuffled leading pages (see _buildInfoTray).
-    _trayOrder = [0, 1]..shuffle();
-    _trayController = PageController();
 
     _sortCtl.addListener(_onSortChanged);
     _subscribeToCheckIns();
@@ -642,7 +642,6 @@ class _DashboardPageState extends State<DashboardPage>
     _headerGate?.cancel();
     _route?.secondaryAnimation?.removeStatusListener(_onRouteCover);
     _headerLifecycle.dispose();
-    _trayController.dispose();
     _countdownTimer?.cancel();
     _autoCheckIn.dispose();
     _planWaiter.cancel();
@@ -850,7 +849,7 @@ class _DashboardPageState extends State<DashboardPage>
     final focused = _focusedOf(items);
     final ring = ringLayout(
       MediaQuery.sizeOf(context).width,
-      height - StreakNumber.height - _kTrayHeight - 16 - _kLinkHeight - 16 - CheckInButton.height - 7,
+      height - StreakNumber.height - WeekCalendar.height - 16 - 56 - 16 - CheckInButton.height - 7,
     );
 
     return Column(
@@ -860,26 +859,15 @@ class _DashboardPageState extends State<DashboardPage>
         SizedBox(height: ring.above - BuddyWheel.over),
         _buildBuddyWheel(items, ring.size),
         SizedBox(height: ring.below - BuddyWheel.under),
-        // The tip and the week card take their value from the clock but change
-        // rarely: a tick rebuilds the tray only when one of them has changed.
-        // The old tray cards sit in a fixed height, so their text stops growing
-        // here until the calendar card replaces them (step 4).
-        MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.1,
-          child: ClockPart(
-            tick: _minute,
-            clock: widget.clock,
-            select: (now) => (_dayOf(now), CoachTipRotation.session.indexAt(now, coachTips.length)),
-            builder: (_, now) => _buildInfoTray(now),
-          ),
+        // A tick rebuilds the card only when the day has changed.
+        ClockPart(
+          tick: _minute,
+          clock: widget.clock,
+          select: _dayOf,
+          builder: (_, now) => _buildCalendar(focused, _dayOf(now)),
         ),
-        const SizedBox(height: 16),
-        // Its room stays when it goes, so Check In never moves.
-        SizedBox(
-          height: _kLinkHeight,
-          child: _hasCheckedInToday ? null : _buildBreakLink(),
-        ),
-        const SizedBox(height: 16),
+        // The two boxes come here (step 5).
+        const SizedBox(height: 16 + 56 + 16),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: CheckInButton(
@@ -891,33 +879,39 @@ class _DashboardPageState extends State<DashboardPage>
           ),
         ),
         const SizedBox(height: 7),
+        // Under the fold until the two boxes replace them (step 5).
+        const SizedBox(height: 16),
+        _buildTrayWorkout(),
+        const SizedBox(height: 16),
+        ClockPart(
+          tick: _minute,
+          clock: widget.clock,
+          select: (now) => CoachTipRotation.session.indexAt(now, coachTips.length),
+          builder: (_, now) => _buildTrayCoachTip(
+              coachTips[CoachTipRotation.session.indexAt(now, coachTips.length)]),
+        ),
+        const SizedBox(height: 24),
       ],
     );
   }
 
-  static const _kTrayHeight = 128.0;
-  static const _kLinkHeight = 56.0;
-
-  Widget _buildBreakLink() => Center(
-        child: TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: const Size(48, 48),
-            foregroundColor: SceneColors.softText,
-          ),
-          onPressed: _showTakeBreakDialog,
-          child: const FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              'Take a break day',
-              style: TextStyle(
-                shadows: SceneColors.textHalo,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-      );
+  /// [focused] is the streak in the ring, or the "Add buddy" place.
+  Widget _buildCalendar(dynamic focused, DateTime today) {
+    final days = (
+      checkIns: _myCheckInDates,
+      breaks: _myBreakDates,
+      loadedOn: _myDaysLoadedOn,
+      firstDay: firstDayOf(_supabase.auth.currentUser?.createdAt),
+    );
+    return WeekCalendar(
+      milestone: calendarMilestone(focused is TeamStreak ? focused.currentStreak : null),
+      today: today,
+      days: days,
+      showBreaks: !_hasCheckedInToday && !_isOnBreakToday,
+      breaksLeft: breaksLeft(goal: _weeklyBreakGoal, today: today, days: days),
+      onBreaks: _showTakeBreakDialog,
+    );
+  }
 
   /// Mirrors [AppColors.actionGradient]'s formula for the non-orange tokens, so
   /// every clay gradient is derived from one role colour, never a second hex.
@@ -1160,64 +1154,6 @@ class _DashboardPageState extends State<DashboardPage>
 
   static DateTime _dayOf(DateTime now) => DateTime(now.year, now.month, now.day);
 
-  Widget _buildInfoTray(DateTime now) {
-    final c = nightColors;
-    final tip =
-        coachTips[CoachTipRotation.session.indexAt(now, coachTips.length)];
-    final rotating = [_buildTrayWorkout(), _buildTrayCoachTip(tip)];
-    final orderedRotating = _trayOrder.map((i) => rotating[i]).toList();
-
-    final cards = <Widget>[
-      _buildWeekCard(now),
-      ...orderedRotating,
-    ];
-
-    return SizedBox(
-      // Sized to the tallest real card (the 3-line coach tip) with its
-      // trimmed padding — not a clamp: nothing is cut at this height.
-      height: _kTrayHeight,
-      child: Stack(
-        children: [
-          PageView(
-            controller: _trayController,
-            clipBehavior: Clip.none, // the glass's soft shadow falls below the box
-            onPageChanged: (i) => setState(() => _trayIndex = i),
-            children: cards,
-          ),
-          if (cards.length > 1)
-            Positioned(
-              bottom: 8,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(cards.length, (i) {
-                    final active = i == _trayIndex.clamp(0, cards.length - 1);
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 250),
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      width: active ? 22 : 9,
-                      height: 9,
-                      decoration: BoxDecoration(
-                        color: active ? c.info : c.claySurfaceLight,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    );
-                  }),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Extra bottom padding for a card centered inside the tray's fixed 128px
-  /// box, so its content never reaches into the dots overlay (Positioned
-  /// bottom:8, ~17px tall) at the bottom of that box.
-  static const _kTrayCardPaddingWithDots = EdgeInsets.fromLTRB(16, 12, 16, 24);
-
   /// The clay slab every tray card sits on. One shell, so the three card types
   /// can't drift apart in radius, shadow or padding. [glass] is the same card
   /// inside the info tray, where the ink is [nightColors] on every skin.
@@ -1263,7 +1199,6 @@ class _DashboardPageState extends State<DashboardPage>
     final c = nightColors;
     return _clayTraySlab(
       glass: true,
-      padding: _kTrayCardPaddingWithDots,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1468,7 +1403,6 @@ class _DashboardPageState extends State<DashboardPage>
     final c = nightColors;
     return _clayTraySlab(
       glass: true,
-      padding: _kTrayCardPaddingWithDots,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1587,174 +1521,12 @@ class _DashboardPageState extends State<DashboardPage>
             ],
           ),
           const SizedBox(height: 8),
-          Flexible(
-            child: Text(
-              tip['tip'],
-              style: TextStyle(color: c.inkMuted, fontSize: 12.5, height: 1.32),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
+          Text(
+            tip['tip'],
+            style: TextStyle(color: c.inkMuted, fontSize: 12.5, height: 1.32),
           ),
         ],
       ),
-    );
-  }
-
-  /// The 7-day week card, the tray's first page.
-  Widget _buildWeekCard(DateTime today) {
-    final c = nightColors;
-    final danger = AccentPalette.emeraldInk.statusDanger;
-    final monday = today.subtract(Duration(days: today.weekday - 1));
-    final week = List.generate(7, (i) => monday.add(Duration(days: i)));
-    final checkedCount =
-        week.where((d) => !d.isAfter(today) && _isDateCheckedIn(d)).length;
-
-    return _clayTraySlab(
-      glass: true,
-      padding: _kTrayCardPaddingWithDots,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'THIS WEEK',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: c.inkMuted,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              Text(
-                '$checkedCount/7 days',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: c.success,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children:
-                week.map((date) => _buildWeekDay(date, today, danger, c)).toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// One day's circle for [_buildWeekCard]. "Missed" = a past day that's
-  /// neither checked in nor a logged break — a day still in progress today
-  /// never counts (see isPast).
-  Widget _buildWeekDay(DateTime date, DateTime today, Color danger, AppColors c) {
-    // Straight row lookup for every column, today included — the
-    // _hasCheckedInToday special-case caused the boundary-hour double-🔥
-    // (see _isDateCheckedIn).
-    final isFuture = date.isAfter(today);
-    final isToday = _isSameDay(date, today);
-    final isPast = !isFuture && !isToday;
-    final checked = !isFuture && _isDateCheckedIn(date);
-    // Checked-in wins over break: a real workout is the stronger signal.
-    final onBreak = !checked && !isFuture && _isDateOnBreak(date);
-    final missed = isPast && !checked && !onBreak;
-
-    Widget circle;
-    if (checked) {
-      circle = Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            colors: _grad(c.streakOrange),
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: c.clayShadow(),
-        ),
-        child: Center(
-          child: Icon(Icons.local_fire_department_rounded,
-              size: 18, color: c.readableForeground(c.streakOrange)),
-        ),
-      );
-    } else if (onBreak) {
-      circle = Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: c.info.withValues(alpha: 0.16),
-          border: Border.all(color: c.info, width: 1.5),
-        ),
-        child: Center(child: Icon(Icons.shield, size: 13, color: c.info)),
-      );
-    } else if (missed) {
-      circle = Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: danger.withValues(alpha: 0.14),
-          border: Border.all(color: danger, width: 1.5),
-        ),
-        child: Center(child: Icon(Icons.close_rounded, size: 13, color: danger)),
-      );
-    } else {
-      // Future.
-      circle = Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            colors: [c.claySurfaceLight, c.claySurface],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: c.clayShadow(inset: true),
-        ),
-        child: Center(
-          child: Text(
-            '${date.day}',
-            style: TextStyle(fontSize: 10, color: c.inkMuted.withValues(alpha: 0.45)),
-          ),
-        ),
-      );
-    }
-
-    // Today keeps its own state's fill/icon and just gains an outer ring, so
-    // e.g. a missed Monday that happens to be today still reads as missed.
-    if (isToday) {
-      circle = Container(
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: c.streakOrange, width: 2),
-        ),
-        child: circle,
-      );
-    }
-
-    return Column(
-      children: [
-        circle,
-        const SizedBox(height: 4),
-        Text(
-          _getDayInitial(date),
-          style: TextStyle(
-            fontSize: 9,
-            color: isToday ? c.streakOrange : c.inkMuted,
-            fontWeight: isToday ? FontWeight.w700 : FontWeight.normal,
-          ),
-        ),
-      ],
     );
   }
 
@@ -1899,7 +1671,9 @@ class _DashboardPageState extends State<DashboardPage>
           .from('break_day_usage')  // ✅ FIXED: Changed from 'break_days'
           .select()
           .eq('user_id', currentUserId)
-          .gte('break_date', startOfWeekStr),
+          .gte('break_date', startOfWeekStr)
+          // As the server counts: a check-in gives that day's break back.
+          .isFilter('cancelled_at', null),
     ).wait;
 
     if (existingBreak != null) {
@@ -1908,146 +1682,14 @@ class _DashboardPageState extends State<DashboardPage>
       return;
     }
 
-    final weeklyBreakGoal = userProfile['current_weekly_goal'] ?? 2;
-    final breakDaysLeft = weeklyBreakGoal - breaksThisWeek.length;
+    final goal = userProfile['current_weekly_goal'] as int? ?? 2;
 
     if (!mounted) return;
 
-    // Show dialog
-    final c = AppColors.of(context);
-    final accentPalette = context.read<AccentThemeProvider>().palette;
-    final hasBreaks = breakDaysLeft > 0;
-    final role = hasBreaks ? accentPalette.statusInfo : accentPalette.statusDanger;
-    final roleTint = c.tint(role, surface: c.claySurface);
-    final onCard = c.readableForeground(c.claySurface);
+    final confirmed =
+        await showBreakSheet(context, left: math.max(0, goal - breaksThisWeek.length));
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: c.claySurface,
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: c.clayShadow(),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: roleTint,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: c.clayShadow(inset: true),
-                    ),
-                    child: Icon(Icons.bedtime, color: role, size: 26),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Take a Break Day?',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: onCard,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: roleTint,
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: c.clayShadow(inset: true),
-                ),
-                child: Row(
-                  children: [
-                    Text(
-                      '$breakDaysLeft',
-                      style: TextStyle(
-                        fontSize: 48,
-                        fontWeight: FontWeight.bold,
-                        color: role,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        'break day${breakDaysLeft == 1 ? '' : 's'} left\nuntil next week',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: role,
-                          fontWeight: FontWeight.w600,
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                hasBreaks
-                    ? 'Taking a break counts as your workout for today without breaking your streak.'
-                    : 'You\'ve used all your break days this week. Check back Monday!',
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: c.subtleText,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text('Cancel', style: TextStyle(color: c.subtleText)),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: hasBreaks ? c.clayShadow() : null,
-                    ),
-                    child: ElevatedButton(
-                      onPressed: hasBreaks
-                          ? () => Navigator.pop(context, true)
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: accentPalette.statusInfo,
-                        foregroundColor: c.readableForeground(accentPalette.statusInfo),
-                        disabledBackgroundColor: c.sectionBackground,
-                        disabledForegroundColor: c.subtleText,
-                        elevation: 0,
-                        shadowColor: Colors.transparent,
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Text('Yes, Take Break'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    if (confirmed == true) {
+    if (confirmed) {
       // Server-authoritative: the declare_break_day RPC enforces the weekly
       // cap and the today-only rule (direct inserts are closed by RLS).
       final declared = await _breakDayService.declareBreakDay();
@@ -2058,12 +1700,17 @@ class _DashboardPageState extends State<DashboardPage>
         showStatusToast(context, StatusKind.info,
             'Break day taken. Your streak is safe.',
             icon: Icons.bedtime);
+        // Shown at once, so the shield pops in; the reload runs behind it.
+        setState(() {
+          _isOnBreakToday = true;
+          _myBreakDates = {..._myBreakDates, localTodayString()};
+        });
       } else {
         showStatusToast(context, StatusKind.warn,
             'Couldn\'t take a break day — you may have used this week\'s allowance.');
       }
 
-      _loadStreakData();
+      _loadStreakData(showLoading: !declared);
     }
   }
 
@@ -2192,13 +1839,15 @@ class _DashboardPageState extends State<DashboardPage>
     // ── STEP 2: Load preferences (fast, single query) ───────
     final userId = Supabase.instance.client.auth.currentUser?.id;
     ({String sort, List<String> customOrder, String? zone})? prefsAnswer;
+    int? weeklyBreakGoal;
     if (userId != null) {
       try {
         final prefs = await Supabase.instance.client
             .rpc('get_my_profile')
-            .select('preferred_streak_sort, custom_streak_order, timezone')
+            .select('preferred_streak_sort, custom_streak_order, timezone, current_weekly_goal')
             .single();
   
+        weeklyBreakGoal = prefs['current_weekly_goal'] as int? ?? 2;
         _myZone = _profileZone(prefs['timezone'] as String?);
         profileZone = _myZone; // the other kept-alive tabs judge the day by it
         // One of the four, else Highest Streak. Never written back.
@@ -2370,6 +2019,10 @@ class _DashboardPageState extends State<DashboardPage>
       _nicknames             = nicknames ?? _nicknames;
       _myCheckInDates        = today(myCheckInDates, _myCheckInDates, <String>{});
       _myBreakDates          = today(myBreakDates, _myBreakDates, <String>{});
+      _myDaysLoadedOn        = myCheckInDates != null && myBreakDates != null
+          ? localDateString(widget.clock())
+          : keepToday ? _myDaysLoadedOn : null;
+      _weeklyBreakGoal       = weeklyBreakGoal ?? _weeklyBreakGoal;
       _isOnBreakToday        = _myBreakDates.contains(localTodayString());
       _buddyOnBreakToday     = today(buddyOnBreak, _buddyOnBreakToday, <String, bool>{});
       _buddyTimezones        = buddyZones ?? _buddyTimezones;
@@ -2413,6 +2066,7 @@ class _DashboardPageState extends State<DashboardPage>
         nicknames: nicknames,
         checkIns: myCheckInDates,
         breakDates: myBreakDates,
+        weeklyBreakGoal: weeklyBreakGoal,
         buddyOnBreak: buddyOnBreak,
         buddyZones: buddyZones,
         ringHex: ringColorHexById,
@@ -2481,6 +2135,10 @@ class _DashboardPageState extends State<DashboardPage>
       _nicknames = saved.nicknames ?? _nicknames;
       _myCheckInDates = saved.checkIns ?? _myCheckInDates;
       _myBreakDates = saved.breakDates ?? _myBreakDates;
+      if (saved.checkIns != null && saved.breakDates != null) {
+        _myDaysLoadedOn = localDateString(widget.clock());
+      }
+      _weeklyBreakGoal = saved.weeklyBreakGoal ?? _weeklyBreakGoal;
       _isOnBreakToday = _myBreakDates.contains(localTodayString());
       _buddyOnBreakToday = saved.buddyOnBreak ?? _buddyOnBreakToday;
       _buddyTimezones = saved.buddyZones ?? _buddyTimezones;
@@ -2946,39 +2604,6 @@ class _DashboardPageState extends State<DashboardPage>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     _loadStreakData();
-  }
-
-  // Pure lookup against real server rows. No _hasCheckedInToday special-case:
-  // that cached bool is keyed to the server's notion of "today" and painting
-  // it onto whatever column the device thought was today double-marked the
-  // boundary hour (one 🔥 from the real row + one fabricated). check_in_date
-  // labels are the user's own local dates (per-user tz rework), so a local
-  // date-string compare is exact.
-  bool _isDateCheckedIn(DateTime date) {
-    final dateStr = DateTime(date.year, date.month, date.day)
-        .toIso8601String()
-        .split('T')[0];
-    return _myCheckInDates.contains(dateStr);
-  }
-
-  // Break-day lookup mirrors _isDateCheckedIn: break_date labels are the
-  // user's own local dates, so a local date-string compare is exact.
-  bool _isDateOnBreak(DateTime date) {
-    final dateStr = DateTime(date.year, date.month, date.day)
-        .toIso8601String()
-        .split('T')[0];
-    return _myBreakDates.contains(dateStr);
-  }
-
-  bool _isSameDay(DateTime date1, DateTime date2) {
-    return date1.year == date2.year &&
-           date1.month == date2.month &&
-           date1.day == date2.day;
-  }
-
-  String _getDayInitial(DateTime date) {
-    const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-    return days[date.weekday - 1];
   }
 
   Future<void> _syncTeamCheckIns() async {
