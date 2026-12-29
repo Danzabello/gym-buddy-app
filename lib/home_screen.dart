@@ -16,7 +16,6 @@ import 'widgets/avatars/coach_max_circle.dart';
 import 'widgets/quiet_close_button.dart';
 import 'package:flutter/services.dart';
 import 'widgets/user_avatar.dart';
-import 'widgets/press_scale.dart';
 import 'services/team_sync_service.dart';
 import 'package:flutter/foundation.dart';
 import 'services/break_day_service.dart';
@@ -32,7 +31,6 @@ import 'services/handshake_service.dart';
 import 'widgets/custom_streak_selector.dart';
 import 'widgets/buddy_profile_sheet.dart';
 import 'services/nickname_service.dart';
-import 'services/nudge_service.dart';
 import 'widgets/schedule_workout_sheet.dart';
 import 'widgets/workout_checkin_sheet.dart';
 import 'services/workout_history_service.dart';
@@ -62,7 +60,24 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'theme/app_theme.dart';
 import 'widgets/status_toast.dart';
-import 'home/home_doodles.dart';
+import 'home/break_sheet.dart';
+import 'home/buddy_wheel.dart';
+import 'home/check_in_button.dart';
+import 'home/climb_button.dart';
+import 'home/climb_filter_sheet.dart';
+import 'home/climb_sheet.dart';
+import 'home/coach_box.dart';
+import 'home/face_flight.dart';
+import 'home/home_sheet.dart';
+import 'home/home_skeleton.dart';
+import 'home/mountain_scene.dart';
+import 'home/name_plate.dart';
+import 'home/on_break_sheet.dart';
+import 'home/scene_colors.dart';
+import 'home/star_list.dart';
+import 'home/streak_number.dart';
+import 'home/week_calendar.dart';
+import 'home/workout_box.dart';
 import 'theme/tier_style.dart';
 import 'theme/accent_theme_provider.dart';
 import 'data/coach_tips.dart';
@@ -83,8 +98,8 @@ import 'package:gym_buddy_app/utils/crash_report.dart';
 
 part 'home/all_streaks_dialog.dart';
 part 'home/capped_count.dart';
-part 'home/checkin_ring.dart';
 part 'home/dashboard_page.dart';
+part 'home/home_climb.dart';
 part 'home/home_shell.dart';
 part 'home/logout_button.dart';
 part 'home/nav_bar.dart';
@@ -107,39 +122,31 @@ String formatYear(String? dateStr) {
   try { return '${DateTime.parse(dateStr).year}'; } catch (_) { return '2025'; }
 }
 
-/// The four sorts the picker offers, in the order it shows them. All four are
-/// saved to user_profiles.preferred_streak_sort by `.name`. A saved value that
-/// is not one of these (an old "mostRecent", "favorites", "mostUrgent",
-/// "alphabetical", null or anything else) reads as [highestCurrent].
+/// Who climbs with me: the four filters, in the order the filter sheet shows
+/// them. Saved to user_profiles.preferred_streak_sort by `.name`. A saved value
+/// that is not one of these ("bestAllTime", "mostRecent", null or anything
+/// else) reads as [highestCurrent].
 enum StreakSortMode {
   highestCurrent, // the default
   mostWorkouts,
-  bestAllTime,
+  favorites, // the buddies I starred
   custom, // the user's own order, set in the Custom picker
 }
 
 extension StreakSortModeExtension on StreakSortMode {
-  String get displayName {
-    switch (this) {
-      case StreakSortMode.highestCurrent:
-        return 'Highest Streak';
-      case StreakSortMode.mostWorkouts:
-        return 'Most Workouts';
-      case StreakSortMode.bestAllTime:
-        return 'Best All-Time';
-      case StreakSortMode.custom:
-        return 'Custom';
-    }
-  }
+  String get displayName => switch (this) {
+        StreakSortMode.highestCurrent => 'Highest Streak',
+        StreakSortMode.mostWorkouts => 'Most Workouts',
+        StreakSortMode.favorites => 'Favorites',
+        StreakSortMode.custom => 'Custom',
+      };
 
-  String get description {
-    switch (this) {
-      case StreakSortMode.highestCurrent: return 'View by current streak';
-      case StreakSortMode.mostWorkouts: return 'Most active teammates';
-      case StreakSortMode.bestAllTime: return 'All-time champions';
-      case StreakSortMode.custom: return 'Your own order';
-    }
-  }
+  String get description => switch (this) {
+        StreakSortMode.highestCurrent => 'Longest streak right now',
+        StreakSortMode.mostWorkouts => 'Most workouts together',
+        StreakSortMode.favorites => 'Buddies you starred',
+        StreakSortMode.custom => 'Pick your own $kWheelFriendSlots',
+      };
 }
 
 /// Friends-only, ordered by [mode]. Coach Max is always excluded — it is an
@@ -151,28 +158,23 @@ extension StreakSortModeExtension on StreakSortMode {
 /// local midnight is the boundary reconcile_stale_streaks judges them against,
 /// so a UTC frame quoted anyone far from UTC a deadline hours off their real
 /// one. Absolute-time arithmetic, so a night that springs forward is 23h.
-Duration? dangerRemainingAt(tz.TZDateTime now, {int cutoffHour = 18}) {
+/// A plain [DateTime] is judged by the device's calendar.
+Duration? dangerRemainingAt(DateTime now, {int cutoffHour = 18}) {
   if (now.hour < cutoffHour) return null;
-  return tz.TZDateTime(now.location, now.year, now.month, now.day + 1)
-      .difference(now);
+  final midnight = now is tz.TZDateTime
+      ? tz.TZDateTime(now.location, now.year, now.month, now.day + 1)
+      : DateTime(now.year, now.month, now.day + 1);
+  return midnight.difference(now);
 }
 
-/// Which variant Card 1's single slot shows.
-enum StatusSlot { danger, secured, feed }
-
-/// The danger window owns the slot: inside it the card reports where the
-/// team's streak stands, outside it the feed has the slot to itself.
-/// "Secured" is the resolved half of the countdown, not an all-day badge —
-/// gating it the same way as [StatusSlot.danger] is what keeps the feed
-/// reachable on a day the buddy checked in early. No buddy (Coach Max, solo
-/// team) means there's no check-in to wait on, so those always get the feed.
-StatusSlot resolveStatusSlot({
-  required bool hasBuddy,
-  required bool buddyCheckedIn,
-  required bool inDangerWindow,
-}) {
-  if (!hasBuddy || !inDangerWindow) return StatusSlot.feed;
-  return buddyCheckedIn ? StatusSlot.secured : StatusSlot.danger;
+/// The countdown on Home's nameplate. [mine] and [buddys] are the time now in
+/// each one's own zone, null for whoever does not need to check in today (in
+/// already, on a break, or Coach Max). With both missing the sooner midnight
+/// counts, and that one's window is always the first to open.
+Duration? streakTimeLeft({required int streak, DateTime? mine, DateTime? buddys}) {
+  if (streak <= 0) return null;
+  final left = [?mine, ?buddys].map(dangerRemainingAt).nonNulls;
+  return left.isEmpty ? null : left.reduce((a, b) => a < b ? a : b);
 }
 
 /// Streak milestones and their celebration names. One source for both the
@@ -207,38 +209,43 @@ const kStreakMilestones = <int, String>{
   );
 }
 
-List<TeamStreak> sortStreaks(List<TeamStreak> streaks, StreakSortMode mode) {
-  debugLog('🔄 SORT: Mode = ${mode.displayName}');
-  debugLog('🔄 SORT: Input streaks count = ${streaks.length}');
-  
-  // Filter out Coach Max
-  final friendStreaks = streaks.where((s) => !s.isCoachMaxTeam).toList();
-  debugLog('🔄 SORT: After filtering Coach Max = ${friendStreaks.length}');
-  
-  // Sort based on mode
-  switch (mode) {
-    case StreakSortMode.highestCurrent:
-      friendStreaks.sort((a, b) => b.currentStreak.compareTo(a.currentStreak));
-      debugLog('⚡ SORT: Highest Current - Order: ${friendStreaks.map((s) => '${s.teamName}(${s.currentStreak})').join(', ')}');
-      break;
-      
-    case StreakSortMode.mostWorkouts:
-      friendStreaks.sort((a, b) => b.totalWorkouts.compareTo(a.totalWorkouts)); 
-      debugLog('💪 SORT: Most Workouts - Order: ${friendStreaks.map((s) => '${s.teamName}(${s.totalWorkouts})').join(', ')}');
-      break;
-      
-    case StreakSortMode.bestAllTime:
-      friendStreaks.sort((a, b) => b.bestStreak.compareTo(a.bestStreak));  // ✅ Use real data!
-      debugLog('🏆 SORT: Best All-Time - Order: ${friendStreaks.map((s) => '${s.teamName}(${s.bestStreak})').join(', ')}');
-      break;
-      
-    case StreakSortMode.custom:
-      // Don't need any code here for now
-      break;
+/// The first row and the bar of Home's calendar card, for the streak in the
+/// ring; null at the "Add buddy" place.
+({String name, String line, double progress}) calendarMilestone(int? streak) {
+  if (streak == null) {
+    return (name: 'No streak yet', line: 'Your week still counts', progress: 0);
   }
-  
-  debugLog('✅ SORT: Returning ${friendStreaks.length} sorted streaks');
-  return friendStreaks;
+  final next = getNextMilestone(streak);
+  if (next == null) {
+    return (name: kStreakMilestones.values.last, line: 'Every milestone reached', progress: 1);
+  }
+  return (
+    name: next.name,
+    line: '${next.toGo} ${next.toGo == 1 ? 'day' : 'days'} to go',
+    progress: next.progress,
+  );
+}
+
+/// Everybody but Coach Max in the order of [mode]. Equal ones keep the order
+/// they came in; so does everybody with Custom. Favorites puts the starred
+/// ones first and drops nobody: who is on the wheel is [wheelBuddies].
+List<TeamStreak> sortStreaks(List<TeamStreak> streaks, StreakSortMode mode) {
+  final buddies = streaks.where((s) => !s.isCoachMaxTeam).toList();
+  int byStreak(TeamStreak a, TeamStreak b) => b.currentStreak.compareTo(a.currentStreak);
+  final compare = switch (mode) {
+    StreakSortMode.highestCurrent => byStreak,
+    StreakSortMode.mostWorkouts => (TeamStreak a, TeamStreak b) =>
+        b.totalWorkouts.compareTo(a.totalWorkouts),
+    StreakSortMode.favorites => (TeamStreak a, TeamStreak b) => a.isFavorite == b.isFavorite
+        ? byStreak(a, b)
+        : a.isFavorite
+            ? -1
+            : 1,
+    StreakSortMode.custom => null,
+  };
+  // Not List.sort, which may reorder equal ones.
+  if (compare != null) mergeSort(buddies, compare: compare);
+  return buddies;
 }
 
 

@@ -1,0 +1,97 @@
+import 'package:flutter/painting.dart';
+
+import '../theme/app_theme.dart';
+
+/// The raw colours of Home's mountain scene and what lies on it
+/// (dev/home_mountain_spec.md). Fixed: the scene is a picture and is always
+/// night, on every skin.
+abstract final class SceneColors {
+  static const cream = Color(0xFFF8E7C9);
+  static const softText = Color(0xFFD6E5DC);
+  static const faintText = Color(0xFF9DB5A9);
+
+  /// Under text that lies on the bare scene, for when both lights are on.
+  static const textHalo = [
+    Shadow(color: Color(0xFF050E0C), blurRadius: 4),
+    Shadow(color: Color(0xFF050E0C), blurRadius: 4),
+    Shadow(color: Color(0xFF050E0C), blurRadius: 8),
+    Shadow(color: Color(0xFF050E0C), blurRadius: 12),
+  ];
+
+  /// The skies by the phone's clock; only they change with the hour.
+  static const nightSky = [Color(0xFF050E0C), Color(0xFF0B231E), Color(0xFF1C4A40)];
+  static const morningSky = [Color(0xFF0C2434), Color(0xFF1A4A5E), Color(0xFF4E8C86)];
+  static const afternoonSky = [Color(0xFF0A2A36), Color(0xFF155257), Color(0xFF6E9470)];
+  static const eveningSky = [Color(0xFF140F1C), Color(0xFF3A2434), Color(0xFF8C5238)];
+  static const dawnSky = [
+    Color(0xFF0A2422),
+    Color(0xFF1B5247),
+    Color(0xFF8FB58A),
+    Color(0xFFFBE3A6),
+  ];
+  static const farRidge = Color(0xFF1B5044);
+  static const trees = Color(0xFF0F332A);
+  static const mist = Color(0xFF9FD8C4);
+  static const nearHill = [Color(0xFF0F332A), Color(0xFF081C16), Color(0xFF050F0C)];
+  static const lowHill1 = Color(0xB3164438); // 70 %
+  static const lowHill2 = Color(0xFF0C2B23);
+  static const lowHill3 = Color(0xFF071C16);
+  static const sunCore = Color(0xFFFFF4D6);
+  static const sunEdge = Color(0xFFFBE3A6);
+
+  /// Coach Max wears no shop ring, so his light has its own colour.
+  static const coachMax = Color(0xFF67E8F9);
+
+  /// The disc behind a face, and the pill with the name.
+  static const disc = [Color(0xFF245A41), Color(0xFF163828)];
+  static const nameplate = Color(0xFF12392E);
+  static const faintLine = Color(0x3DF8E7C9); // cream at 24 %
+  static const dashedLine = Color(0x73F8E7C9); // cream at 45 %
+
+  static const checkIn = [Color(0xFFED7130), Color(0xFFEA580C)];
+  static const checkedIn = Color(0xFF10B981);
+  static const onButton = Color(0xFF111827);
+
+  /// The calendar's symbols. The flame's gradient starts at the bottom.
+  static const flame = [Color(0xFFFBBF24), Color(0xFFF97316), Color(0xFFEA580C)];
+  static const flameShade = Color(0x387C2D12); // 22 %
+  static const flameCore = Color(0xFFFFF1CC);
+  static const flameOutlineFill = Color(0x1FF8E7C9); // cream at 12 %
+  static const flameFaint = Color(0x33F8E7C9); // cream at 20 %
+  static const shield = [Color(0xFF2F7A66), Color(0xFF123A30)];
+  static const shieldShade = Color(0x2404110D); // 14 %
+  static const logBack = Color(0xFF8A7460);
+  static const logFront = Color(0xFFA78D74);
+  static const smoke = Color(0x8CD6E5DC); // soft text at 55 %
+
+  /// The breaks pill, and the sheet it opens.
+  static const pill = Color(0x732F7A66); // 45 %
+  static const pillEdge = Color(0x80F8E7C9); // cream at 50 %
+  static const sheet = Color(0xFF113229);
+  static const sheetEdge = Color(0x66F8E7C9); // cream at 40 %
+
+  /// The two boxes, and Coach Max's speech bubble over the dimmed page.
+  static const inviteEdge = Color(0xFFFBBF24);
+  static const bubble = Color(0xFF1B5546);
+  static const veil = Color(0x80030A08); // 50 %
+
+  /// The mountain of "Your climb".
+  static const climbSky = [Color(0xFF0A2422), Color(0xFF2A6252), Color(0xFF1B5044)];
+  static const climbMountain = [Color(0xFF2B6F5C), Color(0xFF0C2B23)];
+  static const climbShade = Color(0x2E04110D); // 18 %
+  static const climbSnow = Color(0xD9F8E7C9); // cream at 85 %
+  static const climbTextShadow = Color(0xFF07140F);
+  static const flag = Color(0xFFFBBF24);
+  static const tent = Color(0xFF50C878);
+  static const tentShade = Color(0x4D04110D); // 30 %
+  static const choice = Color(0x0FF8E7C9); // cream at 6 %
+
+  static const glass = Color(0xFF103026);
+  static const glassEdge = Color(0x29F8E7C9); // cream at 16 %
+  static const glassShine = Color(0x24FFFFFF); // white at 14 %
+  static const glassShadow = Color(0x47000000); // black at 28 %
+}
+
+/// The Emerald Ink set, for the parts of Home that lie on the glass: that is
+/// dark on every skin, so they cannot take the skin's own ink.
+final nightColors = AppColors.fromAccent(AccentPalette.emeraldInk);

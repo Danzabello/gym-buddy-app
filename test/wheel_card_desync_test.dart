@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:gym_buddy_app/home/buddy_wheel.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
@@ -36,17 +37,19 @@ final _three = [..._one, _team('alex', 3), _team('jo', 5)];
 
 void main() {
   var teams = _one;
+  var declared = true;
   Completer<void>? hold; // holds the streak read, so a frame draws mid-load
 
   setUpAll(() => FakeSupabaseInstance.init(_me));
   setUp(() {
     teams = _one;
     hold = null;
+    declared = true;
     FakeSupabaseInstance.reply = (req) => switch (req.url.pathSegments.last) {
           'get_user_streaks' =>
             hold == null ? teams : hold!.future.then((_) => teams),
           'get_my_profile' => {'preferred_streak_sort': null, 'current_weekly_goal': 2},
-          'declare_break_day' => {'success': true},
+          'declare_break_day' => {'success': declared},
           _ => <Object>[],
         };
   });
@@ -58,10 +61,8 @@ void main() {
     }
   }
 
-  PageController wheel(WidgetTester t) => t
-      .widgetList<PageView>(find.byType(PageView))
-      .map((p) => p.controller!)
-      .singleWhere((c) => c.viewportFraction == 0.35);
+  PageController wheel(WidgetTester t) =>
+      t.widget<BuddyWheel>(find.byType(BuddyWheel)).controller;
 
   Future<void> open(WidgetTester t) async {
     t.view.physicalSize = const Size(600, 2000);
@@ -92,14 +93,14 @@ void main() {
   /// Declaring a break day reloads the dashboard without asking it to keep the
   /// focus, as most of the page's reloads do.
   Future<void> reload(WidgetTester t) async {
-    await t.tap(find.text('Take a break day'));
+    await t.tap(find.text('2 breaks left'));
     await settle(t);
-    await t.tap(find.text('Yes, Take Break'));
+    await t.tap(find.text('Yes, take a break'));
     await settle(t);
   }
 
   void expectFocused(WidgetTester t, {required int streak, required int slot, required int of}) {
-    expect(find.text('$streak DAY STREAK'), findsOneWidget, reason: 'card');
+    expect(find.text('$streak day streak'), findsOneWidget, reason: 'number');
     expect(wheel(t).page!.round() % of, slot, reason: 'wheel');
   }
 
@@ -154,9 +155,10 @@ void main() {
     await focus(t, 10081);
     teams = _three;
     hold = Completer<void>();
+    declared = false; // a refused break reloads behind the skeleton
 
     await reload(t);
-    expect(find.text('Take a break day'), findsNothing, reason: 'skeleton');
+    expect(find.byType(BuddyWheel), findsNothing, reason: 'skeleton');
     hold!.complete();
     await settle(t);
 

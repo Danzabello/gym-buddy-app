@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../home/glass_card.dart';
+import '../home/scene_colors.dart';
 import '../theme/accent_theme_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/live_event_toast.dart' show appNavigatorKey;
@@ -187,27 +189,25 @@ class _NoticeHomeCardState extends State<NoticeHomeCard>
       valueListenable: _others,
       builder: (context, n, _) {
         if (n <= 0) return const SizedBox.shrink();
-        final c = AppColors.of(context);
-        final violet = context.read<AccentThemeProvider>().palette.secondaryAccent;
-        return Container(
-          margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        return GlassCard(
+          margin: const EdgeInsets.fromLTRB(24, 0, 24, 8),
           padding: const EdgeInsets.only(left: 16, right: 4),
-          decoration: BoxDecoration(
-            color: c.cardBackground,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.cardBorder, width: 0.5),
-          ),
+          radius: const BorderRadius.all(Radius.circular(16)),
           child: Row(children: [
             Expanded(
               child: Text(
                 n == 1 ? 'You have 1 more update' : 'You have $n more updates',
-                style: TextStyle(color: c.subtleText, fontSize: 14),
+                style: const TextStyle(color: SceneColors.cream, fontSize: 16),
               ),
             ),
             TextButton(
-              style: TextButton.styleFrom(minimumSize: const Size(64, 44), foregroundColor: violet),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(64, 48),
+                foregroundColor: SceneColors.cream,
+              ),
               onPressed: _check,
-              child: const Text('View', style: TextStyle(fontWeight: FontWeight.w700)),
+              child: const Text('View',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           ]),
         );

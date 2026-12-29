@@ -49,6 +49,7 @@ Map<String, dynamic>? load({
     nicknames: v('nicknames', {_b: 'New'}, <String, String>{}),
     checkIns: v('checkIns', {'2026-11-17'}, <String>{}),
     breakDates: v('breakDates', {'2026-11-17'}, <String>{}),
+    weeklyBreakGoal: v('weeklyBreakGoal', 3, 0),
     buddyOnBreak: v('buddyOnBreak', {_b: false}, <String, bool>{}),
     buddyZones: v('buddyZones', {_b: 'Europe/Paris'}, <String, String>{}),
     ringHex: v('ringHex', {_b: '#222222'}, <String, String>{}),
@@ -66,6 +67,7 @@ final saved = viaJson(dashboardSavedPayload(
   nicknames: {_b: 'Old'},
   checkIns: {'2026-11-16'},
   breakDates: {'2026-11-15'},
+  weeklyBreakGoal: 1,
   buddyOnBreak: {_b: true},
   buddyZones: {_b: 'Asia/Tokyo'},
   ringHex: {_b: '#111111'},
@@ -79,6 +81,7 @@ const parts = <String, Map<String, Object?>>{
   'nicknames': {'nicknames': <String, Object>{}},
   'checkIns': {'checkIns': <Object>[]},
   'breakDates': {'breakDates': <Object>[]},
+  'weeklyBreakGoal': {'weeklyBreakGoal': 0},
   'buddyOnBreak': {'buddyOnBreak': <String, Object>{}},
   'buddyZones': {'buddyZones': <String, Object>{}},
   'ringHex': {'ringHex': <String, Object>{}},
@@ -118,6 +121,7 @@ void main() {
       expect(back.workouts, isNull);
       expect(back.nicknames, isNull);
       expect(back.checkIns, isNull);
+      expect(back.weeklyBreakGoal, isNull);
       expect(back.sort, isNull);
       expect(back.customOrder, isNull);
       expect(back.ringHex, isNull);
@@ -134,6 +138,7 @@ void main() {
         {'id': 'w-new'}
       ]);
       expect(back.checkIns, {'2026-11-17'});
+      expect(back.weeklyBreakGoal, 3);
       expect(back.buddyOnBreak, {_b: false});
       expect(back.customOrder, ['t1']);
       expect(back.zone, 'America/New_York');

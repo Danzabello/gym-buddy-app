@@ -1,4 +1,7 @@
-part of '../home_screen.dart';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
 
 /// Splits a ring into one arc per team member: solid in that member's colour
 /// once they have checked in today, a faint track if not. Recon confirmed teams
@@ -6,25 +9,33 @@ part of '../home_screen.dart';
 /// a larger team degrades gracefully rather than silently mis-rendering.
 ///
 /// [fillProgress] is 0.0 (track) → 1.0 (fully checked in) per segment, so
-/// _AnimatedCheckInRing can tween a segment in rather than popping it — the
+/// CheckInRing can tween a segment in rather than popping it — the
 /// endpoints are pixel-identical to the old boolean on/off draw.
 class _CheckInRingPainter extends CustomPainter {
   final List<Color> segmentColors;
   final List<double> fillProgress;
   final Color track;
+  final double? stroke;
 
-  static const stroke = 5.0;
+  /// How much of each half is drawn, from the bottom up; the rest is track.
+  final double reveal;
+
+  /// The stroke of a ring [size] across: 5 at 122, as it was on the old wheel.
+  static double strokeOf(double size) => size * 5 / 122;
 
   const _CheckInRingPainter({
     required this.segmentColors,
     required this.fillProgress,
     required this.track,
+    this.stroke,
+    this.reveal = 1,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final n = segmentColors.length;
     if (n == 0) return;
+    final stroke = this.stroke ?? strokeOf(size.width);
 
     final rect = Rect.fromLTWH(
         stroke / 2, stroke / 2, size.width - stroke, size.height - stroke);
@@ -35,17 +46,24 @@ class _CheckInRingPainter extends CustomPainter {
     for (var i = 0; i < n; i++) {
       final start = -math.pi / 2 + i * (2 * math.pi / n) + gap / 2;
       final t = fillProgress[i].clamp(0.0, 1.0);
-      canvas.drawArc(
-        rect,
-        start,
-        sweep,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = ui.lerpDouble(stroke * 0.6, stroke, t)!
-          ..color = Color.lerp(track, segmentColors[i], t)!,
-      );
+      void arc(double part, double t) => canvas.drawArc(
+            rect,
+            // The right side runs down, so there the end comes first.
+            i * 2 < n - 1 ? start + sweep * (1 - part) : start,
+            sweep * part,
+            false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = ui.lerpDouble(stroke * 0.6, stroke, t)!
+              ..color = Color.lerp(track, segmentColors[i], t)!,
+          );
+      if (reveal >= 1) {
+        arc(1, t);
+      } else {
+        arc(1, 0);
+        if (t > 0 && reveal > 0) arc(reveal, t);
+      }
     }
   }
 
@@ -53,31 +71,41 @@ class _CheckInRingPainter extends CustomPainter {
   bool shouldRepaint(_CheckInRingPainter old) =>
       old.fillProgress.toString() != fillProgress.toString() ||
       old.segmentColors.toString() != segmentColors.toString() ||
-      old.track != track;
+      old.track != track ||
+      old.stroke != stroke ||
+      old.reveal != reveal;
 }
 
 /// Tweens _CheckInRingPainter's fill from whatever it last was to the new
 /// checked-in state — reused for both the user's own check-in and a buddy's
 /// realtime one, so the ring never pops, only fills in.
-class _AnimatedCheckInRing extends StatefulWidget {
+class CheckInRing extends StatefulWidget {
   final List<Color> segmentColors;
   final List<bool> checkedIn;
   final Color track;
   final double size;
 
-  const _AnimatedCheckInRing({
+  /// Null: as thick as the wheel's ring, scaled.
+  final double? stroke;
+
+  /// Draws the halves in, from 0 to 1. Null: they are there.
+  final Animation<double>? reveal;
+
+  const CheckInRing({
     super.key,
     required this.segmentColors,
     required this.checkedIn,
     required this.track,
     required this.size,
+    this.stroke,
+    this.reveal,
   });
 
   @override
-  State<_AnimatedCheckInRing> createState() => _AnimatedCheckInRingState();
+  State<CheckInRing> createState() => _CheckInRingState();
 }
 
-class _AnimatedCheckInRingState extends State<_AnimatedCheckInRing>
+class _CheckInRingState extends State<CheckInRing>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _anim;
@@ -101,7 +129,7 @@ class _AnimatedCheckInRingState extends State<_AnimatedCheckInRing>
   }
 
   @override
-  void didUpdateWidget(covariant _AnimatedCheckInRing old) {
+  void didUpdateWidget(covariant CheckInRing old) {
     super.didUpdateWidget(old);
     final newTarget = _fillFor(widget.checkedIn);
     if (newTarget.length != _toFill.length) {
@@ -115,9 +143,11 @@ class _AnimatedCheckInRingState extends State<_AnimatedCheckInRing>
     if (newTarget.toString() != _toFill.toString()) {
       _fromFill = _currentFill();
       _toFill = newTarget;
-      _controller
-        ..value = 0.0
-        ..forward();
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0);
+      }
     }
   }
 
@@ -135,13 +165,15 @@ class _AnimatedCheckInRingState extends State<_AnimatedCheckInRing>
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _anim,
+      animation: Listenable.merge([_anim, widget.reveal]),
       builder: (_, __) => CustomPaint(
         size: Size(widget.size, widget.size),
         painter: _CheckInRingPainter(
           segmentColors: widget.segmentColors,
           fillProgress: _currentFill(),
           track: widget.track,
+          stroke: widget.stroke,
+          reveal: widget.reveal?.value ?? 1,
         ),
       ),
     );
