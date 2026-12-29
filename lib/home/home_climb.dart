@@ -39,6 +39,7 @@ extension _HomeClimb on _DashboardPageState {
               color: note.failed ? kStreakSortFailColor : SceneColors.softText,
             ),
       gone: _flight.inAir.value,
+      wave: _climbWave,
       onTap: (streakId, face) {
         HapticFeedback.selectionClick();
         _flyToRing(streakId, face);
@@ -60,24 +61,63 @@ extension _HomeClimb on _DashboardPageState {
   /// The tapped face goes from the mountain into the ring, also when it is the
   /// one Home shows already.
   void _flyToRing(String streakId, Rect from) {
-    final wheel = _wheelKey.currentContext?.findRenderObject() as RenderBox?;
+    final wheel = _wheelKey.currentContext;
     final streak = _allStreaks.where((s) => s.id == streakId).firstOrNull;
-    if (_reduceMotion || wheel == null || streak == null) return;
-    final ring = wheel.size.height - BuddyWheel.over - BuddyWheel.under;
-    final disc = BuddyWheel.discOf(ring);
-    final middle = wheel.localToGlobal(Offset(wheel.size.width / 2, BuddyWheel.over + ring / 2));
+    if (wheel == null || streak == null) return;
+    // A short phone scrolls Home: the whole ring has to be in view.
+    Scrollable.maybeOf(wheel)?.position.jumpTo(0);
+    if (_reduceMotion) return;
+    final ring = wheel.size!.height - BuddyWheel.over - BuddyWheel.under;
     _flight.start(
       streakId,
       from: from,
-      to: Rect.fromCenter(center: middle, width: disc, height: disc),
+      to: _ringDisc,
       face: Theme(
         data: Theme.of(context).copyWith(extensions: [nightColors]),
         child: WheelFace(
           buddy: _wheelBuddy(streak),
-          disc: disc,
+          disc: BuddyWheel.discOf(ring),
           art: BuddyWheel.artOf(ring),
           coachMaxFace: coachMaxWheelFace,
         ),
+      ),
+    );
+  }
+
+  /// Where the disc in the ring is on the screen, null while it is not there.
+  Rect? _ringDisc() {
+    final wheel = _wheelKey.currentContext?.findRenderObject() as RenderBox?;
+    if (wheel == null || !wheel.attached || !wheel.hasSize) return null;
+    final ring = wheel.size.height - BuddyWheel.over - BuddyWheel.under;
+    final disc = BuddyWheel.discOf(ring);
+    return Rect.fromCenter(
+      center: wheel.localToGlobal(Offset(wheel.size.width / 2, BuddyWheel.over + ring / 2)),
+      width: disc,
+      height: disc,
+    );
+  }
+
+  /// The scene's lights: today's check-ins of the streak on screen, as the
+  /// ring reads them. None on an "Add Buddy" slot or before the first load.
+  SceneLights _sceneLights(bool dark) {
+    if (_allStreaks.isEmpty) return kNoLights;
+    final streak = _focusedOf(_wheelItems());
+    if (streak is! TeamStreak) return kNoLights;
+    final myId = _supabase.auth.currentUser?.id;
+    bool isIn(String? id) => streak.todayCheckIns.any((ci) => ci.userId == id);
+    final buddy = _buddyOf(streak);
+    final buddyIn = buddy != null && isIn(buddy.userId);
+    return (
+      me: myId != null && isIn(myId) ? _memberColor(myId) : null,
+      buddy: !buddyIn || dark
+          ? null
+          : buddy.isCoachMax
+              ? SceneColors.coachMax
+              : _memberColor(buddy.userId),
+      label: sceneLabel(
+        meIn: isIn(myId),
+        buddy: buddy == null ? null : _getDisplayName(streak),
+        buddyIn: buddyIn,
       ),
     );
   }
@@ -123,6 +163,7 @@ extension _HomeClimb on _DashboardPageState {
     _update(() => _climbNote = null);
     final mode = modes[picked];
     if (mode == StreakSortMode.custom) return _pickCustom();
+    _update(() => _climbWave++);
     final changesOrder = streakSortChangesOrder(_allStreaks, _streakSortMode, mode);
     unawaited(_sortCtl.choose(mode));
     // The wheel goes back to the first buddy only if the order really changes.
@@ -154,7 +195,10 @@ extension _HomeClimb on _DashboardPageState {
 
     // On screen at once, then saved, both the filter and the order.
     final order = [for (final s in picked) s.teamId];
-    _update(() => _allStreaks = inCustomOrder(_allStreaks, order));
+    _update(() {
+      _allStreaks = inCustomOrder(_allStreaks, order);
+      _climbWave++;
+    });
     final save = _sortCtl.choose(StreakSortMode.custom, customOrder: order);
     _toFirstBuddy();
     final saved = await save;

@@ -112,3 +112,10 @@ Climb opens: faces pop in one after another from the top, 70 ms apart, 420 ms ea
 Filter opens over the climb: the climb stays, shrinks to 95 % and goes dark. Choosing a filter: the filter slides away, then the faces pop in again.
 Tap a face: it leaves the mountain, grows and lands in the ring on Home in 620 ms while the sheet slides down. Then the ring halves draw in over 900 ms and the number and nameplate fade in over 300 ms.
 The face in the ring breathes slowly, as today.
+Added 29 Dec 2026 (step 7):
+The first face pops in 120 ms after the climb opens, and once the filter is gone (340 ms) after a choice. Each comes with its days and name; empty places too. A face takes taps once it is there. No pop-in after closing the filter without a choice, or after the star list.
+The ring and the words start together when the face lands. The buddy's light goes out at the tap and comes back once the words are in, 300 ms after landing. My own light stays.
+A sheet swiped down follows the finger; only the rest of the way is timed.
+While a sheet moves or a face flies, taps do nothing. Back during the flight, or another tab, jumps to the end.
+A short phone scrolls Home to the top for the landing, so the whole ring is in view.
+While another tab is open nothing on Home animates.

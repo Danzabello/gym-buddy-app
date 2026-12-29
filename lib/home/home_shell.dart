@@ -194,13 +194,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               if (index == 2) _dashboardKey.currentState?._onTabShown();
             }
           },
-          // A hidden tab's animations stop (a spinner left by a load that was
-          // in flight when it hid). The dashboard keeps its own rules (D9).
+          // A hidden tab's animations stop: a spinner left by a load that was
+          // in flight when it hid, the face breathing in Home's ring.
           children: [
             for (var i = 0; i < _pages.length; i++)
-              i == 2
-                  ? _pages[i]
-                  : TickerMode(enabled: i == _selectedIndex, child: _pages[i]),
+              TickerMode(enabled: i == _selectedIndex, child: _pages[i]),
           ],
         ),
       ),

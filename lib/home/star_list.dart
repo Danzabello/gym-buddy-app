@@ -30,6 +30,8 @@ class _StarListState extends State<StarList> {
   var _query = '';
 
   Future<void> _tap(StarBuddy buddy) async {
+    // The second tap of a double tap on the climb lands here as the page comes.
+    if (!ModalRoute.of(context)!.animation!.isCompleted) return;
     final id = buddy.streakId;
     if (!_saving.add(id)) return; // one save at a time for each star
     HapticFeedback.selectionClick();

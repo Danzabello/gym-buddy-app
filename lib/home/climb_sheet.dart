@@ -16,7 +16,7 @@ typedef Climber = ({WheelBuddy buddy, int days});
 /// "Your climb": my buddies on the mountain, the longest streak at the top, and
 /// Coach Max in the camp. [buddies] come in that order, four at most; the
 /// places they leave free are [emptyLabel].
-class ClimbSheet extends StatelessWidget {
+class ClimbSheet extends StatefulWidget {
   const ClimbSheet({
     super.key,
     required this.buddies,
@@ -27,6 +27,7 @@ class ClimbSheet extends StatelessWidget {
     required this.onFilter,
     this.note,
     this.gone,
+    this.wave = 0,
   });
 
   final List<Climber> buddies;
@@ -44,6 +45,9 @@ class ClimbSheet extends StatelessWidget {
   /// The streak whose face has left the mountain.
   final String? gone;
 
+  /// Another one makes the faces pop in again.
+  final int wave;
+
   static const height = 688.0;
 
   /// The faces' centres on a phone 376 wide, from the top.
@@ -58,8 +62,75 @@ class ClimbSheet extends StatelessWidget {
   static const _face = 72.0;
 
   @override
+  State<ClimbSheet> createState() => _ClimbSheetState();
+}
+
+class _ClimbSheetState extends State<ClimbSheet> with SingleTickerProviderStateMixin {
+  /// In ms: the first face when the climb opens, or once the filter has slid
+  /// away; then one after another, from the top.
+  static const _first = 120, _again = 340, _apart = 70, _each = 420;
+  static const _bounce = Cubic(.34, 1.3, .64, 1);
+
+  late final _pop = AnimationController(vsync: this);
+  int? _lead;
+
+  void _play(int lead) {
+    _lead = lead;
+    _pop.duration =
+        Duration(milliseconds: lead + (ClimbSheet.places.length - 1) * _apart + _each);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pop.value = 1;
+    } else {
+      _pop.forward(from: 0);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_lead == null) _play(_first);
+  }
+
+  @override
+  void didUpdateWidget(ClimbSheet old) {
+    super.didUpdateWidget(old);
+    if (old.wave != widget.wave) _play(_again);
+  }
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    super.dispose();
+  }
+
+  /// Place [i] from the top pops in, out of its face. Until it is there it
+  /// takes no tap.
+  Widget _popIn(int i, {required bool onTheRight, required Widget child}) => AnimatedBuilder(
+        animation: _pop,
+        builder: (_, child) {
+          final at = _pop.value * _pop.duration!.inMilliseconds - _lead! - i * _apart;
+          final t = (at / _each).clamp(0.0, 1.0);
+          final p = _bounce.transform(t);
+          return IgnorePointer(
+            ignoring: t < 1,
+            child: Opacity(
+              opacity: p.clamp(0.0, 1.0),
+              child: Transform.scale(
+                scale: .3 + .7 * p,
+                alignment: onTheRight ? Alignment.centerLeft : Alignment.centerRight,
+                origin: Offset(ClimbSheet._face / 2 * (onTheRight ? 1 : -1), 0),
+                child: child,
+              ),
+            ),
+          );
+        },
+        child: child,
+      );
+
+  @override
   Widget build(BuildContext context) {
-    final note = this.note;
+    final ClimbSheet(:note, :coachMax, :buddies, :onFilter) = widget;
+    const places = ClimbSheet.places, height = ClimbSheet.height;
     return LayoutBuilder(builder: (context, box) {
       final width = box.maxWidth;
       final at = [for (final p in places) Offset(p.dx * width / 376, p.dy)];
@@ -75,7 +146,7 @@ class ClimbSheet extends StatelessWidget {
                   children: [
                     for (var i = 0; i < places.length; i++)
                       if (i < places.length - 1 || coachMax != null)
-                        _place(at[i], width, onTheRight: i.isEven, switch (i) {
+                        _place(i, at[i], width, switch (i) {
                           _ when i == places.length - 1 => coachMax,
                           _ when i < buddies.length => buddies[i],
                           _ => null,
@@ -143,15 +214,18 @@ class ClimbSheet extends StatelessWidget {
   }
 
   /// A face at [center] with its words on the free side; [who] null is free.
-  Widget _place(Offset center, double width, Climber? who, {required bool onTheRight}) {
+  Widget _place(int i, Offset center, double width, Climber? who) {
+    const face = ClimbSheet._face;
+    final ClimbSheet(:emptyLabel, :onEmpty, :onTap, :gone) = widget;
+    final onTheRight = i.isEven;
     final buddy = who?.buddy;
     final isIn = buddy != null && buddy.ring.isNotEmpty && buddy.ring.first.checkedIn;
     final days = who == null ? '' : '${who.days} ${who.days == 1 ? 'day' : 'days'}';
     void tap(BuildContext place) {
       if (buddy == null) return onEmpty();
       final box = place.findRenderObject()! as RenderBox;
-      final corner = Offset(onTheRight ? 0 : box.size.width - _face, (box.size.height - _face) / 2);
-      onTap(buddy.streakId, box.localToGlobal(corner) & const Size.square(_face));
+      final corner = Offset(onTheRight ? 0 : box.size.width - face, (box.size.height - face) / 2);
+      onTap(buddy.streakId, box.localToGlobal(corner) & const Size.square(face));
     }
 
     final words = Column(
@@ -174,7 +248,7 @@ class ClimbSheet extends StatelessWidget {
       if (buddy == null)
         const _FreeFace()
       else if (buddy.streakId == gone)
-        const SizedBox.square(dimension: _face)
+        const SizedBox.square(dimension: face)
       else
         _Face(buddy: buddy, isIn: isIn),
       const SizedBox(width: 12),
@@ -190,23 +264,27 @@ class ClimbSheet extends StatelessWidget {
       ),
     ];
     return Positioned(
-      left: onTheRight ? center.dx - _face / 2 : 16,
-      right: onTheRight ? 16 : width - center.dx - _face / 2,
+      left: onTheRight ? center.dx - face / 2 : 16,
+      right: onTheRight ? 16 : width - center.dx - face / 2,
       top: center.dy - 52,
       height: 104, // up to the next place
-      child: Builder(
-        builder: (place) => Semantics(
-          container: true,
-          button: true,
-          label: buddy == null
-              ? emptyLabel
-              : '${buddy.name}, $days, ${isIn ? 'checked in' : 'not in yet'}',
-          onTap: () => tap(place),
-          excludeSemantics: true,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
+      child: _popIn(
+        i,
+        onTheRight: onTheRight,
+        child: Builder(
+          builder: (place) => Semantics(
+            container: true,
+            button: true,
+            label: buddy == null
+                ? emptyLabel
+                : '${buddy.name}, $days, ${isIn ? 'checked in' : 'not in yet'}',
             onTap: () => tap(place),
-            child: Row(children: onTheRight ? row : row.reversed.toList()),
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => tap(place),
+              child: Row(children: onTheRight ? row : row.reversed.toList()),
+            ),
           ),
         ),
       ),

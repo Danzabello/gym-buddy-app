@@ -2,18 +2,22 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:gym_buddy_app/home/break_sheet.dart';
 import 'package:gym_buddy_app/home/buddy_wheel.dart';
 import 'package:gym_buddy_app/home/checkin_ring.dart';
 import 'package:gym_buddy_app/home/climb_button.dart';
 import 'package:gym_buddy_app/home/climb_filter_sheet.dart';
 import 'package:gym_buddy_app/home/climb_sheet.dart';
+import 'package:gym_buddy_app/home/mountain_scene.dart';
 import 'package:gym_buddy_app/home/name_plate.dart';
 import 'package:gym_buddy_app/home/star_list.dart';
 import 'package:gym_buddy_app/home/streak_number.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/services/nickname_service.dart';
+import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/widgets/app_header.dart';
@@ -22,6 +26,7 @@ import 'package:gym_buddy_app/widgets/header_motion.dart';
 import 'package:gym_buddy_app/widgets/live_event_toast.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'package:timezone/data/latest.dart' as tzdata;
 
 import 'support/fake_supabase_instance.dart';
@@ -48,6 +53,7 @@ void main() {
   late String? savedSort;
   late List<String>? savedOrder;
   late bool saveFails;
+  late Set<String> mineIn; // buddies' ids whose streak I am in for today
   late Completer<void>? starGate; // holds a star's answer back
 
   setUp(() {
@@ -57,6 +63,7 @@ void main() {
     savedSort = null;
     savedOrder = null;
     saveFails = false;
+    mineIn = {};
     starGate = null;
     FakeSupabaseInstance.calls.clear();
 
@@ -75,6 +82,8 @@ void main() {
             {'user_id': b.id, 'display_name': b.name, 'is_coach_max': b.id == _coach},
           ],
           'today_check_ins': [
+            if (mineIn.contains(b.id))
+              {'user_id': _me, 'checked_in_at': DateTime.now().toUtc().toIso8601String()},
             if (b.isIn)
               {'user_id': b.id, 'checked_in_at': DateTime.now().toUtc().toIso8601String()},
           ],
@@ -84,7 +93,7 @@ void main() {
       final no = http.Response('{"message":"no"}', 400, request: req);
       switch (req.url.pathSegments.last) {
         case 'get_user_streaks':
-          return [for (final b in buddies) team(b), team(_b(_coach, coachDays, name: 'Coach Max'))];
+          return [for (final b in buddies) team(b), team(_b(_coach, coachDays, name: 'Coach Max', isIn: mineIn.contains(_coach)))];
         case 'get_my_profile':
           return {
             'preferred_streak_sort': savedSort,
@@ -311,8 +320,8 @@ void main() {
     });
   });
 
+  final flying = find.byKey(const ValueKey('flying_face'));
   group('the tapped face', () {
-    final flying = find.byKey(const ValueKey('flying_face'));
     final wheel = find.byType(BuddyWheel);
     Finder inRing(String name) => find.descendant(
         of: wheel, matching: find.byWidgetPredicate((w) => w is WheelFace && w.buddy.name == name));
@@ -394,6 +403,166 @@ void main() {
       await close(t);
     });
 
+    testWidgets('its light goes out at the tap and comes after the words; mine stays', (t) async {
+      buddies = [_b('a', 9, isIn: true), _b('b', 7, isIn: true), _b('c', 5)];
+      mineIn = {'b'};
+      await open(t);
+      SceneLights lights() => t.widget<MountainScene>(find.byType(MountainScene)).lights;
+      expect(lights().buddy, isNotNull);
+      await openClimb(t);
+      await t.tap(on(climb, 'b, 7 days'));
+      await t.pump();
+      expect((lights().me != null, lights().buddy), (true, null));
+      expect(lights().label, 'You are in. b is in.', reason: 'a screen reader hears how it is');
+      await t.pump(const Duration(milliseconds: 910));
+      expect(lights().buddy, isNull);
+      await t.pump(const Duration(milliseconds: 20));
+      expect(lights().buddy, isNotNull);
+      await close(t);
+    });
+
+    // On the short phone Home is scrolled, and its ring is smaller.
+    for (final (size, disc) in const [(Size(376, 835), 175.0), (Size(360, 560), 140.0)]) {
+      testWidgets('lands exactly on the ring at ${size.width.toInt()} x ${size.height.toInt()}', (t) async {
+        buddies = [_b('a', 9), _b('b', 7), _b('c', 5), _b('d', 3)];
+        await open(t, size: size);
+        final home = find.ancestor(of: wheel, matching: find.byType(SingleChildScrollView)).first;
+        final scroll = t
+            .state<ScrollableState>(find.descendant(of: home, matching: find.byType(Scrollable)).first)
+            .position;
+        scroll.jumpTo(scroll.maxScrollExtent);
+        await t.pump();
+        await openClimb(t);
+        await t.tap(on(climb, 'b, 7 days'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 619));
+        final last = t.getRect(flying);
+        await t.pump(const Duration(milliseconds: 2));
+        final landed = t.getRect(inRing('b'));
+        expect(last.center, offsetMoreOrLessEquals(landed.center, epsilon: .1));
+        expect(last.width, closeTo(landed.width, .1));
+        expect(landed.width, disc);
+        expect(landed.top, greaterThanOrEqualTo(t.getRect(home).top), reason: 'all of it in view');
+        await settle(t);
+        await close(t);
+      });
+    }
+
+    testWidgets('back in the air: at the end at once, and the app stays open', (t) async {
+      buddies = [_b('a', 9, isIn: true), _b('b', 7, isIn: true)];
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      var left = 0;
+      Object? oursToHandle; // Android asks the app about back only while true
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+        if (c.method == 'SystemNavigator.pop') left++;
+        if (c.method == 'SystemNavigator.setFrameworkHandlesBack') oursToHandle = c.arguments;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await open(t);
+      Future<void> fly() async {
+        await openClimb(t);
+        await t.tap(on(climb, 'b, 7 days'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+      }
+
+      await fly();
+      expect(oursToHandle, isTrue);
+      await t.binding.handlePopRoute();
+      await t.pump();
+      expect(left, 0);
+      expect(flying, findsNothing);
+      expect(inRing('b'), findsOneWidget);
+      expect((plate(t), words(t), ring(t, 'b')), ('b', 1, 1));
+      await settle(t);
+      expect(climb, findsNothing);
+      expect(oursToHandle, isFalse);
+
+      await fly();
+      await settle(t, 20);
+      expect(flying, findsNothing);
+      expect(oursToHandle, isFalse, reason: 'landed by itself: back is the phone\'s again');
+      await t.binding.handlePopRoute();
+      expect(left, 1);
+      await close(t);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('the app goes to the background in the air: landed when it is back', (t) async {
+      buddies = [_b('a', 9, isIn: true), _b('b', 7, isIn: true)];
+      void life(List<AppLifecycleState> states) =>
+          states.forEach(t.binding.handleAppLifecycleStateChanged);
+      life([AppLifecycleState.resumed]);
+      await open(t);
+      await openClimb(t);
+      await t.tap(on(climb, 'b, 7 days'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      life([AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+      expect(t.binding.framesEnabled, isFalse, reason: 'no frames, so nothing animates');
+      life([AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await t.pump(const Duration(seconds: 30));
+      await t.pump();
+      expect(flying, findsNothing);
+      expect(climb, findsNothing);
+      expect(inRing('b'), findsOneWidget);
+      expect((plate(t), words(t), ring(t, 'b')), ('b', 1, 1));
+      await close(t);
+    });
+
+    testWidgets('another tab in the middle of the flight ends it', (t) async {
+      buddies = [_b('a', 9), _b('b', 7)];
+      await open(t);
+      await openClimb(t);
+      await t.tap(on(climb, 'b, 7 days'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      shownTab.value = AppTab.shop;
+      addTearDown(() => shownTab.value = null);
+      await t.pump();
+      expect(flying, findsNothing);
+      expect((words(t), ring(t, 'b')), (1, 1));
+      await close(t);
+    });
+
+    testWidgets('the buddy checks in in the middle of the flight', (t) async {
+      buddies = [_b('a', 9), _b('b', 7), _b('c', 5)];
+      await open(t);
+      await openClimb(t);
+      await t.tap(on(climb, 'b, 7 days'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      final now = DateTime.now();
+      Supabase.instance.client.realtime.channels
+          // ignore: invalid_use_of_internal_member
+          .firstWhere((c) => c.topic.endsWith('dashboard_checkins'))
+          .trigger('postgres_changes', {
+        'event': 'INSERT',
+        'schema': 'public',
+        'table': 'daily_team_checkins',
+        'commit_timestamp': now.toIso8601String(),
+        'eventType': 'INSERT',
+        'new': {
+          'team_streak_id': 'sb',
+          'user_id': 'b',
+          'check_in_date': now.toIso8601String().substring(0, 10),
+        },
+        'old': <String, dynamic>{},
+        'errors': null,
+      });
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(flying, findsOneWidget);
+      await settle(t, 25);
+      expect(flying, findsNothing);
+      expect(inRing('b'), findsOneWidget);
+      expect((plate(t), words(t), ring(t, 'b')), ('b', 1, 1));
+      expect(t.widget<CheckInRing>(find.byKey(const ValueKey('checkin_ring_sb'))).checkedIn.first, isTrue);
+      expect(t.widget<MountainScene>(find.byType(MountainScene)).lights.buddy, isNotNull);
+      await close(t);
+    });
+
     testWidgets('a scrolled climb on a short phone: it leaves from where it is', (t) async {
       buddies = [_b('a', 9), _b('b', 7), _b('c', 5), _b('d', 3)];
       await open(t, size: const Size(360, 640));
@@ -419,6 +588,316 @@ void main() {
       await close(t);
       expect(flying, findsNothing);
     });
+  });
+
+  group('the sheets move', () {
+    double scale(WidgetTester t) => t
+        .widget<ScaleTransition>(
+            find.ancestor(of: climb, matching: find.byType(ScaleTransition)).first)
+        .scale
+        .value;
+    final filter = find.byType(ClimbFilterSheet);
+    double pop(WidgetTester t, Finder place) => t
+        .widget<Opacity>(find.ancestor(of: place, matching: find.byType(Opacity)).first)
+        .opacity;
+    List<double> pops(WidgetTester t) => [
+          for (final label in ['a, 9 days', 'b, 7 days', 'c, 5 days', 'd, 3 days', RegExp(r'Coach Max, \d')])
+            pop(t, on(climb, label)),
+        ];
+    setUp(() => buddies = [_b('a', 9), _b('b', 7), _b('c', 5), _b('d', 3)]);
+
+    testWidgets('up in 380 ms, down in 340 ms: the climb, the filter and the break sheet', (t) async {
+      await open(t);
+      Future<void> check(Finder sheet, Future<void> Function() up, Future<void> Function() down) async {
+        final moving = find.byWidgetPredicate(
+            (w) => w is AbsorbPointer && w.child is SizedBox && w.absorbing);
+        await up();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        final partway = t.getRect(sheet).top;
+        await t.pump(const Duration(milliseconds: 270)); // 370
+        expect(moving, findsOneWidget);
+        await t.pump(const Duration(milliseconds: 20)); // 390
+        expect(moving, findsNothing);
+        final top = t.getRect(sheet).top;
+        expect(partway, greaterThan(top + 5));
+        await down();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 170));
+        expect(t.getRect(sheet).top, inExclusiveRange(top + 20, 835));
+        await t.pump(const Duration(milliseconds: 160)); // 330
+        expect(sheet, findsOneWidget);
+        await t.pump(const Duration(milliseconds: 20)); // 350
+        await t.pump();
+        expect(sheet, findsNothing);
+      }
+
+      Future<void> back() => t.binding.handlePopRoute();
+      await check(climb, () => t.tap(find.byType(ClimbButton)), back);
+      await check(find.byType(BreakSheet), () => t.tap(find.textContaining('breaks left')), back);
+      await openClimb(t);
+      await check(filter, () => t.tap(find.byTooltip('Choose who climbs')), back);
+      expect(climb, findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('a second tap while a sheet moves does nothing', (t) async {
+      await open(t);
+      Future<void> twice(Offset at, [Offset? then]) async {
+        await t.tapAt(at);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        await t.tapAt(then ?? at);
+        await settle(t);
+      }
+
+      await twice(t.getCenter(find.byType(ClimbButton)));
+      expect(climb, findsOneWidget, reason: 'the climb stays open');
+      await twice(t.getCenter(find.byTooltip('Choose who climbs')));
+      expect(filter, findsOneWidget, reason: 'the filter stays open');
+      await twice(t.getCenter(on(filter, 'Highest Streak')) - const Offset(100, 0));
+      expect(filter, findsNothing);
+      expect(climb, findsOneWidget, reason: 'nobody behind the filter was tapped');
+      await tap(t, find.byTooltip('Close'));
+
+      await tap(t, find.textContaining('breaks left'));
+      final before = FakeSupabaseInstance.calls.length;
+      // Check In lies right behind the sheet's buttons.
+      await twice(t.getCenter(find.text('Cancel')), t.getCenter(find.text('Check In')));
+      expect(find.byType(BreakSheet), findsNothing);
+      expect(FakeSupabaseInstance.calls, hasLength(before), reason: 'no check-in started');
+      await close(t);
+    });
+
+    testWidgets('the climb shrinks to 95 % behind the filter and grows back', (t) async {
+      await open(t);
+      await openClimb(t);
+      expect(scale(t), 1);
+      await t.tap(find.byTooltip('Choose who climbs'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+      expect(scale(t), inExclusiveRange(.95, 1));
+      await settle(t);
+      expect(scale(t), .95);
+      final sheet = t.getRect(climb);
+      expect(sheet.width, closeTo(376 * .95, .01));
+      expect(sheet.topCenter, offsetMoreOrLessEquals(const Offset(188, 147), epsilon: .01));
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(scale(t), 1);
+      await close(t);
+    });
+
+    testWidgets('a double tap on Star a buddy stars nobody', (t) async {
+      savedSort = 'favorites';
+      buddies = [for (var i = 0; i < 9; i++) _b('b$i', 9 - i)];
+      await open(t);
+      await openClimb(t);
+      for (final place in [0, 2]) {
+        final at = Offset(335, t.getCenter(on(climb, 'Star a buddy').at(place)).dy);
+        await t.tapAt(at);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 120));
+        await t.tapAt(at);
+        await settle(t);
+        await tap(t, find.byTooltip('Back to the climb'));
+      }
+      expect(FakeSupabaseInstance.targets, isNot(contains('buddy_stars')));
+      await close(t);
+    });
+
+    testWidgets('it does not shrink behind the star list, a whole page', (t) async {
+      savedSort = 'favorites';
+      await open(t);
+      await openClimb(t);
+      await t.tap(on(climb, 'Star a buddy').first);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(scale(t), 1);
+      await settle(t);
+      await close(t);
+    });
+
+    testWidgets('the faces pop in from the top, 70 ms apart, 420 ms each', (t) async {
+      await open(t);
+      await t.tap(find.byType(ClimbButton));
+      await t.pump();
+      expect(pops(t), everyElement(0));
+      await t.pump(const Duration(milliseconds: 160)); // the first since 40 ms
+      expect(pops(t)[0], greaterThan(0));
+      expect(pops(t).skip(1), everyElement(0));
+      await t.pump(const Duration(milliseconds: 60)); // 220
+      expect(pops(t)[1], inExclusiveRange(0, pops(t)[0]));
+      expect(pops(t)[2], 0);
+      await t.pump(const Duration(milliseconds: 170)); // 390: open, the last at 0
+      await t.tap(on(climb, RegExp(r'Coach Max, \d')), warnIfMissed: false);
+      await t.pump(const Duration(milliseconds: 40)); // 430
+      expect(flying, findsNothing, reason: 'not there yet, so no tap');
+      expect(pops(t)[4], inExclusiveRange(0, .9));
+      await t.pump(const Duration(milliseconds: 400)); // 830
+      expect(pops(t), everyElement(1));
+      expect(t.binding.hasScheduledFrame, isTrue); // the face on Home breathes
+      await close(t);
+    });
+
+    testWidgets('they pop in again after a choice, also the same one; not after a cross', (t) async {
+      await open(t);
+      await openClimb(t);
+      await tap(t, find.byTooltip('Choose who climbs'));
+      await t.tap(find.descendant(of: filter, matching: find.byTooltip('Close')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(pops(t), everyElement(1));
+      await settle(t);
+
+      await tap(t, find.byTooltip('Choose who climbs'));
+      await t.tap(on(filter, 'Highest Streak'));
+      await t.pump();
+      expect(pops(t), everyElement(0));
+      await t.pump(const Duration(milliseconds: 335));
+      expect(pops(t), everyElement(0), reason: 'the filter is still sliding away');
+      await t.pump(const Duration(milliseconds: 100));
+      expect(pops(t)[0], greaterThan(0));
+      await settle(t);
+      expect(pops(t), everyElement(1));
+      await close(t);
+    });
+
+    testWidgets('after Custom they pop in once its picker is closed', (t) async {
+      savedOrder = ['ta', 'tb', 'tc', 'td'];
+      await open(t);
+      await openClimb(t);
+      await choose(t, 'Custom');
+      await t.tap(find.text('Save'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(pops(t), everyElement(0));
+      await settle(t);
+      expect(pops(t), everyElement(1));
+      await close(t);
+    });
+
+    testWidgets('back while a sheet moves ends clean', (t) async {
+      await open(t);
+      await t.tap(find.byType(ClimbButton));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      await t.binding.handlePopRoute(); // on its way up
+      await settle(t);
+      expect(climb, findsNothing);
+      await openClimb(t);
+      await tap(t, find.byTooltip('Choose who climbs'));
+      await t.tap(on(filter, 'Most Workouts'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      await t.binding.handlePopRoute(); // the filter on its way down
+      await settle(t);
+      expect(climb, findsNothing);
+      expect(filter, findsNothing);
+      await tap(t, find.byType(ClimbButton)); // and Home takes taps again
+      expect(climb, findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('reduced motion: all of it at the end at once', (t) async {
+      await open(t, reduce: true);
+      Future<void> now(Finder f) async {
+        await t.tap(f);
+        await t.pump();
+        await t.pump();
+      }
+
+      await now(find.byType(ClimbButton));
+      expect(t.getRect(climb).top, 147);
+      expect(pops(t), everyElement(1));
+      await now(find.byTooltip('Choose who climbs'));
+      expect(scale(t), .95);
+      await now(on(filter, 'Most Workouts'));
+      expect(filter, findsNothing);
+      expect([scale(t), ...pops(t)], everyElement(1));
+      await close(t);
+    });
+  });
+
+  testWidgets('another tab and back: nothing on Home animates, then the face breathes again and '
+      'nothing is left halfway', (t) async {
+    buddies = [_b('a', 9, isIn: true), _b('b', 7, isIn: true)];
+    mineIn = {_coach};
+    (await SharedPreferences.getInstance()).clear();
+    t.view.physicalSize = const Size(376, 835);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    addTearDown(() => shownTab.value = null);
+    await t.pumpWidget(ChangeNotifierProvider(
+      create: (_) => AccentThemeProvider(),
+      child: MaterialApp(
+        theme: AppTheme.fromAccent(AccentPalette.emeraldInk),
+        home: const HomeScreen(),
+      ),
+    ));
+    await settle(t, 20);
+    if (find.byType(Dialog).evaluate().isNotEmpty) {
+      Navigator.of(t.element(find.byType(Dialog))).pop(); // the weekly plan
+      await settle(t, 5);
+    }
+    final home = find.byType(DashboardPage, skipOffstage: false);
+    bool ticks() => TickerMode.valuesOf(t.element(find.descendant(
+        of: home, matching: find.byType(BuddyWheel, skipOffstage: false), skipOffstage: false))).enabled;
+    final max = find.descendant(
+        of: find.byType(BuddyWheel, skipOffstage: false),
+        matching: find.byWidgetPredicate((w) => w is WheelFace && w.focused, skipOffstage: false),
+        skipOffstage: false);
+    // What the face in the ring looks like now.
+    List<Object?> pose() => [
+          for (final e in find.descendant(
+              of: max, matching: find.byType(CustomPaint, skipOffstage: false), skipOffstage: false).evaluate())
+            (e.widget as CustomPaint).painter,
+        ];
+    Future<bool> breathes() async {
+      final before = pose();
+      await t.pump(const Duration(milliseconds: 300));
+      final after = pose();
+      return before.isNotEmpty && !identical(before.first, after.first);
+    }
+
+    void go(int tab) => t.widget<GymBuddyNavBar>(find.byType(GymBuddyNavBar)).onTabSelected(tab);
+
+    // Coach Max in the ring: he always has art that breathes. Both are in.
+    await openClimb(t);
+    await t.tap(on(climb, RegExp(r'Coach Max, \d')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 750)); // landed; ring, words and light on their way
+    expect(ticks(), isTrue);
+    go(3);
+    await settle(t, 6);
+    while (t.takeException() != null) {} // the Shop on empty answers
+    expect(ticks(), isFalse);
+    expect(await breathes(), isFalse);
+
+    go(2);
+    await settle(t, 6);
+    while (t.takeException() != null) {}
+    expect(ticks(), isTrue);
+    expect(await breathes(), isTrue);
+    expect(plate(t), 'Coach Max');
+    expect(flying, findsNothing);
+    expect(t.widget<CheckInRing>(find.descendant(of: find.byType(BuddyWheel), matching: find.byType(CheckInRing))).reveal!.value, 1);
+    for (final fade in t.widgetList<FadeTransition>(
+        find.ancestor(of: find.byType(StreakNumber), matching: find.byType(FadeTransition)))) {
+      expect(fade.opacity.value, 1);
+    }
+    // The light: the scene's own fade is over too.
+    final glow = [
+      for (final p in t.widgetList<CustomPaint>(
+          find.descendant(of: find.byType(MountainScene), matching: find.byType(CustomPaint))))
+        if (p.painter case PeakLightPainter(:final glow)) glow.value,
+    ].single;
+    expect((glow.me, glow.buddy, glow.both), (1.0, 1.0, 1.0));
+    final page = t.widget<BuddyWheel>(find.byType(BuddyWheel)).controller.page!;
+    expect(page, page.roundToDouble());
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+    while (t.takeException() != null) {}
   });
 
   for (final size in const [Size(376, 835), Size(360, 640), Size(360, 800), Size(412, 915), Size(800, 1280)]) {

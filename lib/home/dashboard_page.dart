@@ -297,6 +297,7 @@ class _DashboardPageState extends State<DashboardPage>
   /// Brings the face tapped on the climb into the ring.
   late final FaceFlight _flight;
   final _wheelKey = GlobalKey();
+  var _climbWave = 0; // the faces pop in again after a choice
 
   /// What the climb has to say about the Custom picker, until the next choice.
   ({String text, bool failed})? _climbNote;
@@ -1032,31 +1033,6 @@ class _DashboardPageState extends State<DashboardPage>
         c.copyWith(inkMuted: SceneColors.softText, warn: nightColors.warn),
       ]),
       child: header,
-    );
-  }
-
-  /// The scene's lights: today's check-ins of the streak on screen, as the
-  /// ring reads them. None on an "Add Buddy" slot or before the first load.
-  SceneLights _sceneLights() {
-    if (_allStreaks.isEmpty) return kNoLights;
-    final streak = _focusedOf(_wheelItems());
-    if (streak is! TeamStreak) return kNoLights;
-    final myId = _supabase.auth.currentUser?.id;
-    bool isIn(String? id) => streak.todayCheckIns.any((ci) => ci.userId == id);
-    final buddy = _buddyOf(streak);
-    final buddyIn = buddy != null && isIn(buddy.userId);
-    return (
-      me: myId != null && isIn(myId) ? _memberColor(myId) : null,
-      buddy: !buddyIn
-          ? null
-          : buddy.isCoachMax
-              ? SceneColors.coachMax
-              : _memberColor(buddy.userId),
-      label: sceneLabel(
-        meIn: isIn(myId),
-        buddy: buddy == null ? null : _getDisplayName(streak),
-        buddyIn: buddyIn,
-      ),
     );
   }
 
@@ -2031,7 +2007,15 @@ class _DashboardPageState extends State<DashboardPage>
           // The mountains sit under everything on Home; the body fills the
           // screen (the shell's extendBody).
           body: Stack(fit: StackFit.expand, children: [
-            MountainScene(lights: _sceneLights()),
+            ValueListenableBuilder(
+              valueListenable: _flight.dark,
+              // Back while a face flies in ends the move, not the app.
+              builder: (_, dark, _) => PopScope(
+                canPop: !dark,
+                onPopInvokedWithResult: (popped, _) => popped ? null : _flight.finish(),
+                child: MountainScene(lights: _sceneLights(dark)),
+              ),
+            ),
             _isLoading
               ? _buildLoadingSkeleton()
               : SafeArea(
