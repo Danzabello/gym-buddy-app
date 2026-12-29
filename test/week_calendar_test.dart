@@ -418,7 +418,8 @@ void main() {
       expect(find.text('Take a break day?'), findsOneWidget);
       expect(find.text('2 left until next week'), findsOneWidget);
       expect(
-          find.text('Taking a break counts as your workout for today without breaking your streak.'),
+          find.text('Taking a break counts as your workout for today without breaking your streak. '
+              'Feel like training later? Just check in and you get the break day back.'),
           findsOneWidget);
       expect(t.getSize(find.byType(FilledButton)).height, 56);
       expect(t.getSize(find.byType(TextButton).last).height, greaterThanOrEqualTo(48));

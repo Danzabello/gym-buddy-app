@@ -14,10 +14,12 @@ import 'package:gym_buddy_app/home/glass_card.dart';
 import 'package:gym_buddy_app/home/home_skeleton.dart';
 import 'package:gym_buddy_app/home/mountain_scene.dart';
 import 'package:gym_buddy_app/home/name_plate.dart';
+import 'package:gym_buddy_app/home/on_break_sheet.dart';
 import 'package:gym_buddy_app/home/streak_number.dart';
 import 'package:gym_buddy_app/home/week_calendar.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/services/nickname_service.dart';
+import 'package:gym_buddy_app/services/team_streak_service.dart' show creditedDays;
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/utils/app_dates.dart';
@@ -26,6 +28,8 @@ import 'package:gym_buddy_app/widgets/header_motion.dart';
 import 'package:gym_buddy_app/widgets/live_event_toast.dart';
 import 'package:gym_buddy_app/widgets/skeleton_box.dart';
 import 'package:gym_buddy_app/widgets/workout_celebration.dart';
+import 'package:gym_buddy_app/widgets/workout_checkin_sheet.dart';
+import 'package:gym_buddy_app/widgets/workout_selection_modal.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
@@ -526,6 +530,26 @@ void main() {
     }
   });
 
+  testWidgets('with reduced motion a toast stays 3 seconds and does not move', (t) async {
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await open(t, reduce: true);
+    LiveEventToast.showBreakBack();
+    await t.pump();
+    final words = find.text('Your break day is back');
+    final at = t.getRect(words);
+    for (var i = 0; i < 29; i++) {
+      expect(t.getRect(words), at);
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(words, findsOneWidget);
+    await t.pump(const Duration(milliseconds: 200));
+    await t.pump();
+    expect(words, findsNothing);
+    await close(t);
+  });
+
   testWidgets('a screen reader goes from top to bottom', (t) async {
     teams = [
       _team('sam', inToday: ['sam']),
@@ -704,6 +728,354 @@ void main() {
     }
     return worst;
   }
+
+  group('around a break', () {
+    late int? ranFor; // minutes the session has been running (goal 60); null: none
+    late bool credited, downAfter; // down from the credit on
+    late String? creditDay; // null: today
+    late Completer<void>? breakGate; // holds a load back after it has read my day
+
+    setUp(() {
+      ranFor = null;
+      credited = downAfter = false;
+      creditDay = breakGate = null;
+      onBreak = {_me};
+      LiveEventToast.dashboardTabActive = true; // or no sheet opens by itself
+      final base = FakeSupabaseInstance.reply;
+      FakeSupabaseInstance.reply = (req) {
+        final name = req.url.pathSegments.last;
+        if (credited && downAfter) throw const SocketException('down');
+        if (name == 'active_checkin_sessions') {
+          if (req.method == 'DELETE') ranFor = null;
+          return [
+            if (ranFor != null)
+              {
+                'id': 's1',
+                'user_id': _me,
+                'workout_type': 'Legs',
+                'workout_emoji': 'x',
+                'planned_duration': 60,
+                'started_at': DateTime.now()
+                    .toUtc()
+                    .subtract(Duration(minutes: ranFor!))
+                    .toIso8601String(),
+              },
+          ];
+        }
+        if (name == 'finish_checkin_session') {
+          final wasOnBreak = onBreak.contains(_me);
+          credited = true;
+          ranFor = null;
+          meIn = creditDay == null;
+          onBreak = {};
+          return {
+            'credit_date': creditDay ?? localTodayString(),
+            'checked_in': 2,
+            'break_cancelled': wasOnBreak,
+            'did_level_up': false,
+            'new_level': 5,
+            'partner_checked_in': 0,
+            'teams': [
+              for (final t in teams)
+                {
+                  'streak_id': t['streak_id'],
+                  'team_id': t['team_id'],
+                  'updated': true,
+                  'new_streak': 15,
+                  'old_best_streak': 14,
+                  'new_best_streak': 15,
+                },
+            ],
+          };
+        }
+        if (name == 'are_on_break_today' && breakGate != null) {
+          return breakGate!.future.then((_) => <Object>[]);
+        }
+        return base(req);
+      };
+    });
+
+    tearDown(() => LiveEventToast.dashboardTabActive = false);
+
+    final sheet = find.byType(OnBreakSheet);
+    final timer = find.byType(WorkoutCheckInSheet);
+    final picker = find.byType(WorkoutSelectionModal);
+    final toast = find.text('Your break day is back');
+    WeekCalendar calendar(WidgetTester t) => t.widget<WeekCalendar>(find.byType(WeekCalendar));
+    DayState today(WidgetTester t) =>
+        dayState(localTodayString(), today: localTodayString(), days: calendar(t).days);
+
+    void expectBreak(WidgetTester t, {String? reason}) {
+      expect(find.text('On a break'), findsOneWidget, reason: reason);
+      expect(today(t), DayState.onBreak, reason: reason);
+      expect(calendar(t).breaksLeft, 1, reason: reason);
+    }
+
+    void expectIn(WidgetTester t, {String? reason}) {
+      expect(find.text('Checked In'), findsOneWidget, reason: reason);
+      expect(find.text('On a break'), findsNothing, reason: reason);
+      expect(today(t), DayState.checkedIn, reason: reason);
+      expect(calendar(t).breaksLeft, 2, reason: reason);
+    }
+
+    /// The timer sheet is open past its goal; Finish, until the server answers.
+    Future<void> finish(WidgetTester t) async {
+      expect(timer, findsOneWidget);
+      await t.tap(find.text('Finish workout'));
+      await settle(t, 4);
+      expect(credited, isTrue);
+    }
+
+    /// On a weak connection every read after the credit is tried again.
+    Future<void> celebration(WidgetTester t) async {
+      for (var i = 0; i < 60 && !WorkoutCelebration.isShowing; i++) {
+        await settle(t, 10);
+      }
+      expect(WorkoutCelebration.isShowing, isTrue);
+    }
+
+    testWidgets('a check-in ends it at once, and the toast comes once, after the celebration', (t) async {
+      ranFor = 70;
+      await open(t); // past its goal: the sheet opens by itself
+      expect(today(t), DayState.onBreak);
+      await finish(t);
+      expectIn(t);
+      await celebration(t);
+      await settle(t);
+      expect(toast, findsNothing, reason: 'the celebration is still up');
+      WorkoutCelebration.hide();
+      await settle(t, 6);
+      expect(find.text('You checked in', findRichText: true), findsOneWidget);
+      expect(toast, findsOneWidget);
+      await settle(t, 40);
+      expect(toast, findsNothing);
+      expectIn(t);
+      await close(t);
+      await open(t, keepSaved: true); // a restart
+      await settle(t, 40);
+      expect(toast, findsNothing);
+      expectIn(t);
+      await close(t);
+    });
+
+    testWidgets('no toast after a normal check-in', (t) async {
+      onBreak = {};
+      ranFor = 70;
+      await open(t);
+      await finish(t);
+      await celebration(t);
+      WorkoutCelebration.hide();
+      for (var i = 0; i < 20; i++) {
+        await settle(t, 2);
+        expect(find.byType(LiveEventToastCard), findsNothing);
+      }
+      expectIn(t);
+      await close(t);
+    });
+
+    testWidgets('no connection right after the credit: in at once, celebrated, also after a restart', (t) async {
+      ranFor = 70;
+      downAfter = true;
+      await open(t);
+      await finish(t);
+      expectIn(t, reason: 'nothing after the credit has answered');
+      await celebration(t);
+      WorkoutCelebration.hide();
+      await settle(t, 6);
+      expect(toast, findsOneWidget);
+      await settle(t, 300); // the reload has given up
+      expectIn(t, reason: 'the reload failed');
+      await close(t);
+      await open(t, keepSaved: true);
+      expectIn(t, reason: 'the saved copy');
+      await settle(t, 300);
+      expectIn(t);
+      await close(t);
+    });
+
+    testWidgets('a load that began on the break and lands after the check-in does not bring it back', (t) async {
+      await open(t);
+      await close(t);
+      ranFor = 70;
+      breakGate = Completer();
+      await open(t, keepSaved: true); // painted from the saved copy, still on the break
+      expectBreak(t);
+      final old = breakGate!;
+      downAfter = true;
+      await t.tap(find.byType(CheckInButton)); // the running workout, no question
+      await settle(t, 10);
+      await finish(t);
+      await settle(t, 300);
+      expectIn(t);
+      old.complete();
+      await settle(t, 100);
+      expectIn(t, reason: 'the old load has landed');
+      WorkoutCelebration.hide();
+      await close(t);
+      await open(t, keepSaved: true);
+      expectIn(t, reason: 'and what it saved');
+      await close(t);
+    });
+
+    testWidgets('credited elsewhere, under a page: over at once, without a load', (t) async {
+      await open(t);
+      final nav = appNavigatorKey.currentState!;
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const SizedBox())));
+      await settle(t, 10);
+      FakeSupabaseInstance.calls.clear();
+      creditedDays.add(localTodayString());
+      nav.pop();
+      await settle(t, 10);
+      expectIn(t);
+      expect(FakeSupabaseInstance.targets, isNot(contains('get_user_streaks')));
+      expect(toast, findsNothing);
+      await close(t);
+    });
+
+    testWidgets('a running workout opens at once, and cancelling it leaves the break', (t) async {
+      ranFor = 20;
+      await open(t);
+      await t.tap(find.byType(CheckInButton));
+      await settle(t, 10);
+      expect(timer, findsOneWidget);
+      expect(sheet, findsNothing);
+      ranFor = null; // as the sheet's own cancel: the row goes, then it closes
+      Navigator.of(t.element(timer)).pop(false);
+      await settle(t, 30);
+      expectBreak(t);
+      expect(FakeSupabaseInstance.targets, isNot(contains('finish_checkin_session')));
+      expect(
+          FakeSupabaseInstance.calls
+              .where((c) => c.url.path.contains('break_day') && c.method != 'GET'),
+          isEmpty,
+          reason: 'the app never ends the break itself');
+      await close(t);
+    });
+
+    testWidgets('the sheet: one, however often it is tapped, and both buttons', (t) async {
+      await open(t);
+      final button = t.getCenter(find.byType(CheckInButton));
+      await t.tapAt(button);
+      await t.tapAt(button);
+      await settle(t, 10);
+      expect(sheet, findsOneWidget);
+      for (final words in [
+        'On a break today',
+        'Your streak is safe',
+        'Feel like training after all? Check in and you get the break day back.',
+      ]) {
+        expect(find.text(words), findsOneWidget);
+      }
+      final checkIn = find.descendant(of: sheet, matching: find.byType(FilledButton));
+      expect(t.getSize(checkIn), const Size(328, 56));
+      final stay = find.descendant(of: sheet, matching: find.byType(TextButton));
+      expect(t.getSize(stay).height, 48);
+
+      await t.tap(stay);
+      await settle(t, 10);
+      expect(sheet, findsNothing);
+      expect(picker, findsNothing);
+      expectBreak(t);
+
+      await t.tapAt(button);
+      await settle(t, 10);
+      final at = t.getCenter(checkIn);
+      await t.tapAt(at);
+      await t.tapAt(at);
+      await settle(t, 15);
+      expect(sheet, findsNothing);
+      expect(picker, findsOneWidget);
+      Navigator.of(t.element(picker)).pop();
+      await settle(t, 10);
+      expect(picker, findsNothing);
+      expectBreak(t, reason: 'nothing was checked in');
+      await close(t);
+    });
+
+    for (final (size, text) in const [(Size(360, 640), 1.0), (Size(360, 640), 2.0), (Size(835, 376), 2.0)]) {
+      testWidgets('the sheet fits on $size at text $text, and with reduced motion is just there', (t) async {
+        await open(t, size: size, text: text, reduce: true);
+        await t.ensureVisible(find.byType(CheckInButton));
+        await t.pump();
+        await t.tap(find.byType(CheckInButton));
+        await t.pump();
+        await t.pump();
+        await t.pump();
+        final box = t.getRect(sheet);
+        expect(box.bottom, size.height);
+        await settle(t, 3);
+        expect(t.getRect(sheet), box, reason: 'nothing moves');
+        await t.ensureVisible(find.text('Stay on break'));
+        await t.pump();
+        await t.tap(find.text('Stay on break'));
+        await settle(t, 3);
+        expect(sheet, findsNothing);
+        await close(t);
+      });
+    }
+
+    for (final palette in _skins) {
+      testWidgets('${palette.name}: the sheet can be read', (t) async {
+        await open(t, palette: palette);
+        await t.tap(find.byType(CheckInButton));
+        await settle(t, 10);
+        final seen = await contrasts(t);
+        for (final words in [
+          'On a break today',
+          'Your streak is safe',
+          'Feel like training after all? Check in and you get the break day back.',
+          'Check In',
+          'Stay on break',
+        ]) {
+          expect(seen[words], greaterThanOrEqualTo(4.5), reason: words);
+        }
+        await close(t);
+      });
+    }
+
+    testWidgets('a finish after midnight gives yesterday its flame and leaves today open', (t) async {
+      final day = DateTime.now();
+      final yesterday = localDateString(DateTime(day.year, day.month, day.day - 1, 12));
+      final base = FakeSupabaseInstance.reply;
+      FakeSupabaseInstance.reply = (req) =>
+          req.url.pathSegments.last == 'break_day_usage' && !credited
+              ? [{'break_date': yesterday}]
+              : base(req);
+      creditDay = yesterday;
+      downAfter = true;
+      ranFor = 70;
+      await open(t);
+      DayState then() => dayState(yesterday, today: localTodayString(), days: calendar(t).days);
+      expect(then(), DayState.onBreak);
+      await finish(t);
+      expect(then(), DayState.checkedIn);
+      expect(calendar(t).days.breaks, isEmpty);
+      expect(find.text('Check In'), findsOneWidget);
+      expect(today(t), DayState.today);
+      await celebration(t);
+      WorkoutCelebration.hide();
+      await settle(t, 6);
+      expect(toast, findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('midnight during a break: Check In again, without the sheet', (t) async {
+      final day = DateTime.now();
+      now = DateTime(day.year, day.month, day.day, 23, 59);
+      await open(t);
+      expectBreak(t);
+      onBreak = {}; // the server has none for the new day
+      now = DateTime(day.year, day.month, day.day + 1, 0, 0, 30);
+      await t.pump(const Duration(minutes: 1));
+      await settle(t, 5);
+      expect(find.text('Check In'), findsOneWidget);
+      await t.tap(find.byType(CheckInButton));
+      await settle(t, 10);
+      expect(sheet, findsNothing);
+      expect(picker, findsOneWidget);
+      await close(t);
+    });
+  });
 
   for (final palette in _skins) {
     for (final (hour, sky) in const [(9, 'morning'), (14, 'afternoon'), (18, 'evening'), (22, 'night')]) {

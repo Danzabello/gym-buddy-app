@@ -26,6 +26,7 @@ Future<void> celebrateHomeCheckIn(
   final refreshed = refresh().catchError(
       (Object e, StackTrace st) => reportNonFatal(e, st, 'home_checkin_refresh'));
   await card;
+  if (result['break_cancelled'] == true) LiveEventToast.showBreakBack();
   if ((result['teams_updated'] as int? ?? 0) > 0) {
     final check = achievements ?? AchievementService().checkWorkoutAchievements;
     final unlocked =
@@ -204,6 +205,10 @@ class _DashboardPageState extends State<DashboardPage>
   List<Map<String, dynamic>> _todaysWorkouts = [];
   bool _workoutsLoaded = false;     // false: today's workouts are not known
   bool _hasCheckedInToday = false;
+  /// Days the server credited while the app runs. A load that started before,
+  /// or answers with an older copy, does not take them back.
+  final _credited = <String>{};
+  StreamSubscription<String>? _creditedSub;
   /// Equipped `ring_color` shop item per team member (userId → color),
   /// covering every visible buddy plus the signed-in user. A member absent
   /// from this map gets the Default ring (see `_memberColor`).
@@ -350,6 +355,7 @@ class _DashboardPageState extends State<DashboardPage>
     _flight = FaceFlight(Overlay.of(context));
 
     _sortCtl.addListener(_onSortChanged);
+    _creditedSub = creditedDays.stream.listen(_markCheckedIn);
     _subscribeToCheckIns();
     _loadLiveCheckinBannerSetting();
 
@@ -693,6 +699,7 @@ class _DashboardPageState extends State<DashboardPage>
     _route?.secondaryAnimation?.removeStatusListener(_onRouteCover);
     _headerLifecycle.dispose();
     _countdownTimer?.cancel();
+    _creditedSub?.cancel();
     _autoCheckIn.dispose();
     _planWaiter.cancel();
     _planCheck.reset(); // sign-out: the next account is asked again
@@ -773,6 +780,8 @@ class _DashboardPageState extends State<DashboardPage>
     if (teamStreakId == null || userId == null || checkInDateRaw == null) {
       return;
     }
+    // Mine, also when the server made it by itself: no break any more.
+    if (userId == _supabase.auth.currentUser?.id) _markCheckedIn(checkInDateRaw);
 
     DateTime checkInDate;
     try {
@@ -1386,13 +1395,39 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  /// What a credited check-in already tells us, set as the card opens, so a
-  /// card closed before the refresh lands uncovers a checked-in dashboard.
-  void _markCheckedIn() => setState(() {
-        _hasCheckedInToday = true;
-        _myCheckInDates = {..._myCheckInDates, localTodayString()};
-        _todayShownAt = widget.clock();
-      });
+  /// What a check-in credited for [day] already tells us, without waiting for
+  /// a reload: I am in, and a break on that day is over. A finish after
+  /// midnight is credited to the day the workout started, not to today.
+  void _markCheckedIn(String day) {
+    if (!mounted || !_credited.add(day)) return;
+    final today = day == localDateString(widget.clock());
+    setState(() {
+      _myCheckInDates = {..._myCheckInDates, day};
+      _myBreakDates = _myBreakDates.difference(_credited);
+      if (!today) return;
+      _hasCheckedInToday = true;
+      _isOnBreakToday = false;
+      _todayShownAt = widget.clock();
+    });
+    unawaited(_saveCredited(day, today: today));
+  }
+
+  /// The same in the saved copy, for a restart before a reload got through.
+  Future<void> _saveCredited(String day, {required bool today}) async {
+    final uid = SavedCopy.uid;
+    final zone = _myZone;
+    final saved = await SavedCopy.read<Map<String, dynamic>>(uid, 'dashboard',
+        maxAge: kSavedMaxAgeDashboard,
+        sameDay: true,
+        parse: (d) => Map<String, dynamic>.from(d as Map));
+    if (saved == null) return;
+    await SavedCopy.write(uid, 'dashboard', {
+      ...saved,
+      if (saved['checkIns'] case final List l) 'checkIns': {...l, day}.toList(),
+      if (saved['breakDates'] case final List l) 'breakDates': [...l.where((d) => d != day)],
+      if (today) 'hasCheckedIn': true,
+    }, zone: zone);
+  }
 
   /// The one refresh of a home check-in: no skeleton, and the wheel stays on
   /// the buddy it shows.
@@ -1537,7 +1572,7 @@ class _DashboardPageState extends State<DashboardPage>
         .toIso8601String()
         .split('T')[0];
 
-    final (hasCheckedIn, todaysWorkouts, myCheckInDates, breakRows) = await (
+    final (checkedInAnswer, todaysWorkouts, checkInAnswer, breakRows) = await (
       // has checked in today
       known('dashboard_has_checked_in', _teamStreakService.hasCheckedInToday(strict: true)),
       // today's workouts
@@ -1556,8 +1591,6 @@ class _DashboardPageState extends State<DashboardPage>
               .gte('break_date', sevenDaysAgoStr)
               .isFilter('cancelled_at', null)),
     ).wait;
-    final myBreakDates =
-        breakRows?.map((r) => r['break_date'] as String).toSet();
 
     // Buddy break badges: a buddy's break is dated in THEIR own local today
     // (per-user tz), so resolution happens server-side via are_on_break_today
@@ -1612,6 +1645,14 @@ class _DashboardPageState extends State<DashboardPage>
 
     if (offline) _lastLoaded = null; // the next show asks again
     if (!mounted) return;
+
+    // Taken only here: a check-in may have been credited since they were read.
+    final hasCheckedIn = _credited.contains(localTodayString()) ? true : checkedInAnswer;
+    final myCheckInDates = checkInAnswer?.union(_credited);
+    final myBreakDates = breakRows
+        ?.map((r) => r['break_date'] as String)
+        .toSet()
+        .difference(_credited);
 
     // A failed "today" part keeps what is shown only while that is still
     // today's; across midnight it falls back to empty, as before.
@@ -1829,6 +1870,10 @@ class _DashboardPageState extends State<DashboardPage>
         return; // ← Important: Don't show selection modal
       }
 
+      if (!mounted) return;
+      if (_isOnBreakToday && !await showOnBreakSheet(context)) return;
+      if (!mounted) return;
+
       // ✅ No active workout - show selection modal (existing flow)
       await _handleCheckIn();
       } finally {
@@ -1864,7 +1909,6 @@ class _DashboardPageState extends State<DashboardPage>
             if (result['success'] == true) {
               HapticFeedback.heavyImpact();
               if (!mounted) return false;
-              if ((result['teams_updated'] as int? ?? 0) > 0) _markCheckedIn();
               await celebrateHomeCheckIn(context, result,
                   type: activeSession['workout_type'] ?? 'Workout',
                   minutes: activeSession['planned_duration'] ?? 30,
@@ -2236,7 +2280,6 @@ class _DashboardPageState extends State<DashboardPage>
         if (result['success'] == true) {
           HapticFeedback.heavyImpact();
           if (!mounted) return false;
-          if ((result['teams_updated'] as int? ?? 0) > 0) _markCheckedIn();
           await celebrateHomeCheckIn(context, result,
               type: selectedTemplate!.name,
               minutes: selectedDuration!,

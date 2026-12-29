@@ -7,6 +7,7 @@ import '../services/coach_max_service.dart';
 import '../services/handshake_service.dart';
 import '../services/team_streak_service.dart';
 import '../widgets/header_motion.dart';
+import '../widgets/live_event_toast.dart';
 import '../widgets/streak_complete_sheet.dart';
 import '../widgets/workout_celebration.dart';
 import '../widgets/workout_schedule_card.dart' show Person;
@@ -122,6 +123,7 @@ Future<FinishResult> finishWorkout(
       await h.celebrate(context, type, minutes, name,
           buddy == null ? null : celebrationBuddy(buddy, res), longestStreak(res, streaksBefore));
     }
+    if (r['break_cancelled'] == true) LiveEventToast.showBreakBack();
     if (r['partner_bonus_earned'] == true && context.mounted) await h.streakSheet(context);
     return FinishResult.done;
   } on CreditPending {

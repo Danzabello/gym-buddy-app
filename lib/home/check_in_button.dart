@@ -5,7 +5,7 @@ import 'glass_card.dart';
 import 'scene_colors.dart';
 
 /// Home's one big button: "Check In", "Checked In" or "On a break". On a break
-/// it still starts a check-in, which ends the break.
+/// a tap asks first (OnBreakSheet).
 class CheckInButton extends StatelessWidget {
   const CheckInButton({
     super.key,
@@ -66,7 +66,7 @@ class CheckInButton extends StatelessWidget {
           : busy
               ? 'Opening your check-in'
               : glass
-                  ? 'On a break today. Tap to check in anyway'
+                  ? 'On a break. Opens options'
                   : 'Check In',
       child: PressScale(
         onTap: tap,

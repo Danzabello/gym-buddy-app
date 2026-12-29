@@ -4,11 +4,16 @@ import 'break_day_service.dart';
 import 'coach_max_service.dart';
 import 'workout_history_service.dart';
 import 'economy_sync.dart';
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamController, unawaited;
 import 'achievement_service.dart';
 import 'package:gym_buddy_app/utils/debug_logger.dart';
 import 'package:gym_buddy_app/utils/app_dates.dart';
 import 'dashboard_refresh.dart';
+
+/// The local day (`YYYY-MM-DD`) of each check-in of mine that the server has
+/// credited, sent as soon as that is known: before the follow-up reads, which
+/// can take long or fail on a weak connection.
+final creditedDays = StreamController<String>.broadcast(sync: true);
 
 
 
@@ -546,6 +551,7 @@ class TeamStreakService {
     final today = localTodayString();
       final creditDate = res['credit_date'] as String;
       final successCount = res['checked_in'] as int? ?? 0;
+      if (successCount > 0) creditedDays.add(creditDate);
 
       for (final team in List<Map<String, dynamic>>.from(res['teams'] as List)) {
         if (team['updated'] == true) {
@@ -572,20 +578,28 @@ class TeamStreakService {
       // completeWorkoutWithDuration() call, so they can't safely run from
       // inside here without an ordering guarantee this function can't make.
 
-      final partnerBonusTransaction = await _supabase
-          .from('coin_transactions')
-          .select('id')
-          .eq('user_id', _supabase.auth.currentUser!.id)
-          .eq('transaction_type', 'partner_bonus')
-          .gte('created_at', '${today}T00:00:00Z')
-          .maybeSingle();
+      // Only decides whether the streak sheet shows: a failed read must not turn
+      // a credited check-in into a failed one.
+      var partnerBonus = false;
+      try {
+        partnerBonus = await _supabase
+                .from('coin_transactions')
+                .select('id')
+                .eq('user_id', _supabase.auth.currentUser!.id)
+                .eq('transaction_type', 'partner_bonus')
+                .gte('created_at', '${today}T00:00:00Z')
+                .maybeSingle() !=
+            null;
+      } catch (e) {
+        debugLog('⚠️ Could not read the partner bonus: $e');
+      }
 
       return {
         'success': true,
         'message': 'Checked in to $successCount team${successCount == 1 ? '' : 's'}!',
         'teams_updated': successCount,
         'break_cancelled': res['break_cancelled'] == true,
-        'partner_bonus_earned': partnerBonusTransaction != null,
+        'partner_bonus_earned': partnerBonus,
       };
   }
 

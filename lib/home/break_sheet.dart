@@ -18,6 +18,49 @@ class BreakSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(20));
+    return ShieldSheet(
+      title: 'Take a break day?',
+      line: '$left left until next week',
+      text: left > 0
+          ? 'Taking a break counts as your workout for today without breaking your streak. '
+              'Feel like training later? Just check in and you get the break day back.'
+          : 'You\'ve used all your break days this week. Check back Monday!',
+      button: FilledButton(
+        onPressed: left > 0 ? () => Navigator.pop(context, true) : null,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(56),
+          backgroundColor: SceneColors.cream,
+          foregroundColor: SceneColors.onButton,
+          disabledBackgroundColor: SceneColors.faintLine,
+          disabledForegroundColor: SceneColors.softText,
+          shape: shape,
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        child: const Text('Yes, take a break', textAlign: TextAlign.center),
+      ),
+      no: 'Cancel',
+    );
+  }
+}
+
+/// A question about a break day: the shield, a title with a [line] under it,
+/// the [text], a big [button], and a text button [no] that answers false.
+class ShieldSheet extends StatelessWidget {
+  const ShieldSheet({
+    super.key,
+    required this.title,
+    required this.line,
+    required this.text,
+    required this.button,
+    required this.no,
+  });
+
+  final String title, line, text, no;
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) {
     const soft = TextStyle(color: SceneColors.softText, fontSize: 16, height: 24 / 16);
     const bold = TextStyle(fontSize: 16, fontWeight: FontWeight.bold);
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(20));
@@ -37,9 +80,9 @@ class BreakSheet extends StatelessWidget {
                   children: [
                     Semantics(
                       header: true,
-                      child: const Text(
-                        'Take a break day?',
-                        style: TextStyle(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
                           color: SceneColors.cream,
                           fontSize: 24,
                           height: 32 / 24,
@@ -47,33 +90,16 @@ class BreakSheet extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Text('$left left until next week', style: soft),
+                    Text(line, style: soft),
                   ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          Text(
-            left > 0
-                ? 'Taking a break counts as your workout for today without breaking your streak.'
-                : 'You\'ve used all your break days this week. Check back Monday!',
-            style: soft.copyWith(color: SceneColors.cream),
-          ),
+          Text(text, style: soft.copyWith(color: SceneColors.cream)),
           const SizedBox(height: 24),
-          FilledButton(
-            onPressed: left > 0 ? () => Navigator.pop(context, true) : null,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(56),
-              backgroundColor: SceneColors.cream,
-              foregroundColor: SceneColors.onButton,
-              disabledBackgroundColor: SceneColors.faintLine,
-              disabledForegroundColor: SceneColors.softText,
-              shape: shape,
-              textStyle: bold,
-            ),
-            child: const Text('Yes, take a break', textAlign: TextAlign.center),
-          ),
+          button,
           const SizedBox(height: 8),
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -83,7 +109,7 @@ class BreakSheet extends StatelessWidget {
               shape: shape,
               textStyle: bold.copyWith(fontWeight: FontWeight.w500),
             ),
-            child: const Text('Cancel'),
+            child: Text(no, textAlign: TextAlign.center),
           ),
         ],
       ),

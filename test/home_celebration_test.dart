@@ -161,7 +161,11 @@ void main() {
     // No second timer while crediting; checked in before the card can close.
     expect(src, contains('if (_crediting) return;'));
     expect('_crediting = true;'.allMatches(src).length, 2);
-    expect('> 0) _markCheckedIn();'.allMatches(src).length, 2);
+    expect(src, contains('creditedDays.stream.listen(_markCheckedIn)'));
+    final finish = File('lib/services/team_streak_service.dart').readAsStringSync();
+    expect('> 0) creditedDays.add(creditDate);'.allMatches(finish).length, 1);
+    expect(finish.indexOf('creditedDays.add(creditDate)'), lessThan(finish.indexOf('await _afterStreakUpdate(')),
+        reason: 'before the follow-up reads');
   });
 
   test('the wheel jumps within its lap to keep the focused buddy', () {

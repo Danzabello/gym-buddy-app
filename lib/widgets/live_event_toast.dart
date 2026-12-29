@@ -51,6 +51,10 @@ class LiveEventToast {
     );
     overlay.insert(entry);
   }
+
+  /// After the celebration of a check-in that ended a break.
+  static void showBreakBack() =>
+      show(title: 'You checked in', subtitle: 'Your break day is back');
 }
 
 /// The card itself. Used directly by the dashboard (which renders it inside its
@@ -86,6 +90,9 @@ class _LiveEventToastCardState extends State<LiveEventToastCard>
   late final AnimationController _progress;
   bool _dismissing = false;
 
+  /// Reduced motion: there at once, for as long, and without the line.
+  bool _still = false;
+
   @override
   void initState() {
     super.initState();
@@ -101,6 +108,8 @@ class _LiveEventToastCardState extends State<LiveEventToastCard>
     _progress = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3000),
+      // It is the time the toast stays, also with animations off.
+      animationBehavior: AnimationBehavior.preserve,
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed) _dismiss();
       });
@@ -109,10 +118,18 @@ class _LiveEventToastCardState extends State<LiveEventToastCard>
     _progress.forward();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.disableAnimationsOf(context);
+    if (_still && !_dismissing) _entrance.value = 1;
+  }
+
   void _dismiss() {
     if (_dismissing) return;
     _dismissing = true;
     _progress.stop();
+    if (_still) return widget.onDismissed();
     _entrance.reverse().whenComplete(widget.onDismissed);
   }
 
@@ -205,19 +222,20 @@ class _LiveEventToastCardState extends State<LiveEventToastCard>
                           ],
                         ),
                       ),
-                      AnimatedBuilder(
-                        animation: _progress,
-                        builder: (_, __) => LayoutBuilder(
-                          builder: (context, constraints) => Align(
-                            alignment: Alignment.centerLeft,
-                            child: Container(
-                              height: 2,
-                              width: constraints.maxWidth * (1 - _progress.value),
-                              color: accent.withValues(alpha: 0.45),
+                      if (!_still)
+                        AnimatedBuilder(
+                          animation: _progress,
+                          builder: (_, __) => LayoutBuilder(
+                            builder: (context, constraints) => Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                height: 2,
+                                width: constraints.maxWidth * (1 - _progress.value),
+                                color: accent.withValues(alpha: 0.45),
+                              ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),

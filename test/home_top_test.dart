@@ -8,6 +8,7 @@ import 'package:gym_buddy_app/home/coach_box.dart';
 import 'package:gym_buddy_app/home/dashboard_clock.dart';
 import 'package:gym_buddy_app/home/glass_card.dart';
 import 'package:gym_buddy_app/home/name_plate.dart';
+import 'package:gym_buddy_app/home/on_break_sheet.dart';
 import 'package:gym_buddy_app/home/scene_colors.dart';
 import 'package:gym_buddy_app/home/streak_number.dart';
 import 'package:gym_buddy_app/home/home_symbols.dart';
@@ -571,14 +572,19 @@ void main() {
       await close(t);
     });
 
-    testWidgets('the button: On a break is glass, and still checks in', (t) async {
+    testWidgets('the button: On a break is glass, and asks before it checks in', (t) async {
       onBreak = {_me};
       await open(t);
       expect(find.text('On a break'), findsOneWidget);
       expect(find.descendant(of: find.byType(CheckInButton), matching: find.byType(GlassCard)),
           findsOneWidget);
+      expect(find.bySemanticsLabel('On a break. Opens options'), findsOneWidget);
       await t.tap(find.byType(CheckInButton));
       await settle(t, 10);
+      expect(find.byType(WorkoutSelectionModal), findsNothing);
+      await t.tap(find.descendant(of: find.byType(OnBreakSheet), matching: find.text('Check In')));
+      await settle(t, 10);
+      expect(find.byType(OnBreakSheet), findsNothing);
       expect(find.byType(WorkoutSelectionModal), findsOneWidget);
       await close(t);
     });

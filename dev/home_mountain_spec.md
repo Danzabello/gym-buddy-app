@@ -45,7 +45,7 @@ The header's own box ends at 145 and the nav bar starts at 749 on that screen (m
    Time left after the name, for example "Smoke One · 3 h left", and minutes in the last hour. It shows while the streak is above 0 and one of the two still needs to check in today; someone on a break does not need to, and Coach Max never does. Only I am missing: down to my midnight. Only my buddy: to theirs. Both: the sooner one. It opens at 18:00 for whoever the countdown is for.
 4. Calendar card (glass) at 462, 128 high. See Calendar.
 5. Two glass boxes at 606, 56 high, radius 20, 16 apart, 156 wide each: workout on the left, Coach Max on the right. See The two boxes.
-6. Check In at 678, 64 high, full width, radius 24, 24 bold. One of: "Check In" (orange), "Checked In" with a tick (green), "On a break" (glass, words only; a tap still starts a check-in, which ends the break). Never a second line, never a Nudge button.
+6. Check In at 678, 64 high, full width, radius 24, 24 bold. One of: "Check In" (orange), "Checked In" with a tick (green), "On a break" (glass, words only; a tap opens the sheet "On a break today", see Calendar). Never a second line, never a Nudge button.
 7. Nav bar as it is today.
 Update card (when it shows): a glass pill under the header at 145, 48 high, radius 16, "You have 2 more updates" and "View". The number moves down to 201 and the ring to 277, 160 across. The rest stays.
 "Add a buddy" in the middle: "Start a streak" (24 bold) and "Add a buddy and climb together." (16) instead of the number. The ring is a see-through circle with a 2 dp dashed cream border at 45 % and an add-person icon at 48, no halves and no star. Nameplate "Add Buddy". A tap goes to Buddies. An empty place at the side shows a small add-person icon on dark glass (103026 at 80 %), because it lies on the snow; the one in the middle stays see-through (29 Dec 2026).
@@ -73,7 +73,12 @@ Checking in or taking a break pops the new symbol in, once nothing covers Home a
 Words added 29 Dec 2026: "Add a buddy" in the middle: "No streak yet", "Your week still counts", empty bar. 365 days or more: "Immortal", "Every milestone reached", full bar. Pill with none left: "0 breaks left"; number not loaded: "Take a break". Sheet with none left: "You've used all your break days this week. Check back Monday!", the yes button off.
 A break given back by a check-in does not count as used, in the pill and the sheet, as on the server.
 The card is 128 high at normal text size; larger text makes it grow and the page scroll.
-Break sheet: big shield, "Take a break day?", "2 left until next week", "Taking a break counts as your workout for today without breaking your streak.", "Yes, take a break", "Cancel".
+Break sheet: big shield, "Take a break day?", "2 left until next week", "Taking a break counts as your workout for today without breaking your streak. Feel like training later? Just check in and you get the break day back.", "Yes, take a break", "Cancel".
+On a break day (approved 29 Dec 2026):
+- A tap on "On a break" opens a sheet like the break sheet: shield 72, "On a break today" (24 bold), "Your streak is safe" (16, soft), "Feel like training after all? Check in and you get the break day back." (16), "Check In" (full width, 56 high, radius 20, the orange of Check In, 111827, bold), "Stay on break" (text, 48 high). "Check In" closes it and starts the check-in. A workout that is already running opens at once, without the sheet. Screen reader on the button: "On a break. Opens options".
+- Only a check-in that counts ends the break. Starting a workout does not, and cancelling one leaves the break as it was.
+- From the moment the server answers, today is no break any more: "Checked In", the flame instead of the shield, one more break left. A failed or late reload, or the saved copy, does not bring the break back. A finish after midnight counts for the day the workout started.
+- When the celebration has closed, once: a toast "You checked in", "Your break day is back". Not after a normal check-in, and not for a check-in the server made by itself. With reduced motion the toast stays 3 seconds and does not move.
 
 ## Symbols (48 x 48 space; day symbols are cropped to x 11 to 37, y 7 to 40)
 Flame outer: M24 9C30 17 34.5 21 34.5 28A10.5 10.5 0 0 1 13.5 28C13.5 23 16.5 20 18.5 17C19.5 20 21 21.5 22.5 21.5C24 18 23 13 24 9Z

@@ -72,6 +72,7 @@ import 'home/home_sheet.dart';
 import 'home/home_skeleton.dart';
 import 'home/mountain_scene.dart';
 import 'home/name_plate.dart';
+import 'home/on_break_sheet.dart';
 import 'home/scene_colors.dart';
 import 'home/star_list.dart';
 import 'home/streak_number.dart';
