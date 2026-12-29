@@ -82,7 +82,7 @@ class BuddiesLayout extends StatelessWidget {
     final buddies = namedBuddies([for (final f in friends) _factsOf(f)], limit: _campTents);
     final stage = loading ? BuddyStage.few : BuddyStage.of(friends.length);
     final tents = <SceneTent>[
-      if (!loading && friends.isEmpty) 
+      if (!loading && friends.isEmpty)
         (name: '', lit: ringColors[myId] ?? ringDefault, onBreak: false),
       for (final b in buddies)
         (
