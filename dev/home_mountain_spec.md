@@ -84,14 +84,27 @@ Coach Max: face, "Coach Max · AI", "Today's tip". Tap: he crouches, jumps out o
 Speech bubble: left 24, top 406, 328 x 144, growing upward for long tips. Tail 36 x 24 at left 84, top 549. Coach Max stands at left 16, top 546. The page behind dims, the nav bar too.
 The code places these from his box, never from the numbers: the bubble ends 56 above it, he starts 60 above it. On top of the bubble: "Coach Max · AI · " and the tip's category. It grows up to 8 below the status bar, then it scrolls inside.
 
-## Your climb (sheet, 768 high, radius 32, opened from the header)
+## Your climb (sheet, 688 high, radius 32, opened from the header)
+Sizes approved 29 Dec 2026 for 376 x 835.
 Title "Your climb" (24), filter button, close button. A mountain with a flag at the top and a tent at the bottom.
-Five places, 72 dp faces, centre x and y inside the sheet: 130 196 | 300 312 | 112 428 | 300 544 | 112 656. A dotted cream path joins them.
-Places 1 to 4: my 4 buddies, longest current streak at the top. Place 5: Coach Max, always, not ranked.
-Next to each face, on the free side: "33 days" (24 bold) and the name (16 bold, up to two lines, then "…"). Both ring halves, and a green tick when in. Not in yet: face at 60 %.
-Empty place: dashed circle with a plus, "Add a buddy".
+Five places, 72 dp faces, centre x and y inside the sheet: 119 172 | 274 276 | 102 380 | 274 484 | 102 588. A dotted cream path joins them.
+The people are the same as in the wheel: 4 buddies by the active filter, and Coach Max.
+Places 1 to 4: my 4 buddies, longest current streak at the top; equal streaks keep the filter's order. Place 5: Coach Max, always, not ranked, also when his streak is the longest.
+Next to each face, on the free side: "33 days" (24 bold) and the name (16 bold, up to two lines, then "…"). Both ring halves, and a green tick when in. Not in yet: face at 60 %. No stars.
+Empty place: dashed circle with a plus, "Add a buddy"; it goes where the wheel's empty place goes. With the Favorites filter it says "Star a buddy" and opens the star list.
+Star list: all my buddies with a star beside each, in the look of the Custom picker. A tap on a star saves it straight away. Closing goes back to the climb, with Favorites updated. No Coach Max in it.
 Tap a face: Home shows that streak.
-Filter sheet "Who climbs with you?", "4 buddies at a time. Coach Max always comes along." The four existing choices, each with the 4 faces it gives: Highest Streak, Most Workouts, Best All-Time, Custom. The filter decides who; the current streak decides how high.
+Closes with the back button, a swipe down, a tap outside and the cross.
+Filter sheet "Who climbs with you?", "4 buddies at a time. Coach Max always comes along." Four choices, each with the 4 faces it gives: Highest Streak ("Longest streak right now"), Most Workouts ("Most workouts together"), Favorites ("Buddies you starred"), Custom ("Pick your own 4"). The filter decides who; the current streak decides how high. After choosing, back to the climb.
+Favorites: starred buddies, longest current streak at the top. More than 4: the 4 longest. Fewer: the empty places say "Star a buddy".
+Best All-Time is gone. Who had it saved gets Highest Streak.
+Stars are per person: only I see and change mine.
+Under the title, only when there is something to say: "Couldn't save. Showing Favorites for now. ..." and what the Custom picker has to say (12).
+Custom's 4 faces come from the saved order; never set up: no faces.
+Taking a star away on Home while Favorites is on: the buddy leaves the wheel once that is saved. No stars at all: Coach Max and "Add a buddy" places.
+Profile's All Streaks with Favorites: starred buddies first, then everybody else.
+Climb button: the first two buddies in the wheel. One buddy: one face. None: Coach Max.
+Other phones: the sheet stays 688 high and the places spread over the width; a shorter screen scrolls.
 
 ## Moves
 Sheet up: 380 ms, ease out. Sheet down, always, also on close: 340 ms.

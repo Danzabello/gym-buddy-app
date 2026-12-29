@@ -10,10 +10,20 @@ DECLARE
   r text[] := ARRAY[]::text[];
   u uuid := 'cf4946f5-f921-4e81-bbf4-88d574e8baf5';  -- testtest1
   n text; ok boolean; fn text;
+  mine uuid; theirs uuid;
 BEGIN
   -- G12.9 fixture (prompt 27): one inbox row for this user and one for another test account (rokitest1). A plain INSERT, no function called.
   INSERT INTO public.notification_inbox (user_id, notification_type, title, body, sender_id) VALUES
     (u, 'nudge', 'g12.9 mine', 'b', '5e67f64d-16e3-4b09-9b00-ddc49df8c3f6'), ('5e67f64d-16e3-4b09-9b00-ddc49df8c3f6', 'nudge', 'g12.9 theirs', 'b', NULL);
+  -- G18 fixture (stars per person): another member's star, on a team this user is not in.
+  INSERT INTO public.buddy_stars (team_id, user_id)
+  SELECT tm.team_id, tm.user_id FROM public.team_members tm
+  WHERE NOT EXISTS (SELECT 1 FROM public.team_members me WHERE me.team_id = tm.team_id AND me.user_id = u)
+  ORDER BY tm.team_id, tm.user_id LIMIT 1 ON CONFLICT DO NOTHING;
+  SELECT tm.team_id INTO mine FROM public.team_members tm WHERE tm.user_id = u ORDER BY tm.team_id LIMIT 1;
+  SELECT s.team_id INTO theirs FROM public.buddy_stars s
+  WHERE NOT EXISTS (SELECT 1 FROM public.team_members me WHERE me.team_id = s.team_id AND me.user_id = u) LIMIT 1;
+  DELETE FROM public.buddy_stars WHERE user_id = u;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
   SET LOCAL ROLE authenticated;
 
@@ -121,6 +131,22 @@ BEGIN
   BEGIN EXECUTE 'SELECT count(*)::text FROM public.notification_inbox WHERE title = ''g12.9 mine''' INTO n;
   EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
   r := r || (CASE WHEN n = '0' THEN 'PASS ' ELSE 'FAIL ' END || 'G12.9 its own row is gone afterwards -> ' || coalesce(n, 'null'));
+  -- G18 (20261229170000): a star is my own row in buddy_stars. The app stars with ON CONFLICT DO NOTHING.
+  SELECT count(*)::text INTO n FROM public.buddy_stars;
+  r := r || (CASE WHEN n = '0' AND mine IS NOT NULL AND theirs IS NOT NULL THEN 'PASS ' ELSE 'FAIL ' END || 'G18.1 another member''s star is not readable -> ' || n);
+  INSERT INTO public.buddy_stars (team_id, user_id) VALUES (mine, u) ON CONFLICT DO NOTHING;
+  INSERT INTO public.buddy_stars (team_id, user_id) VALUES (mine, u) ON CONFLICT DO NOTHING;
+  SELECT string_agg(e->>'is_favorite', ',') INTO n FROM json_array_elements(public.get_user_streaks(u)) e WHERE e->>'team_id' = mine::text;
+  r := r || (CASE WHEN n = 'true' AND (SELECT count(*) FROM public.buddy_stars) = 1 THEN 'PASS ' ELSE 'FAIL ' END || 'G18.2 starring twice is one star, and get_user_streaks shows it -> ' || coalesce(n, 'none'));
+  BEGIN INSERT INTO public.buddy_stars (team_id, user_id) VALUES (theirs, '5e67f64d-16e3-4b09-9b00-ddc49df8c3f6'); n := 'no error';
+  EXCEPTION WHEN OTHERS THEN n := SQLSTATE || ' ' || SQLERRM; END;
+  r := r || (CASE WHEN n LIKE '42501%' THEN 'PASS ' ELSE 'FAIL ' END || 'G18.3 starring for somebody else -> ' || n);
+  BEGIN INSERT INTO public.buddy_stars (team_id, user_id) VALUES (theirs, u); n := 'no error';
+  EXCEPTION WHEN OTHERS THEN n := SQLSTATE; END;
+  r := r || (CASE WHEN n = '23503' THEN 'PASS ' ELSE 'FAIL ' END || 'G18.4 starring a team I am not in -> ' || n);
+  DELETE FROM public.buddy_stars WHERE team_id IN (mine, theirs);
+  SELECT string_agg(e->>'is_favorite', ',') INTO n FROM json_array_elements(public.get_user_streaks(u)) e WHERE e->>'team_id' = mine::text;
+  r := r || (CASE WHEN n = 'false' THEN 'PASS ' ELSE 'FAIL ' END || 'G18.5 unstarring removes my star -> ' || coalesce(n, 'none'));
   RESET ROLE;
   SELECT count(*)::text INTO n FROM public.notification_inbox WHERE title = 'g12.9 theirs';
   r := r || (CASE WHEN n = '1' THEN 'PASS ' ELSE 'FAIL ' END || 'G12.9 the other user''s row is still there -> ' || coalesce(n, 'null'));
@@ -275,6 +301,17 @@ BEGIN
   r := r || (CASE WHEN n = '_checkin_reward_rules(integer,boolean,integer,integer,integer) {postgres=X/postgres,service_role=X/postgres} secdef=false vol=i {search_path=public}; '
                            'preview_checkin_coins() {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} secdef=true vol=s {search_path=public}'
                   THEN 'PASS ' ELSE 'FAIL ' END || 'G17.4 coin preview ACL: helper service_role only and IMMUTABLE, preview authenticated, SECURITY DEFINER, STABLE, search_path pinned -> ' || coalesce(n, 'none'));
+
+  -- G18.6-7: privileges, RLS and policies of buddy_stars; the other member's star survived my delete.
+  SELECT string_agg(ro || ' ' || pr, ', ' ORDER BY ro, pr) INTO n
+  FROM unnest(ARRAY['anon', 'authenticated', 'public']) ro, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) pr
+  WHERE has_table_privilege(ro, 'public.buddy_stars', pr);
+  r := r || (CASE WHEN n = 'authenticated DELETE, authenticated INSERT, authenticated SELECT'
+                       AND (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.buddy_stars'::regclass)
+                       AND (SELECT string_agg(cmd || roles::text, ' ' ORDER BY cmd) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'buddy_stars')
+                           = 'DELETE{authenticated} INSERT{authenticated} SELECT{authenticated}'
+                  THEN 'PASS ' ELSE 'FAIL ' END || 'G18.6 buddy_stars: RLS on, authenticated SELECT, INSERT, DELETE only, one policy each, nothing for anon or PUBLIC -> ' || coalesce(n, 'none'));
+  r := r || (CASE WHEN EXISTS (SELECT 1 FROM public.buddy_stars WHERE team_id = theirs) THEN 'PASS ' ELSE 'FAIL ' END || 'G18.7 my delete left the other member''s star');
 
   RAISE EXCEPTION E'SUITE_RESULTS\n%', array_to_string(r, E'\n');
 END

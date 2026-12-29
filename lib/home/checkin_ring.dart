@@ -15,6 +15,10 @@ class _CheckInRingPainter extends CustomPainter {
   final List<Color> segmentColors;
   final List<double> fillProgress;
   final Color track;
+  final double? stroke;
+
+  /// How much of each half is drawn, from the bottom up; the rest is track.
+  final double reveal;
 
   /// The stroke of a ring [size] across: 5 at 122, as it was on the old wheel.
   static double strokeOf(double size) => size * 5 / 122;
@@ -23,13 +27,15 @@ class _CheckInRingPainter extends CustomPainter {
     required this.segmentColors,
     required this.fillProgress,
     required this.track,
+    this.stroke,
+    this.reveal = 1,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final n = segmentColors.length;
     if (n == 0) return;
-    final stroke = strokeOf(size.width);
+    final stroke = this.stroke ?? strokeOf(size.width);
 
     final rect = Rect.fromLTWH(
         stroke / 2, stroke / 2, size.width - stroke, size.height - stroke);
@@ -40,17 +46,24 @@ class _CheckInRingPainter extends CustomPainter {
     for (var i = 0; i < n; i++) {
       final start = -math.pi / 2 + i * (2 * math.pi / n) + gap / 2;
       final t = fillProgress[i].clamp(0.0, 1.0);
-      canvas.drawArc(
-        rect,
-        start,
-        sweep,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = ui.lerpDouble(stroke * 0.6, stroke, t)!
-          ..color = Color.lerp(track, segmentColors[i], t)!,
-      );
+      void arc(double part, double t) => canvas.drawArc(
+            rect,
+            // The right side runs down, so there the end comes first.
+            i * 2 < n - 1 ? start + sweep * (1 - part) : start,
+            sweep * part,
+            false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = ui.lerpDouble(stroke * 0.6, stroke, t)!
+              ..color = Color.lerp(track, segmentColors[i], t)!,
+          );
+      if (reveal >= 1) {
+        arc(1, t);
+      } else {
+        arc(1, 0);
+        if (t > 0 && reveal > 0) arc(reveal, t);
+      }
     }
   }
 
@@ -58,7 +71,9 @@ class _CheckInRingPainter extends CustomPainter {
   bool shouldRepaint(_CheckInRingPainter old) =>
       old.fillProgress.toString() != fillProgress.toString() ||
       old.segmentColors.toString() != segmentColors.toString() ||
-      old.track != track;
+      old.track != track ||
+      old.stroke != stroke ||
+      old.reveal != reveal;
 }
 
 /// Tweens _CheckInRingPainter's fill from whatever it last was to the new
@@ -70,12 +85,20 @@ class CheckInRing extends StatefulWidget {
   final Color track;
   final double size;
 
+  /// Null: as thick as the wheel's ring, scaled.
+  final double? stroke;
+
+  /// Draws the halves in, from 0 to 1. Null: they are there.
+  final Animation<double>? reveal;
+
   const CheckInRing({
     super.key,
     required this.segmentColors,
     required this.checkedIn,
     required this.track,
     required this.size,
+    this.stroke,
+    this.reveal,
   });
 
   @override
@@ -142,13 +165,15 @@ class _CheckInRingState extends State<CheckInRing>
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _anim,
+      animation: Listenable.merge([_anim, widget.reveal]),
       builder: (_, __) => CustomPaint(
         size: Size(widget.size, widget.size),
         painter: _CheckInRingPainter(
           segmentColors: widget.segmentColors,
           fillProgress: _currentFill(),
           track: widget.track,
+          stroke: widget.stroke,
+          reveal: widget.reveal?.value ?? 1,
         ),
       ),
     );

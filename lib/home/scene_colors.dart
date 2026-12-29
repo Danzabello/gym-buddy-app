@@ -69,6 +69,17 @@ abstract final class SceneColors {
   static const bubble = Color(0xFF1B5546);
   static const veil = Color(0x80030A08); // 50 %
 
+  /// The mountain of "Your climb".
+  static const climbSky = [Color(0xFF0A2422), Color(0xFF2A6252), Color(0xFF1B5044)];
+  static const climbMountain = [Color(0xFF2B6F5C), Color(0xFF0C2B23)];
+  static const climbShade = Color(0x2E04110D); // 18 %
+  static const climbSnow = Color(0xD9F8E7C9); // cream at 85 %
+  static const climbTextShadow = Color(0xFF07140F);
+  static const flag = Color(0xFFFBBF24);
+  static const tent = Color(0xFF50C878);
+  static const tentShade = Color(0x4D04110D); // 30 %
+  static const choice = Color(0x0FF8E7C9); // cream at 6 %
+
   static const glass = Color(0xFF103026);
   static const glassEdge = Color(0x29F8E7C9); // cream at 16 %
   static const glassShine = Color(0x24FFFFFF); // white at 14 %

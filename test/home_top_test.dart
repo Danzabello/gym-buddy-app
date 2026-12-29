@@ -463,7 +463,7 @@ void main() {
       // Its far corner lies past the wheel's page: it must still be the star.
       await t.tapAt(t.getRect(star).topRight + const Offset(-2, 2));
       await settle(t, 3);
-      expect(FakeSupabaseInstance.targets, contains('team_streaks'));
+      expect(FakeSupabaseInstance.targets, contains('buddy_stars'));
       expect(plate(t).name, 'Sam');
 
       await t.tap(find.bySemanticsLabel('Open Sam, buddy profile'));

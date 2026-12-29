@@ -261,33 +261,7 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
             ),
 
             // ── Search ─────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: appColors.cardBackground,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                      color: appColors.cardBorder, width: 0.5),
-                ),
-                child: TextField(
-                  style:
-                      TextStyle(color: cs.onSurface, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: 'Search buddies...',
-                    hintStyle: TextStyle(
-                        color: appColors.subtleText, fontSize: 13),
-                    prefixIcon: Icon(Icons.search,
-                        color: appColors.subtleText, size: 18),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 12),
-                  ),
-                  onChanged: (v) =>
-                      setState(() => _searchQuery = v),
-                ),
-              ),
-            ),
+            BuddySearchField(onChanged: (v) => setState(() => _searchQuery = v)),
 
             Expanded(
               child: ListView(
@@ -421,9 +395,99 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
     );
   }
 
-  Widget _sectionHeader(String label, int count,
-      AppColors appColors,
-      {required Color countColor}) {
+  Widget _sectionHeader(String label, int count, AppColors appColors,
+          {required Color countColor}) =>
+      BuddySectionHeader(label, count: count, countColor: countColor);
+
+  Widget _buddyRow(TeamStreak streak, AppColors appColors, AccentPalette accentPalette,
+      ColorScheme cs, {required bool assigned}) {
+    final slotLbl = _slotLabel(streak);
+    final canAssign = !assigned && !_allSlotsFilled;
+    final slotColor =
+        slotLbl == '1st' ? accentPalette.secondaryAccent : accentPalette.statusInfo;
+
+    return Opacity(
+      opacity: assigned ? 0.6 : 1.0,
+      child: BuddyRow(
+        name: _friendName(streak),
+        avatarId: _friendAvatar(streak),
+        streak: streak.currentStreak,
+        badge: slotLbl == null
+            ? null
+            : Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: appColors.tint(slotColor, surface: appColors.cardBackground),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(slotLbl,
+                    style: TextStyle(
+                        fontSize: 8, fontWeight: FontWeight.w700, color: slotColor)),
+              ),
+        action: GestureDetector(
+          onTap: assigned
+              ? () => _unassign(streak)
+              : canAssign
+                  ? () => _assign(streak)
+                  : null,
+          child: BuddyRowButton(
+            icon: assigned ? Icons.close : Icons.add,
+            color: assigned
+                ? accentPalette.statusDanger
+                : canAssign
+                    ? accentPalette.statusInfo
+                    : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Search buddies...", over a list of [BuddyRow]s.
+class BuddySearchField extends StatelessWidget {
+  const BuddySearchField({super.key, required this.onChanged});
+
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final appColors = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      child: Container(
+        decoration: BoxDecoration(
+          color: appColors.cardBackground,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: appColors.cardBorder, width: 0.5),
+        ),
+        child: TextField(
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 14),
+          decoration: InputDecoration(
+            hintText: 'Search buddies...',
+            hintStyle: TextStyle(color: appColors.subtleText, fontSize: 13),
+            prefixIcon: Icon(Icons.search, color: appColors.subtleText, size: 18),
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          ),
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+}
+
+/// A heading over [BuddyRow]s, with how many there are.
+class BuddySectionHeader extends StatelessWidget {
+  const BuddySectionHeader(this.label, {super.key, required this.count, required this.countColor});
+
+  final String label;
+  final int count;
+  final Color countColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final appColors = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6, top: 4),
       child: Row(children: [
@@ -435,166 +499,112 @@ class _CustomStreakSelectorState extends State<CustomStreakSelector>
                 color: appColors.subtleText)),
         const SizedBox(width: 8),
         Container(
-          padding:
-              const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
           decoration: BoxDecoration(
-            color: appColors.tint(countColor,
-                surface: appColors.cardBackground),
+            color: appColors.tint(countColor, surface: appColors.cardBackground),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text('$count',
-              style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  color: countColor)),
+              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: countColor)),
         ),
       ]),
     );
   }
+}
 
-  Widget _buddyRow(TeamStreak streak, AppColors appColors,
-      AccentPalette accentPalette,
-      ColorScheme cs, {required bool assigned}) {
-    final name = streak.isCoachMaxTeam
-        ? 'Coach Max'
-        : _friendName(streak);
-    final slotLbl = _slotLabel(streak);
-    final canAssign = !assigned && !_allSlotsFilled;
-    final isPrimaryLbl = slotLbl == '1st';
+/// One buddy in a list: face, name, streak and what can be done with them.
+class BuddyRow extends StatelessWidget {
+  const BuddyRow({
+    super.key,
+    required this.name,
+    required this.avatarId,
+    required this.streak,
+    required this.action,
+    this.badge,
+  });
 
-    return Opacity(
-      opacity: assigned ? 0.6 : 1.0,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        decoration: BoxDecoration(
-          color: appColors.cardBackground,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: appColors.cardBorder, width: 0.5),
+  final String name;
+  final String avatarId;
+  final int streak;
+  final Widget action;
+  final Widget? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final appColors = AppColors.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(9),
+      decoration: BoxDecoration(
+        color: appColors.cardBackground,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: appColors.cardBorder, width: 0.5),
+      ),
+      child: Row(children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: appColors.sectionBackground),
+          child: ClipOval(child: UserAvatar(avatarId: avatarId, size: 38)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(9),
-          child: Row(children: [
-            // Avatar
-            Container(
-              width: 38,
-              height: 38,
-              decoration: streak.isCoachMaxTeam
-                  ? coachMaxCircleDecoration(context)
-                  : BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: appColors.sectionBackground,
-                    ),
-              foregroundDecoration: streak.isCoachMaxTeam
-                  ? coachMaxRingDecoration(context, 38)
-                  : null,
-              child: streak.isCoachMaxTeam
-                  ? const ClipOval(
-                      child: AnimatedCoachMax(size: 38, animate: false))
-                  : ClipOval(
-                      child: UserAvatar(
-                          avatarId: _friendAvatar(streak),
-                          size: 38)),
-            ),
-            const SizedBox(width: 10),
-            // Info
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Text(name,
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface)),
-                    if (slotLbl != null) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: appColors.tint(
-                              isPrimaryLbl
-                                  ? accentPalette.secondaryAccent
-                                  : accentPalette.statusInfo,
-                              surface: appColors.cardBackground),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(slotLbl,
-                            style: TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.w700,
-                                color: isPrimaryLbl
-                                    ? accentPalette.secondaryAccent
-                                    : accentPalette.statusInfo)),
-                      ),
-                    ],
-                  ]),
-                  if (streak.isCoachMaxTeam)
-                    Text(
-                      'Always active',
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Flexible(
+                  child: Text(name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 9, color: appColors.subtleText),
-                    )
-                  else
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.local_fire_department_rounded,
-                            size: 12, color: appColors.warn),
-                        Text(
-                          '${streak.currentStreak} day streak',
-                          style: TextStyle(
-                              fontSize: 9, color: appColors.subtleText),
-                        ),
-                      ],
-                    ),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Theme.of(context).colorScheme.onSurface)),
+                ),
+                if (badge != null) ...[const SizedBox(width: 6), badge!],
+              ]),
+              Row(
+                children: [
+                  Icon(Icons.local_fire_department_rounded, size: 12, color: appColors.warn),
+                  Flexible(
+                    child: Text('$streak day streak',
+                        style: TextStyle(fontSize: 9, color: appColors.subtleText)),
+                  ),
                 ],
               ),
-            ),
-            // Add / remove button
-            GestureDetector(
-              onTap: assigned
-                  ? () => _unassign(streak)
-                  : canAssign
-                      ? () => _assign(streak)
-                      : null,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: assigned
-                      ? appColors.tint(accentPalette.statusDanger,
-                          surface: appColors.cardBackground)
-                      : canAssign
-                          ? appColors.tint(accentPalette.statusInfo,
-                              surface: appColors.cardBackground)
-                          : appColors.sectionBackground,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: assigned
-                        ? accentPalette.statusDanger
-                        : canAssign
-                            ? accentPalette.statusInfo
-                            : appColors.cardBorder,
-                    width: 0.5,
-                  ),
-                ),
-                child: Icon(
-                  assigned ? Icons.close : Icons.add,
-                  size: 16,
-                  color: assigned
-                      ? accentPalette.statusDanger
-                      : canAssign
-                          ? accentPalette.statusInfo
-                          : appColors.subtleText,
-                ),
-              ),
-            ),
-          ]),
+            ],
+          ),
         ),
+        action,
+      ]),
+    );
+  }
+}
+
+/// The small square at the end of a [BuddyRow]; no [color] is off.
+class BuddyRowButton extends StatelessWidget {
+  const BuddyRowButton({super.key, required this.icon, required this.color});
+
+  final IconData icon;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final appColors = AppColors.of(context);
+    final color = this.color;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      width: 30,
+      height: 30,
+      decoration: BoxDecoration(
+        color: color == null
+            ? appColors.sectionBackground
+            : appColors.tint(color, surface: appColors.cardBackground),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color ?? appColors.cardBorder, width: 0.5),
       ),
+      child: Icon(icon, size: 16, color: color ?? appColors.subtleText),
     );
   }
 }

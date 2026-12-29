@@ -63,10 +63,16 @@ import 'widgets/status_toast.dart';
 import 'home/break_sheet.dart';
 import 'home/buddy_wheel.dart';
 import 'home/check_in_button.dart';
+import 'home/climb_button.dart';
+import 'home/climb_filter_sheet.dart';
+import 'home/climb_sheet.dart';
 import 'home/coach_box.dart';
+import 'home/face_flight.dart';
+import 'home/home_sheet.dart';
 import 'home/mountain_scene.dart';
 import 'home/name_plate.dart';
 import 'home/scene_colors.dart';
+import 'home/star_list.dart';
 import 'home/streak_number.dart';
 import 'home/week_calendar.dart';
 import 'home/workout_box.dart';
@@ -91,6 +97,7 @@ import 'package:gym_buddy_app/utils/crash_report.dart';
 part 'home/all_streaks_dialog.dart';
 part 'home/capped_count.dart';
 part 'home/dashboard_page.dart';
+part 'home/home_climb.dart';
 part 'home/home_shell.dart';
 part 'home/logout_button.dart';
 part 'home/nav_bar.dart';
@@ -113,39 +120,31 @@ String formatYear(String? dateStr) {
   try { return '${DateTime.parse(dateStr).year}'; } catch (_) { return '2025'; }
 }
 
-/// The four sorts the picker offers, in the order it shows them. All four are
-/// saved to user_profiles.preferred_streak_sort by `.name`. A saved value that
-/// is not one of these (an old "mostRecent", "favorites", "mostUrgent",
-/// "alphabetical", null or anything else) reads as [highestCurrent].
+/// Who climbs with me: the four filters, in the order the filter sheet shows
+/// them. Saved to user_profiles.preferred_streak_sort by `.name`. A saved value
+/// that is not one of these ("bestAllTime", "mostRecent", null or anything
+/// else) reads as [highestCurrent].
 enum StreakSortMode {
   highestCurrent, // the default
   mostWorkouts,
-  bestAllTime,
+  favorites, // the buddies I starred
   custom, // the user's own order, set in the Custom picker
 }
 
 extension StreakSortModeExtension on StreakSortMode {
-  String get displayName {
-    switch (this) {
-      case StreakSortMode.highestCurrent:
-        return 'Highest Streak';
-      case StreakSortMode.mostWorkouts:
-        return 'Most Workouts';
-      case StreakSortMode.bestAllTime:
-        return 'Best All-Time';
-      case StreakSortMode.custom:
-        return 'Custom';
-    }
-  }
+  String get displayName => switch (this) {
+        StreakSortMode.highestCurrent => 'Highest Streak',
+        StreakSortMode.mostWorkouts => 'Most Workouts',
+        StreakSortMode.favorites => 'Favorites',
+        StreakSortMode.custom => 'Custom',
+      };
 
-  String get description {
-    switch (this) {
-      case StreakSortMode.highestCurrent: return 'View by current streak';
-      case StreakSortMode.mostWorkouts: return 'Most active teammates';
-      case StreakSortMode.bestAllTime: return 'All-time champions';
-      case StreakSortMode.custom: return 'Your own order';
-    }
-  }
+  String get description => switch (this) {
+        StreakSortMode.highestCurrent => 'Longest streak right now',
+        StreakSortMode.mostWorkouts => 'Most workouts together',
+        StreakSortMode.favorites => 'Buddies you starred',
+        StreakSortMode.custom => 'Pick your own $kWheelFriendSlots',
+      };
 }
 
 /// Friends-only, ordered by [mode]. Coach Max is always excluded — it is an
@@ -225,38 +224,26 @@ const kStreakMilestones = <int, String>{
   );
 }
 
+/// Everybody but Coach Max in the order of [mode]. Equal ones keep the order
+/// they came in; so does everybody with Custom. Favorites puts the starred
+/// ones first and drops nobody: who is on the wheel is [wheelBuddies].
 List<TeamStreak> sortStreaks(List<TeamStreak> streaks, StreakSortMode mode) {
-  debugLog('🔄 SORT: Mode = ${mode.displayName}');
-  debugLog('🔄 SORT: Input streaks count = ${streaks.length}');
-  
-  // Filter out Coach Max
-  final friendStreaks = streaks.where((s) => !s.isCoachMaxTeam).toList();
-  debugLog('🔄 SORT: After filtering Coach Max = ${friendStreaks.length}');
-  
-  // Sort based on mode
-  switch (mode) {
-    case StreakSortMode.highestCurrent:
-      friendStreaks.sort((a, b) => b.currentStreak.compareTo(a.currentStreak));
-      debugLog('⚡ SORT: Highest Current - Order: ${friendStreaks.map((s) => '${s.teamName}(${s.currentStreak})').join(', ')}');
-      break;
-      
-    case StreakSortMode.mostWorkouts:
-      friendStreaks.sort((a, b) => b.totalWorkouts.compareTo(a.totalWorkouts)); 
-      debugLog('💪 SORT: Most Workouts - Order: ${friendStreaks.map((s) => '${s.teamName}(${s.totalWorkouts})').join(', ')}');
-      break;
-      
-    case StreakSortMode.bestAllTime:
-      friendStreaks.sort((a, b) => b.bestStreak.compareTo(a.bestStreak));  // ✅ Use real data!
-      debugLog('🏆 SORT: Best All-Time - Order: ${friendStreaks.map((s) => '${s.teamName}(${s.bestStreak})').join(', ')}');
-      break;
-      
-    case StreakSortMode.custom:
-      // Don't need any code here for now
-      break;
-  }
-  
-  debugLog('✅ SORT: Returning ${friendStreaks.length} sorted streaks');
-  return friendStreaks;
+  final buddies = streaks.where((s) => !s.isCoachMaxTeam).toList();
+  int byStreak(TeamStreak a, TeamStreak b) => b.currentStreak.compareTo(a.currentStreak);
+  final compare = switch (mode) {
+    StreakSortMode.highestCurrent => byStreak,
+    StreakSortMode.mostWorkouts => (TeamStreak a, TeamStreak b) =>
+        b.totalWorkouts.compareTo(a.totalWorkouts),
+    StreakSortMode.favorites => (TeamStreak a, TeamStreak b) => a.isFavorite == b.isFavorite
+        ? byStreak(a, b)
+        : a.isFavorite
+            ? -1
+            : 1,
+    StreakSortMode.custom => null,
+  };
+  // Not List.sort, which may reorder equal ones.
+  if (compare != null) mergeSort(buddies, compare: compare);
+  return buddies;
 }
 
 

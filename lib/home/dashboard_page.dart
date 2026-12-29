@@ -184,9 +184,6 @@ class _DashboardPageState extends State<DashboardPage>
   final _boxOnce = RunOnce(); // the workout box's actions
   /// A favourite tapped but not yet reloaded, by streak id.
   final Map<String, bool> _favOverrides = {};
-  // The custom sort tile closes the sort sheet. This State outlives the sheet,
-  // so a fresh latch is made each time the sheet opens.
-  var _sortCustomLatch = RunOnce();
   Map<String, String> _nicknames = {};
 
   /// Buddy id -> IANA zone (user_profiles.timezone), for the danger
@@ -289,7 +286,28 @@ class _DashboardPageState extends State<DashboardPage>
   bool _hasAnimatedEntrance = false;
 
   List<String> _customStreakOrder = [];
-  List<TeamStreak> _customSelection = [];
+
+  /// The saved Custom order, also while another filter is on: the filter sheet
+  /// shows who Custom would give.
+  List<String> _savedCustomOrder = [];
+
+  /// Counts this page's rebuilds, for the climb that lies over it.
+  final _changes = ValueNotifier<int>(0);
+
+  /// Brings the face tapped on the climb into the ring.
+  late final FaceFlight _flight;
+  final _wheelKey = GlobalKey();
+
+  /// What the climb has to say about the Custom picker, until the next choice.
+  ({String text, bool failed})? _climbNote;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _changes.value++;
+  }
+
+  void _update(VoidCallback fn) => setState(fn); // for the climb's extension
 
   /// The sort on screen and the sort saved (see StreakSortController).
   late final StreakSortController _sortCtl = StreakSortController(write: _writeSort);
@@ -331,6 +349,7 @@ class _DashboardPageState extends State<DashboardPage>
     _currentCarouselIndex = 0;
     
     _carouselController = _wheelController(0);
+    _flight = FaceFlight(Overlay.of(context));
 
     _sortCtl.addListener(_onSortChanged);
     _subscribeToCheckIns();
@@ -634,7 +653,8 @@ class _DashboardPageState extends State<DashboardPage>
   void dispose() {
     _once.dispose();
     _boxOnce.dispose();
-    _sortCustomLatch.dispose();
+    _changes.dispose();
+    _flight.dispose();
     _carouselController.dispose();
     _carouselEntranceController.dispose();
     EconomySync.instance.numbers.removeListener(_onEconomyChanged);
@@ -811,14 +831,8 @@ class _DashboardPageState extends State<DashboardPage>
       orElse: () => _allStreaks.first,
     );
 
-    // Friends ordered by the selected sort mode (custom keeps stored order)
-    final friendStreaks = _streakSortMode == StreakSortMode.custom
-      ? _allStreaks.where((s) => !s.isCoachMaxTeam).toList()  // Just filter, don't sort
-      : sortStreaks(_allStreaks, _streakSortMode);
-
-    // Top 4 earn a wheel slot — the rest live in the full streak list
     final displayItems = <dynamic>[
-      ...friendStreaks.take(kWheelFriendSlots),
+      ...wheelBuddies(_allStreaks, _streakSortMode),
       coachMaxStreak,
     ];
 
@@ -856,7 +870,10 @@ class _DashboardPageState extends State<DashboardPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StreakNumber(streak: focused is TeamStreak ? focused.currentStreak : null),
+        FadeTransition(
+          opacity: _flight.words,
+          child: StreakNumber(streak: focused is TeamStreak ? focused.currentStreak : null),
+        ),
         SizedBox(height: ring.above - BuddyWheel.over),
         _buildBuddyWheel(items, ring.size),
         SizedBox(height: ring.below - BuddyWheel.under),
@@ -945,18 +962,18 @@ class _DashboardPageState extends State<DashboardPage>
   /// every clay gradient is derived from one role colour, never a second hex.
   List<Color> _grad(Color base) => [Color.lerp(base, Colors.white, 0.15)!, base];
 
-  /// The shared header with Home's actions: sort/filter and the bell.
+  /// The shared header with Home's actions: the climb and the bell.
   Widget _buildDashboardHeader() {
     final c = AppColors.of(context);
     final ink = headerInk(context);
     final header = AppHeader(
       title: 'Streaks',
       actions: [
-        // Sort/filter lived in the old carousel header, which this
-        // replaces; it keeps its own control so the modes stay reachable.
-        StreakSortButton(
-          controller: _sortCtl,
-          onTap: () => _once.run(_showSortBottomSheet),
+        ClimbButton(
+          faces: [
+            for (final streak in wheelBuddies(_allStreaks, _streakSortMode)) _faceOf(streak),
+          ],
+          onTap: _allStreaks.isEmpty ? null : () => _once.run(_showClimb),
         ),
         ValueListenableBuilder<bool?>(
           valueListenable: NotificationService.osPermission,
@@ -1062,6 +1079,8 @@ class _DashboardPageState extends State<DashboardPage>
     }
     final focused = _focusedOf(displayItems);
     final wheel = BuddyWheel(
+      key: _wheelKey,
+      flight: _flight,
       controller: _carouselController,
       size: size,
       buddies: [
@@ -1070,11 +1089,7 @@ class _DashboardPageState extends State<DashboardPage>
       coachMaxFace: coachMaxWheelFace,
       // ✅ ONLY update index - preset stays locked
       onPageChanged: (index) => setState(() => _currentCarouselIndex = index),
-      onAddBuddy: () {
-        // _onTabChanged moves the PageView and the nav bar's highlight.
-        HapticFeedback.selectionClick();
-        context.findAncestorStateOfType<_HomeScreenState>()?._onTabChanged(1);
-      },
+      onAddBuddy: _goToBuddies,
       star: focused is TeamStreak && !focused.isCoachMaxTeam ? _starBadge(focused) : null,
       plate: _buildNamePlate(focused),
     );
@@ -1184,7 +1199,7 @@ class _DashboardPageState extends State<DashboardPage>
 
   Widget _starBadge(TeamStreak streak) => _FavStarBadge(
         key: ValueKey('fav_star_${streak.id}'),
-        on: _favOverrides[streak.id] ?? streak.isFavorite,
+        on: _isStarred(streak),
         gradOn: _grad(AppColors.of(context).warn),
         onTap: () => _once.run(() => _toggleFavorite(streak)),
       );
@@ -1366,69 +1381,6 @@ class _DashboardPageState extends State<DashboardPage>
     }
   }
 
-  void _showCustomModeSelector() async {
-    // Get all friend streaks (excluding Coach Max)
-    final allFriends = _allStreaks.where((s) => !s.isCoachMaxTeam).toList();
-    
-    if (allFriends.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add some workout buddies first!')),
-      );
-      return;
-    }
-    
-    // Show full-screen custom selector
-    final result = await Navigator.push<List<TeamStreak>>(
-      context,
-      MaterialPageRoute(
-        builder: (context) => CustomStreakSelector(
-          availableStreaks: allFriends,
-          currentSelection: _customSelection.isEmpty ? null : _customSelection,
-        ),
-      ),
-    );
-    
-    // ✅ User pressed SAVE with 3 buddies selected
-    if (result != null && result.isNotEmpty) {
-      debugLog('💾 Custom selection received: ${result.map((s) => s.teamName).join(", ")}');
-      
-      // ✅ 1. Update state (the sort shows at once)
-      setState(() {
-        _customSelection = result;
-        _currentCarouselIndex = 0;  // Reset to top item
-      });
-      if (_carouselController.hasClients) {
-        _carouselController.jumpToPage(10080);
-      }
-
-      // ✅ 2. Save both the mode AND the order, through the one save path
-      final saved = await _sortCtl.choose(StreakSortMode.custom,
-          customOrder: result.map((s) => s.teamId).toList());
-      debugLog('💾 Custom mode with order ${saved ? 'saved' : 'not saved'}: ${result.map((s) => s.teamId).join(", ")}');
-
-      // ✅ 3. Tell the user either way
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          customOrderSnackBar(saved: saved, colors: AppColors.of(context)),
-        );
-      }
-
-      // ✅ 4. Reload data to apply the new order
-      await _loadStreakData();
-      
-      // ✅ 5. Jump carousel to center after a brief delay
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_carouselController.hasClients && mounted) {
-          _carouselController.jumpToPage(1000);
-          debugLog('🎯 Jumped to center after custom selection');
-        }
-      });
-    } else {
-      // User cancelled or didn't fill all 3 slots
-      debugLog('❌ Custom selection cancelled or incomplete');
-    }
-  }
-
   /// What a credited check-in already tells us, set as the card opens, so a
   /// card closed before the refresh lands uncovers a checked-in dashboard.
   void _markCheckedIn() => setState(() {
@@ -1504,6 +1456,7 @@ class _DashboardPageState extends State<DashboardPage>
         profileZone = _myZone; // the other kept-alive tabs judge the day by it
         // One of the four, else Highest Streak. Never written back.
         _sortCtl.loaded(prefs['preferred_streak_sort']);
+        _savedCustomOrder = [...?(prefs['custom_streak_order'] as List?)?.cast<String>()];
   
         if (_streakSortMode == StreakSortMode.custom &&
             prefs['custom_streak_order'] != null) {
@@ -2317,85 +2270,6 @@ class _DashboardPageState extends State<DashboardPage>
     if (!mounted) return;
     if (!streakSortChangesOrder(_allStreaks, _wheelSort, _sortCtl.shown)) return;
     setState(() {});
-  }
-
-  /// A tap on a sort in the sheet: it shows at once, the save comes after.
-  /// The wheel goes back to the first buddy only if the order really changes.
-  void _pickSort(StreakSortMode mode) {
-    final changesOrder = streakSortChangesOrder(_allStreaks, _streakSortMode, mode);
-    if (changesOrder) setState(() => _currentCarouselIndex = 0);
-    unawaited(_sortCtl.choose(mode)); // shown in the sheet, the button and the line either way
-    if (!changesOrder) return;
-    if (_carouselController.hasClients) {
-      _carouselController.jumpToPage(10080);
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_carouselController.hasClients && mounted) {
-        _carouselController.jumpToPage(1000);
-      }
-    });
-  }
-
-  Future<void> _showSortBottomSheet() {
-    HapticFeedback.mediumImpact();
-    _sortCustomLatch.dispose();
-    _sortCustomLatch = RunOnce();
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => StreakSortSheet(
-        controller: _sortCtl,
-        onPick: _pickSort,
-        // Custom has its own picker, saved when that picker is saved.
-        onCustom: () => _sortCustomLatch.latch(() {
-          Navigator.pop(sheetContext);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _showCustomModeSelector();
-          });
-        }),
-      ),
-    );
-  }
-
-  /// Flips the star at once (an override over the loaded value), saves in
-  /// the background, then refreshes without the skeleton.
-  Future<void> _toggleFavorite(TeamStreak streak) async {
-    HapticFeedback.mediumImpact();
-    if (Supabase.instance.client.auth.currentUser == null) return;
-
-    final id = streak.id;
-    final value = !(_favOverrides[id] ?? streak.isFavorite);
-    setState(() => _favOverrides[id] = value);
-
-    try {
-      await Supabase.instance.client
-          .from('team_streaks')
-          .update({'is_favorite': value})
-          .eq('id', id);
-    } catch (e) {
-      debugLog('❌ Error toggling favorite: $e');
-      if (!mounted) return;
-      setState(() => _favOverrides.remove(id));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to update favorite')),
-      );
-      return;
-    }
-
-    // The save landed, so a failed reload is not a failed favourite.
-    try {
-      await _loadStreakData(showLoading: false);
-    } catch (e) {
-      debugLog('⚠️ Reload after favourite failed: $e');
-    }
-    if (!mounted) return;
-    // Dropped once the loaded row agrees; a reload that missed keeps it.
-    setState(() {
-      if (_allStreaks.any((s) => s.id == id && s.isFavorite == value)) {
-        _favOverrides.remove(id);
-      }
-    });
   }
 
   Future<void> _showBuddyProfile(TeamStreak streak, TeamMember buddy) {

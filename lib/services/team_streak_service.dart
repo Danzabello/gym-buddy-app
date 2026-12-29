@@ -158,6 +158,8 @@ class TeamStreak {
         isFavorite: m['is_favorite'] as bool,
       );
 
+  TeamStreak starred(bool on) => TeamStreak.fromSaved({...toSaved(), 'is_favorite': on});
+
   // ✅ PRESERVE ALL EXISTING HELPER METHODS
   
   /// Calculate completion percentage for today
@@ -773,24 +775,16 @@ class TeamStreakService {
     }
   }
 
-  Future<List<TeamStreak>> getFavoriteStreaks() async {
-    final allStreaks = await getAllUserStreaks();
-    return allStreaks.where((streak) => streak.isFavorite).toList();
-  }
-
-  // Toggle favorite status
-  Future<void> toggleFavorite(String teamId, bool isFavorite) async {
-    try {
-      await _supabase
-          .from('team_streaks')
-          .update({'is_favorite': isFavorite})
-          .eq('id', teamId);
-
-      if (kDebugMode) debugLog('⭐ Toggled favorite for team $teamId to $isFavorite');
-    } catch (e) {
-      if (kDebugMode) debugLog('❌ Error toggling favorite: $e');
-      rethrow;
+  /// My own star on a streak; nobody else sees it. A star that is already
+  /// there counts as saved. Throws when it fails.
+  Future<void> setStar(String teamId, {required bool on}) async {
+    final star = {'team_id': teamId, 'user_id': _supabase.auth.currentUser!.id};
+    final stars = _supabase.from('buddy_stars');
+    if (on) {
+      // No UPDATE grant on this table, so never a merging upsert.
+      await stars.upsert(star, onConflict: 'team_id,user_id', ignoreDuplicates: true);
+    } else {
+      await stars.delete().match(star);
     }
   }
-
 }

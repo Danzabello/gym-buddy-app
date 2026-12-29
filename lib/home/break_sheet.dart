@@ -1,24 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'home_sheet.dart';
 import 'home_symbols.dart';
 import 'scene_colors.dart';
 
 /// Asks whether to take a break today. True for yes; with none [left] it only
 /// explains.
 Future<bool> showBreakSheet(BuildContext context, {required int left}) async {
-  final yes = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: SceneColors.sheet,
-    sheetAnimationStyle:
-        MediaQuery.disableAnimationsOf(context) ? AnimationStyle.noAnimation : null,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-      side: BorderSide(color: SceneColors.sheetEdge),
-    ),
-    builder: (_) => BreakSheet(left: left),
-  );
+  final yes = await showHomeSheet<bool>(context, (_) => BreakSheet(left: left));
   return yes == true;
 }
 

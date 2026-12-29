@@ -5,11 +5,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/home_screen.dart';
 import 'package:gym_buddy_app/services/team_streak_service.dart';
-import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:gym_buddy_app/utils/crash_report.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 typedef _Write = (StreakSortMode, List<String>?);
+
+/// A button per sort, and what the controller has to say.
+Widget _line(StreakSortController ctl) => MaterialApp(
+      home: ListenableBuilder(
+        listenable: ctl,
+        builder: (_, _) => Column(children: [
+          for (final mode in StreakSortMode.values)
+            TextButton(
+              key: ValueKey('streak_sort_card_${mode.name}'),
+              onPressed: () => unawaited(ctl.choose(mode)),
+              child: const SizedBox(height: 20),
+            ),
+          if (ctl.statusLine case final text?)
+            Text(text, key: const ValueKey('streak_sort_status')),
+        ]),
+      ),
+    );
 
 void main() {
   /// A controller whose writes are recorded; [onWrite] decides what a write does.
@@ -31,7 +47,7 @@ void main() {
   group('the enum', () {
     test('has exactly the four sorts, in the order the sheet shows them', () {
       expect(StreakSortMode.values.map((m) => m.displayName),
-          ['Highest Streak', 'Most Workouts', 'Best All-Time', 'Custom']);
+          ['Highest Streak', 'Most Workouts', 'Favorites', 'Custom']);
     });
   });
 
@@ -46,7 +62,7 @@ void main() {
     });
 
     test('null and unknown values, old ones included, read as Highest Streak', () {
-      for (final raw in [null, '', 'mostRecent', 'favorites', 'mostUrgent', 'alphabetical',
+      for (final raw in [null, '', 'mostRecent', 'bestAllTime', 'mostUrgent', 'alphabetical',
           'recent', 'risk', 'az', 'garbage', 7]) {
         final t = make();
         t.ctl.loaded(raw);
@@ -75,8 +91,8 @@ void main() {
 
     test('the first paint from the saved copy shows a sort without claiming it is saved', () {
       final t = make();
-      t.ctl.paint('bestAllTime');
-      expect(t.ctl.shown, StreakSortMode.bestAllTime);
+      t.ctl.paint('favorites');
+      expect(t.ctl.shown, StreakSortMode.favorites);
       expect(t.ctl.saved, isNull);
     });
 
@@ -95,14 +111,14 @@ void main() {
       final t = make(onWrite: (_, __) => pending.future);
       t.ctl.loaded('highestCurrent');
 
-      final done = t.ctl.choose(StreakSortMode.bestAllTime);
-      expect(t.ctl.shown, StreakSortMode.bestAllTime); // on screen at once
+      final done = t.ctl.choose(StreakSortMode.favorites);
+      expect(t.ctl.shown, StreakSortMode.favorites); // on screen at once
       expect(t.ctl.saved, StreakSortMode.highestCurrent); // not saved yet
-      expect(t.writes, [(StreakSortMode.bestAllTime, null)]);
+      expect(t.writes, [(StreakSortMode.favorites, null)]);
 
       pending.complete();
       expect(await done, isTrue);
-      expect(t.ctl.saved, StreakSortMode.bestAllTime);
+      expect(t.ctl.saved, StreakSortMode.favorites);
       expect(t.writes, hasLength(1));
     });
 
@@ -125,8 +141,8 @@ void main() {
     test('a failed save keeps the tapped sort on screen and leaves the saved value as it was', () async {
       final t = make(onWrite: (_, __) async => throw StateError('server error'));
       t.ctl.loaded('highestCurrent');
-      expect(await t.ctl.choose(StreakSortMode.bestAllTime), isFalse);
-      expect(t.ctl.shown, StreakSortMode.bestAllTime);
+      expect(await t.ctl.choose(StreakSortMode.favorites), isFalse);
+      expect(t.ctl.shown, StreakSortMode.favorites);
       expect(t.ctl.saved, StreakSortMode.highestCurrent);
     });
 
@@ -138,17 +154,17 @@ void main() {
       t.ctl.loaded('highestCurrent');
 
       final a = t.ctl.choose(StreakSortMode.mostWorkouts);
-      final b = t.ctl.choose(StreakSortMode.bestAllTime);
-      expect(t.ctl.shown, StreakSortMode.bestAllTime);
+      final b = t.ctl.choose(StreakSortMode.favorites);
+      expect(t.ctl.shown, StreakSortMode.favorites);
 
       second.complete(); // the newer save finishes first
       await b;
-      expect(t.ctl.saved, StreakSortMode.bestAllTime);
+      expect(t.ctl.saved, StreakSortMode.favorites);
 
       first.complete(); // the older one finishes after it
       await a;
-      expect(t.ctl.saved, StreakSortMode.bestAllTime); // not overwritten
-      expect(t.ctl.shown, StreakSortMode.bestAllTime);
+      expect(t.ctl.saved, StreakSortMode.favorites); // not overwritten
+      expect(t.ctl.shown, StreakSortMode.favorites);
     });
 
     test('tapping back to the saved sort while another save is out still writes, so the last tap wins', () async {
@@ -171,7 +187,7 @@ void main() {
     test('a real error is reported with a clear label; the network being down is not', () async {
       var t = make(onWrite: (_, __) async => throw StateError('bug'));
       t.ctl.loaded('highestCurrent');
-      await t.ctl.choose(StreakSortMode.bestAllTime);
+      await t.ctl.choose(StreakSortMode.favorites);
       expect(t.reports, ['streak_sort_save']);
 
       for (final skipped in <Object>[
@@ -182,7 +198,7 @@ void main() {
       ]) {
         t = make(onWrite: (_, __) async => throw skipped);
         t.ctl.loaded('highestCurrent');
-        await t.ctl.choose(StreakSortMode.bestAllTime);
+        await t.ctl.choose(StreakSortMode.favorites);
         expect(t.reports, isEmpty, reason: '$skipped');
       }
     });
@@ -197,8 +213,8 @@ void main() {
 
   group('the status line', () {
     test('saved: Remembered, with the sort name', () {
-      expect(streakSortStatus(shown: StreakSortMode.bestAllTime, saved: StreakSortMode.bestAllTime),
-          'Remembered. The app will open on Best All-Time next time.');
+      expect(streakSortStatus(shown: StreakSortMode.favorites, saved: StreakSortMode.favorites),
+          'Remembered. The app will open on Favorites next time.');
     });
 
     test('not saved: says what shows now and what the app opens on', () {
@@ -223,62 +239,9 @@ void main() {
     });
   });
 
-  group('the sheet', () {
-    // Every emoji or pictograph: none is allowed in the sheet or the dialog.
-    // (Emoticons, pictographs, symbols, dingbats, arrows, the emoji selector and joiner.
-    // The middle dot in the hint is none of these.)
-    final emoji = RegExp(
-        r'[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]',
-        unicode: true);
-
-    Widget app(StreakSortController ctl, {void Function()? onCustom, void Function(StreakSortMode)? onPick}) =>
-        MaterialApp(
-          theme: ThemeData(extensions: const [AppColors.dark]),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: StreakSortSheet(
-                controller: ctl,
-                onPick: onPick ?? (m) => unawaited(ctl.choose(m)),
-                onCustom: onCustom ?? () {},
-              ),
-            ),
-          ),
-        );
-
-    Iterable<String> texts(WidgetTester t, Finder within) => t
-        .widgetList<Text>(find.descendant(of: within, matching: find.byType(Text)))
-        .map((w) => w.data ?? '');
-
+  group('a tap', () {
+    Widget app(StreakSortController ctl) => _line(ctl);
     Finder card(StreakSortMode m) => find.byKey(ValueKey('streak_sort_card_${m.name}'));
-
-    testWidgets('shows exactly four options, none of the removed ones', (t) async {
-      final k = make();
-      k.ctl.loaded('highestCurrent');
-      await t.pumpWidget(app(k.ctl));
-
-      expect(find.byWidgetPredicate((w) => w.key.toString().contains('streak_sort_card_')), findsNWidgets(4));
-      for (final name in ['Highest Streak', 'Most Workouts', 'Best All-Time', 'Custom']) {
-        expect(find.text(name), findsOneWidget);
-      }
-      for (final gone in ['Most Recent', 'Favorites', 'At Risk First', 'A to Z']) {
-        expect(find.text(gone), findsNothing);
-      }
-      expect(find.text('Sort Your Streaks'), findsOneWidget);
-      expect(find.text('Tap to select · Long-press for info'), findsOneWidget);
-    });
-
-    testWidgets('has no emoji and no icon anywhere in the sheet', (t) async {
-      final k = make();
-      k.ctl.loaded('highestCurrent');
-      await t.pumpWidget(app(k.ctl));
-      final sheet = find.byType(StreakSortSheet);
-      for (final s in texts(t, sheet)) {
-        expect(emoji.hasMatch(s), isFalse, reason: 'emoji in "$s"');
-      }
-      expect(find.descendant(of: sheet, matching: find.byType(Icon)), findsNothing);
-      expect(find.descendant(of: sheet, matching: find.byType(ImageIcon)), findsNothing);
-    });
 
     testWidgets('a tap applies at once and writes once; the line says Remembered', (t) async {
       final k = make();
@@ -300,17 +263,17 @@ void main() {
       k.ctl.loaded('highestCurrent');
       await t.pumpWidget(app(k.ctl));
 
-      await t.tap(card(StreakSortMode.bestAllTime));
+      await t.tap(card(StreakSortMode.favorites));
       await t.pump();
       await t.pump();
-      expect(find.text("Couldn't save. Showing Best All-Time for now. The app will open on Highest Streak next time."),
+      expect(find.text("Couldn't save. Showing Favorites for now. The app will open on Highest Streak next time."),
           findsOneWidget);
 
       fail = false;
-      await t.tap(card(StreakSortMode.bestAllTime));
+      await t.tap(card(StreakSortMode.favorites));
       await t.pump();
       await t.pump();
-      expect(find.text('Remembered. The app will open on Best All-Time next time.'), findsOneWidget);
+      expect(find.text('Remembered. The app will open on Favorites next time.'), findsOneWidget);
       expect(find.textContaining("Couldn't save"), findsNothing);
     });
 
@@ -318,93 +281,6 @@ void main() {
       final k = make();
       await t.pumpWidget(app(k.ctl));
       expect(find.byKey(const ValueKey('streak_sort_status')), findsNothing);
-    });
-
-    testWidgets('Custom hands over to its own picker and writes nothing itself', (t) async {
-      final k = make();
-      k.ctl.loaded('highestCurrent');
-      var custom = 0;
-      await t.pumpWidget(app(k.ctl, onCustom: () => custom++));
-      await t.tap(card(StreakSortMode.custom));
-      await t.pump();
-      expect(custom, 1);
-      expect(k.writes, isEmpty);
-      expect(k.ctl.shown, StreakSortMode.highestCurrent);
-    });
-
-    testWidgets('a long press opens the info and does not select', (t) async {
-      final k = make();
-      k.ctl.loaded('highestCurrent');
-      await t.pumpWidget(app(k.ctl));
-
-      await t.longPress(card(StreakSortMode.bestAllTime));
-      await t.pumpAndSettle();
-      expect(find.byType(StreakSortInfoDialog), findsOneWidget);
-      expect(k.ctl.shown, StreakSortMode.highestCurrent); // not selected
-      expect(k.writes, isEmpty);
-
-      // The real text, an EXAMPLE box, and nothing but text in the dialog.
-      final dialog = find.byType(StreakSortInfoDialog);
-      expect(find.descendant(of: dialog, matching: find.text(StreakSortMode.bestAllTime.longDescription)),
-          findsOneWidget);
-      expect(find.descendant(of: dialog, matching: find.text('EXAMPLE')), findsOneWidget);
-      expect(find.descendant(of: dialog, matching: find.text('Sarah (best: 45 days) appears before Mike (best: 32 days)')),
-          findsOneWidget);
-      for (final s in texts(t, dialog)) {
-        expect(emoji.hasMatch(s), isFalse, reason: 'emoji in "$s"');
-      }
-      expect(find.descendant(of: dialog, matching: find.byType(Icon)), findsNothing);
-
-      await t.tap(find.byKey(const ValueKey('streak_sort_got_it')));
-      await t.pumpAndSettle();
-      expect(find.byType(StreakSortInfoDialog), findsNothing);
-    });
-
-    testWidgets('every sort has an info dialog with its own text and no emoji', (t) async {
-      final k = make();
-      k.ctl.loaded('highestCurrent');
-      await t.pumpWidget(app(k.ctl));
-      for (final mode in StreakSortMode.values) {
-        await t.longPress(card(mode));
-        await t.pumpAndSettle();
-        final dialog = find.byType(StreakSortInfoDialog);
-        expect(find.descendant(of: dialog, matching: find.text(mode.displayName)), findsOneWidget);
-        for (final s in texts(t, dialog)) {
-          expect(emoji.hasMatch(s), isFalse, reason: '${mode.name}: "$s"');
-        }
-        await t.tap(find.byKey(const ValueKey('streak_sort_got_it')));
-        await t.pumpAndSettle();
-      }
-    });
-
-    testWidgets('the top border and the button follow the selected sort\'s colour', (t) async {
-      final k = make();
-      k.ctl.loaded('highestCurrent');
-      await t.pumpWidget(MaterialApp(
-        theme: ThemeData(extensions: const [AppColors.dark]),
-        home: Scaffold(
-          body: Column(children: [
-            StreakSortButton(controller: k.ctl, onTap: () {}),
-            StreakSortSheet(controller: k.ctl, onPick: (m) => unawaited(k.ctl.choose(m)), onCustom: () {}),
-          ]),
-        ),
-      ));
-      Color border() => ((t.widget<AnimatedContainer>(find.byKey(const ValueKey('streak_sort_top_border'))).decoration)
-              as BoxDecoration)
-          .color!;
-      Color button() => ((t.widget<AnimatedContainer>(find.byKey(const ValueKey('streak_sort_button'))).decoration)
-              as BoxDecoration)
-          .border!
-          .top
-          .color;
-
-      expect(border(), StreakSortMode.highestCurrent.color);
-      expect(button(), StreakSortMode.highestCurrent.color);
-
-      await t.tap(card(StreakSortMode.bestAllTime));
-      await t.pump(const Duration(milliseconds: 400));
-      expect(border(), StreakSortMode.bestAllTime.color);
-      expect(button(), StreakSortMode.bestAllTime.color);
     });
   });
 
@@ -428,18 +304,18 @@ void main() {
       expect(t.ctl.failed, isFalse);
       expect(streakSortStatus(shown: t.ctl.shown, saved: t.ctl.saved, failed: t.ctl.failed), isNull);
 
-      await t.ctl.choose(StreakSortMode.bestAllTime);
+      await t.ctl.choose(StreakSortMode.favorites);
       expect(t.ctl.failed, isTrue);
       expect(t.ctl.saved, isNull);
       expect(streakSortStatus(shown: t.ctl.shown, saved: t.ctl.saved, failed: t.ctl.failed),
-          "Couldn't save. Showing Best All-Time for now.");
+          "Couldn't save. Showing Favorites for now.");
 
       fail = false;
-      await t.ctl.choose(StreakSortMode.bestAllTime); // tapped again: retried, and saved
+      await t.ctl.choose(StreakSortMode.favorites); // tapped again: retried, and saved
       expect(t.ctl.failed, isFalse);
-      expect(t.ctl.saved, StreakSortMode.bestAllTime);
+      expect(t.ctl.saved, StreakSortMode.favorites);
       expect(streakSortStatus(shown: t.ctl.shown, saved: t.ctl.saved, failed: t.ctl.failed),
-          'Remembered. The app will open on Best All-Time next time.');
+          'Remembered. The app will open on Favorites next time.');
     });
 
     test('an older save failing after a newer one does not raise the flag', () async {
@@ -447,11 +323,11 @@ void main() {
       final t = make(onWrite: (mode, _) =>
           mode == StreakSortMode.mostWorkouts ? older.future : Future.value());
       final a = t.ctl.choose(StreakSortMode.mostWorkouts);
-      await t.ctl.choose(StreakSortMode.bestAllTime); // newer, saved
+      await t.ctl.choose(StreakSortMode.favorites); // newer, saved
       older.completeError(StateError('late failure'));
       await a;
       expect(t.ctl.failed, isFalse);
-      expect(t.ctl.saved, StreakSortMode.bestAllTime);
+      expect(t.ctl.saved, StreakSortMode.favorites);
     });
 
     test('with the saved value known, tapping it again after a failure clears the flag', () async {
@@ -468,18 +344,9 @@ void main() {
           'Remembered. The app will open on Highest Streak next time.');
     });
 
-    Widget sheetApp(StreakSortController ctl) => MaterialApp(
-          theme: ThemeData(extensions: const [AppColors.dark]),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: StreakSortSheet(
-                  controller: ctl, onPick: (m) => unawaited(ctl.choose(m)), onCustom: () {}),
-            ),
-          ),
-        );
+    Widget sheetApp(StreakSortController ctl) => _line(ctl);
 
-    testWidgets('the sheet shows the short failure line, then Remembered after a success', (t) async {
+    testWidgets('the line is the short failure line, then Remembered after a success', (t) async {
       var fail = true;
       final k = make(onWrite: (_, __) async {
         if (fail) throw StateError('server error');
@@ -487,132 +354,32 @@ void main() {
       await t.pumpWidget(sheetApp(k.ctl));
       expect(find.byKey(const ValueKey('streak_sort_status')), findsNothing); // nothing tapped
 
-      await t.tap(find.byKey(const ValueKey('streak_sort_card_bestAllTime')));
+      await t.tap(find.byKey(const ValueKey('streak_sort_card_favorites')));
       await t.pump();
       await t.pump();
-      expect(find.text("Couldn't save. Showing Best All-Time for now."), findsOneWidget);
+      expect(find.text("Couldn't save. Showing Favorites for now."), findsOneWidget);
       expect(find.textContaining('will open on'), findsNothing);
 
       fail = false;
-      await t.tap(find.byKey(const ValueKey('streak_sort_card_bestAllTime')));
+      await t.tap(find.byKey(const ValueKey('streak_sort_card_favorites')));
       await t.pump();
       await t.pump();
-      expect(find.text('Remembered. The app will open on Best All-Time next time.'), findsOneWidget);
+      expect(find.text('Remembered. The app will open on Favorites next time.'), findsOneWidget);
       expect(find.textContaining("Couldn't save"), findsNothing);
-    });
-  });
-
-  group('the Custom text', () {
-    test('says what Custom really does, and no longer claims it switches on by itself', () {
-      expect(StreakSortMode.custom.longDescription,
-          'Pick your own buddies and the order they appear in. Tap Custom to set it up.');
-      expect(StreakSortMode.custom.example,
-          'You choose Riley first, then Sam, then Alex, and that is the order you see.');
-      expect(StreakSortMode.custom.description, 'Your own order');
-      for (final text in [
-        StreakSortMode.custom.longDescription,
-        StreakSortMode.custom.example,
-        StreakSortMode.custom.description,
-      ]) {
-        expect(text.toLowerCase(), isNot(contains('automatically')));
-        expect(text, isNot(contains('preset center')));
-      }
-    });
-
-    testWidgets('the card and the info dialog show it', (t) async {
-      final k = make();
-      k.ctl.loaded('highestCurrent');
-      await t.pumpWidget(MaterialApp(
-        theme: ThemeData(extensions: const [AppColors.dark]),
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: StreakSortSheet(controller: k.ctl, onPick: (_) {}, onCustom: () {}),
-          ),
-        ),
-      ));
-      expect(find.text('Your own order'), findsOneWidget);
-      expect(find.text('Manual selection'), findsNothing);
-
-      await t.longPress(find.byKey(const ValueKey('streak_sort_card_custom')));
-      await t.pumpAndSettle();
-      final dialog = find.byType(StreakSortInfoDialog);
-      expect(find.descendant(of: dialog, matching: find.text(StreakSortMode.custom.longDescription)),
-          findsOneWidget);
-      expect(find.descendant(of: dialog, matching: find.text(StreakSortMode.custom.example)),
-          findsOneWidget);
-    });
-  });
-
-  group('the toast after the Custom picker Save', () {
-    Future<void> show(WidgetTester t, bool saved) async {
-      await t.pumpWidget(MaterialApp(
-        theme: ThemeData(extensions: const [AppColors.dark]),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => ScaffoldMessenger.of(context)
-                  .showSnackBar(customOrderSnackBar(saved: saved, colors: AppColors.of(context))),
-              child: const Text('go'),
-            ),
-          ),
-        ),
-      ));
-      await t.tap(find.text('go'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 400));
-    }
-
-    testWidgets('saved: green, with the check and the success text', (t) async {
-      await show(t, true);
-      expect(find.text('Custom order saved!'), findsOneWidget);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.byIcon(Icons.check_circle)), findsOneWidget);
-      expect(t.widget<SnackBar>(find.byType(SnackBar)).backgroundColor, AppColors.dark.success);
-      final style = t.widget<Text>(find.text('Custom order saved!')).style!;
-      expect(AppColors.contrastRatio(style.color!, AppColors.dark.success), greaterThan(4.5));
-    });
-
-    testWidgets('not saved: coral, no check, and it says so', (t) async {
-      await show(t, false);
-      expect(find.text("Couldn't save your Custom order."), findsOneWidget);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Icon)), findsNothing);
-      expect(t.widget<SnackBar>(find.byType(SnackBar)).backgroundColor, kStreakSortFailColor);
-    });
-
-    testWidgets('the failure text is readable on the coral (above 4.5:1)', (t) async {
-      await show(t, false);
-      final style = t.widget<Text>(find.text("Couldn't save your Custom order.")).style!;
-      final a = style.color!.computeLuminance();
-      final b = kStreakSortFailColor.computeLuminance();
-      final ratio = (a > b ? a + 0.05 : b + 0.05) / (a > b ? b + 0.05 : a + 0.05);
-      expect(ratio, greaterThan(4.5));
     });
   });
 
   // ── 1. A save in flight is never read as a failure ──────────────────────
   group('the line while a save is out', () {
-    const warn = kStreakSortFailColor;
     const hint = 'Remembered. The app will open on Highest Streak next time.';
     const failedKnown =
         "Couldn't save. Showing Most Workouts for now. The app will open on Highest Streak next time.";
 
-    Widget sheetApp(StreakSortController ctl) => MaterialApp(
-          theme: ThemeData(extensions: const [AppColors.dark]),
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: StreakSortSheet(
-                  controller: ctl, onPick: (m) => unawaited(ctl.choose(m)), onCustom: () {}),
-            ),
-          ),
-        );
+    Widget sheetApp(StreakSortController ctl) => _line(ctl);
 
     final statusBox = find.byKey(const ValueKey('streak_sort_status'));
-    String? line(WidgetTester t) => statusBox.evaluate().isEmpty
-        ? null
-        : t.widget<Text>(find.descendant(of: statusBox, matching: find.byType(Text))).data;
-    Color border(WidgetTester t) =>
-        ((t.widget<AnimatedContainer>(statusBox).decoration) as BoxDecoration).border!.top.color;
+    String? line(WidgetTester t) =>
+        statusBox.evaluate().isEmpty ? null : t.widget<Text>(statusBox).data;
     Finder card(StreakSortMode m) => find.byKey(ValueKey('streak_sort_card_${m.name}'));
 
     /// The failure text must not be on screen at this point.
@@ -626,7 +393,7 @@ void main() {
       await t.pumpWidget(sheetApp(k.ctl));
       expect(line(t), hint);
 
-      await t.tap(card(StreakSortMode.bestAllTime));
+      await t.tap(card(StreakSortMode.favorites));
       await t.pump();
       noFailure(t, 'right after the tap');
       expect(line(t), hint); // the previous text, not a failure and not yet the new Remembered
@@ -638,14 +405,12 @@ void main() {
       await t.pump(const Duration(milliseconds: 150)); // 650 ms
       expect(line(t), 'Saving...');
       await t.pump(const Duration(milliseconds: 200));
-      // The selected sort's colour, no failure tint.
-      expect(border(t), StreakSortMode.bestAllTime.color);
-      expect(border(t), isNot(warn));
+      expect(k.ctl.statusIsFailure, isFalse);
 
       pending.complete();
       await t.pump();
       await t.pump(const Duration(milliseconds: 200));
-      expect(line(t), 'Remembered. The app will open on Best All-Time next time.');
+      expect(line(t), 'Remembered. The app will open on Favorites next time.');
       expect(k.ctl.saving, isFalse);
     });
 
@@ -679,7 +444,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 200)); // 900 ms: it failed
       await t.pump(const Duration(milliseconds: 200));
       expect(line(t), failedKnown);
-      expect(border(t), warn);
+      expect(k.ctl.statusIsFailure, isTrue);
       expect(k.ctl.saving, isFalse);
     });
 
@@ -704,7 +469,7 @@ void main() {
       await t.tap(card(StreakSortMode.mostWorkouts)); // t = 0
       await t.pump(const Duration(milliseconds: 400));
       noFailure(t, 'before the second tap');
-      await t.tap(card(StreakSortMode.bestAllTime)); // t = 400
+      await t.tap(card(StreakSortMode.favorites)); // t = 400
       await t.pump();
       noFailure(t, 'right after the second tap');
       expect(line(t), hint); // still the text from before either tap
@@ -724,7 +489,7 @@ void main() {
       b.complete();
       await t.pump();
       await t.pump(const Duration(milliseconds: 200));
-      expect(line(t), 'Remembered. The app will open on Best All-Time next time.');
+      expect(line(t), 'Remembered. The app will open on Favorites next time.');
     });
 
     testWidgets('the older save failing late changes nothing while the newest is out', (t) async {
@@ -735,7 +500,7 @@ void main() {
       k.ctl.loaded('highestCurrent');
       await t.pumpWidget(sheetApp(k.ctl));
       await t.tap(card(StreakSortMode.mostWorkouts));
-      await t.tap(card(StreakSortMode.bestAllTime));
+      await t.tap(card(StreakSortMode.favorites));
       await t.pump();
       a.completeError(StateError('late failure'));
       await t.pump();
@@ -744,7 +509,7 @@ void main() {
       b.complete();
       await t.pump();
       await t.pump(const Duration(milliseconds: 200));
-      expect(line(t), 'Remembered. The app will open on Best All-Time next time.');
+      expect(line(t), 'Remembered. The app will open on Favorites next time.');
     });
 
     testWidgets('the saved value unknown: no line while saving, Saving... after the delay, then the result', (t) async {
@@ -753,7 +518,7 @@ void main() {
       await t.pumpWidget(sheetApp(k.ctl));
       expect(line(t), isNull);
 
-      await t.tap(card(StreakSortMode.bestAllTime));
+      await t.tap(card(StreakSortMode.favorites));
       await t.pump();
       expect(line(t), isNull); // nothing to keep, and nothing is claimed yet
       await t.pump(const Duration(milliseconds: 500));
@@ -763,22 +528,23 @@ void main() {
 
       pending.complete();
       await t.pump();
-      expect(line(t), 'Remembered. The app will open on Best All-Time next time.');
+      await t.pump();
+      expect(line(t), 'Remembered. The app will open on Favorites next time.');
     });
 
     testWidgets('the saved value unknown and the save fails: the short failure line', (t) async {
       final pending = Completer<void>();
       final k = make(onWrite: (_, __) => pending.future);
       await t.pumpWidget(sheetApp(k.ctl));
-      await t.tap(card(StreakSortMode.bestAllTime));
+      await t.tap(card(StreakSortMode.favorites));
       await t.pump(const Duration(milliseconds: 700));
       expect(line(t), 'Saving...');
 
       pending.completeError(StateError('server error'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 200));
-      expect(line(t), "Couldn't save. Showing Best All-Time for now.");
-      expect(border(t), warn);
+      expect(line(t), "Couldn't save. Showing Favorites for now.");
+      expect(k.ctl.statusIsFailure, isTrue);
     });
 
     testWidgets('the delay is injectable: with a shorter one Saving... comes sooner', (t) async {
@@ -816,7 +582,7 @@ void main() {
 
   // ── 2. A sort that gives the same order leaves the wheel alone ──────────
   group('streakSortChangesOrder', () {
-    TeamStreak streak(String id, {int current = 0, int workouts = 0, int best = 0, bool coach = false}) =>
+    TeamStreak streak(String id, {int current = 0, int workouts = 0, int best = 0, bool coach = false, bool star = true}) =>
         TeamStreak(
           id: 's-$id',
           teamId: id,
@@ -828,12 +594,13 @@ void main() {
           bestStreak: best,
           lastWorkoutDate: null,
           isCoachMaxTeam: coach,
+          isFavorite: star,
           members: const [],
           todayCheckIns: const [],
         );
     const hi = StreakSortMode.highestCurrent;
     const wo = StreakSortMode.mostWorkouts;
-    const bt = StreakSortMode.bestAllTime;
+    const fa = StreakSortMode.favorites;
     const cu = StreakSortMode.custom;
 
     test('the same order is false: the sorts agree on who is first', () {
@@ -843,8 +610,8 @@ void main() {
         streak('c', current: 1, workouts: 10, best: 4),
       ];
       expect(streakSortChangesOrder(list, hi, wo), isFalse);
-      expect(streakSortChangesOrder(list, wo, bt), isFalse);
-      expect(streakSortChangesOrder(list, hi, bt), isFalse);
+      expect(streakSortChangesOrder(list, wo, fa), isFalse);
+      expect(streakSortChangesOrder(list, hi, fa), isFalse);
     });
 
     test('a different order is true', () {
@@ -930,7 +697,7 @@ void main() {
         streak('c', current: 3, workouts: 7, best: 3),
       ];
       expect(streakSortChangesOrder(tied, hi, wo), isFalse);
-      expect(streakSortChangesOrder(tied, wo, bt), isFalse);
+      expect(streakSortChangesOrder(tied, wo, fa), isFalse);
 
       final brokenByOtherKey = [
         streak('a', current: 3, workouts: 1, best: 3),
@@ -987,15 +754,81 @@ void main() {
     });
   });
 
+  group('who climbs', () {
+    TeamStreak streak(String id,
+            {int days = 0, int workouts = 0, bool star = false, bool coach = false}) =>
+        TeamStreak(
+          id: 's-$id',
+          teamId: id,
+          teamName: id,
+          teamEmoji: 'x',
+          currentStreak: days,
+          longestStreak: days,
+          totalWorkouts: workouts,
+          lastWorkoutDate: null,
+          isCoachMaxTeam: coach,
+          members: const [],
+          todayCheckIns: const [],
+          isFavorite: star,
+        );
+    String ids(List<TeamStreak> list) => list.map((s) => s.teamId).join(' ');
+
+    // Twenty buddies: 0 to 19 days, the workouts the other way round.
+    final twenty = [
+      streak('coach', days: 99, workouts: 99, star: true, coach: true),
+      for (var i = 0; i < 20; i++) streak('b$i', days: i, workouts: 100 - i, star: i % 3 == 0),
+    ];
+
+    test('Highest Streak and Most Workouts take the first four of twenty', () {
+      expect(ids(wheelBuddies(twenty, StreakSortMode.highestCurrent)), 'b19 b18 b17 b16');
+      expect(ids(wheelBuddies(twenty, StreakSortMode.mostWorkouts)), 'b0 b1 b2 b3');
+    });
+
+    test('Favorites: more than four starred gives the four longest', () {
+      expect(ids(wheelBuddies(twenty, StreakSortMode.favorites)), 'b18 b15 b12 b9');
+    });
+
+    test('Favorites: fewer than four stay fewer, and nobody is made up', () {
+      final list = [streak('a', days: 1, star: true), streak('b', days: 9), streak('c', days: 5, star: true)];
+      expect(ids(wheelBuddies(list, StreakSortMode.favorites)), 'c a');
+      expect(wheelBuddies([streak('a', days: 1)], StreakSortMode.favorites), isEmpty);
+      expect(wheelBuddies(const [], StreakSortMode.favorites), isEmpty);
+    });
+
+    test('Profile\'s list with Favorites: the starred first, and everybody is there', () {
+      final sorted = sortStreaks(twenty, StreakSortMode.favorites);
+      expect(sorted, hasLength(20));
+      expect(ids(sorted), startsWith('b18 b15 b12 b9 b6 b3 b0 b19 b17'));
+    });
+
+    test('the longest current streak is on top, whatever the filter\'s order', () {
+      expect(ids(climbOrder(wheelBuddies(twenty, StreakSortMode.mostWorkouts))), 'b3 b2 b1 b0');
+    });
+
+    test('equal streaks keep the filter\'s order, also in a long list', () {
+      final equal = [for (var i = 0; i < 60; i++) streak('b$i', days: 5, workouts: i)];
+      expect(ids(climbOrder(wheelBuddies(equal, StreakSortMode.mostWorkouts))), 'b59 b58 b57 b56');
+      expect(ids(climbOrder(wheelBuddies(equal, StreakSortMode.highestCurrent))), 'b0 b1 b2 b3');
+    });
+
+    test('Custom: the saved order first, a team that is gone is skipped', () {
+      final list = [streak('a', days: 3), streak('b', days: 2), streak('c', days: 1)];
+      expect(ids(inCustomOrder(list, ['c', 'gone', 'a'])), 'c a b');
+      expect(ids(wheelBuddies(inCustomOrder(twenty, ['b7', 'b2']), StreakSortMode.custom)),
+          'b7 b2 b0 b1');
+    });
+
+    test('a star changes the streak\'s star and nothing else', () {
+      final before = streak('a', days: 3, workouts: 8);
+      expect(before.starred(true).isFavorite, isTrue);
+      expect(before.starred(true).starred(false).toSaved(), before.toSaved());
+    });
+  });
+
   group('the failure colour', () {
     test('is the muted coral', () {
       expect(kStreakSortFailColor, const Color(0xFFE5837A));
     });
 
-    test('differs from every sort colour, so a failure never looks like a selection', () {
-      for (final mode in StreakSortMode.values) {
-        expect(kStreakSortFailColor, isNot(mode.color), reason: mode.displayName);
-      }
-    });
   });
 }
