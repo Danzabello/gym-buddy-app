@@ -18,7 +18,11 @@ abstract final class SceneColors {
     Shadow(color: Color(0xFF050E0C), blurRadius: 12),
   ];
 
+  /// The skies by the phone's clock; only they change with the hour.
   static const nightSky = [Color(0xFF050E0C), Color(0xFF0B231E), Color(0xFF1C4A40)];
+  static const morningSky = [Color(0xFF0C2434), Color(0xFF1A4A5E), Color(0xFF4E8C86)];
+  static const afternoonSky = [Color(0xFF0A2A36), Color(0xFF155257), Color(0xFF6E9470)];
+  static const eveningSky = [Color(0xFF140F1C), Color(0xFF3A2434), Color(0xFF8C5238)];
   static const dawnSky = [
     Color(0xFF0A2422),
     Color(0xFF1B5247),

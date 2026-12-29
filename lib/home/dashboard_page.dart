@@ -2025,7 +2025,13 @@ class _DashboardPageState extends State<DashboardPage>
               builder: (_, dark, _) => PopScope(
                 canPop: !dark,
                 onPopInvokedWithResult: (popped, _) => popped ? null : _flight.finish(),
-                child: MountainScene(lights: _sceneLights(dark)),
+                child: ClockPart(
+                  tick: _minute,
+                  clock: widget.clock,
+                  select: SceneSky.at,
+                  builder: (_, now) =>
+                      MountainScene(lights: _sceneLights(dark), sky: SceneSky.at(now)),
+                ),
               ),
             ),
             SafeArea(

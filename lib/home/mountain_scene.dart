@@ -57,6 +57,26 @@ const _trees =
     'M396 452L400 463L398 463L402 472L390 472L394 463Z'
     'M409 436L417 460L414 460L422 479L396 479L404 460Z';
 
+/// The sky by the phone's clock, and how strong its stars are. When both are in,
+/// the dawn covers it, at any hour.
+enum SceneSky {
+  morning(SceneColors.morningSky, 0),
+  afternoon(SceneColors.afternoonSky, 0),
+  evening(SceneColors.eveningSky, .45),
+  night(SceneColors.nightSky, 1);
+
+  const SceneSky(this.colors, this.stars);
+  final List<Color> colors;
+  final double stars;
+
+  static SceneSky at(DateTime now) => switch (now.hour) {
+        < 6 || >= 21 => night,
+        < 12 => morning,
+        < 17 => afternoon,
+        _ => evening,
+      };
+}
+
 /// x, y, radius, opacity.
 const _stars = [
   (38.0, 150.0, 1.2, .7),
@@ -97,14 +117,15 @@ Path svgPath(String d) {
   return path;
 }
 
-/// Home's background: mountains at night, with the light of whoever has
-/// checked in today. Three fixed pictures (sky, far ridge, everything in front
+/// Home's background: mountains at night under the sky of the hour, with the
+/// light of whoever has checked in today. Three fixed pictures (sky, far ridge, everything in front
 /// of it), each painted once in its own RepaintBoundary, and between them the
 /// layers that fade. The fades change the paint's own alpha, never an Opacity.
 class MountainScene extends StatefulWidget {
-  const MountainScene({super.key, this.lights = kNoLights});
+  const MountainScene({super.key, this.lights = kNoLights, this.sky = SceneSky.night});
 
   final SceneLights lights;
+  final SceneSky sky;
 
   static const fade = Duration(milliseconds: 900);
 
@@ -149,8 +170,8 @@ class _MountainSceneState extends State<MountainScene> with SingleTickerProvider
           fit: StackFit.expand,
           children: [
             for (final painter in [
-              const _SkyPainter(),
-              BehindRidgePainter(_glow),
+              _SkyPainter(widget.sky),
+              BehindRidgePainter(_glow, widget.sky.stars),
               const _FarRidgePainter(),
               PeakLightPainter(_glow),
               const _FrontPainter(),
@@ -261,17 +282,27 @@ void _ringLight(Canvas canvas, Offset centre, double radius, Color? colour, doub
 const _sky = Rect.fromLTWH(0, 0, 412, 540);
 
 class _SkyPainter extends _ScenePainter {
-  const _SkyPainter();
+  const _SkyPainter(this.sky);
+  final SceneSky sky;
 
   @override
   void draw(Canvas canvas, double height) =>
-      canvas.drawRect(_sky, _down(_sky, SceneColors.nightSky, const [0, .55, 1]));
+      canvas.drawRect(_sky, _down(_sky, sky.colors, const [0, .55, 1]));
+
+  @override
+  bool shouldRepaint(_SkyPainter old) => old.sky != sky;
 }
 
 /// The dawn sky, the stars on it, and the glows that rise behind the ridge.
 @visibleForTesting
 class BehindRidgePainter extends _LightPainter {
-  const BehindRidgePainter(super.glow);
+  const BehindRidgePainter(super.glow, this.stars);
+
+  /// The sky's own; the dawn has them all.
+  final double stars;
+
+  @override
+  bool shouldRepaint(BehindRidgePainter old) => super.shouldRepaint(old) || old.stars != stars;
 
   @override
   void draw(Canvas canvas, double height) {
@@ -279,8 +310,10 @@ class BehindRidgePainter extends _LightPainter {
     if (g.both > 0) {
       canvas.drawRect(_sky, _down(_sky, SceneColors.dawnSky, const [0, .56, .84, 1], g.both));
     }
+    final strength = stars + (1 - stars) * g.both;
     for (final (x, y, r, opacity) in _stars) {
-      canvas.drawCircle(Offset(x, y), r, Paint()..color = SceneColors.cream.withValues(alpha: opacity));
+      canvas.drawCircle(
+          Offset(x, y), r, Paint()..color = SceneColors.cream.withValues(alpha: opacity * strength));
     }
     _ringLight(canvas, const Offset(142, 404), 250, g.meColor, g.me);
     _ringLight(canvas, const Offset(270, 404), 250, g.buddyColor, g.buddy);

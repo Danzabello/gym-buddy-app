@@ -53,9 +53,34 @@ void main() {
     expect(sceneLabel(meIn: false, buddyIn: false), 'You are not in yet.');
   });
 
+  test('the sky turns at 6, 12, 17 and 21 by the phone', () {
+    SceneSky at(int h, [int m = 0, int s = 0]) => SceneSky.at(DateTime(2026, 12, 29, h, m, s));
+    expect([for (var h = 0; h < 24; h++) at(h)], [
+      for (var i = 0; i < 6; i++) SceneSky.night,
+      for (var i = 0; i < 6; i++) SceneSky.morning,
+      for (var i = 0; i < 5; i++) SceneSky.afternoon,
+      for (var i = 0; i < 4; i++) SceneSky.evening,
+      for (var i = 0; i < 3; i++) SceneSky.night,
+    ]);
+    for (final h in [6, 12, 17, 21]) {
+      expect(at(h - 1, 59, 59), isNot(at(h)));
+    }
+  });
+
+  test('the skies are the ones in the spec', () {
+    final spec = File('dev/home_mountain_spec.md').readAsStringSync();
+    for (final sky in SceneSky.values) {
+      final [a, b, c] = [
+        for (final x in sky.colors) x.toARGB32().toRadixString(16).substring(2).toUpperCase(),
+      ];
+      expect(spec, contains('$a, $b at 55 %, $c'), reason: sky.name);
+    }
+    expect([for (final s in SceneSky.values) s.stars], [0, 0, .45, 1]);
+  });
+
   group('the scene alone', () {
     Future<void> pump(WidgetTester t, SceneLights lights,
-        {Size size = const Size(412, 915), bool still = false}) async {
+        {Size size = const Size(412, 915), bool still = false, SceneSky sky = SceneSky.night}) async {
       t.view.physicalSize = size;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
@@ -63,7 +88,7 @@ void main() {
         data: MediaQueryData(size: size, disableAnimations: still, textScaler: const TextScaler.linear(3)),
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: RepaintBoundary(key: const ValueKey('shot'), child: MountainScene(lights: lights)),
+          child: RepaintBoundary(key: const ValueKey('shot'), child: MountainScene(lights: lights, sky: sky)),
         ),
       ));
     }
@@ -112,6 +137,41 @@ void main() {
       expect(_glow(t).me, closeTo(before, .001));
       await t.pumpAndSettle();
       expect(_glow(t).me, 0);
+    });
+
+    testWidgets('each sky is drawn at once, and only the sky and its stars differ', (t) async {
+      final seen = <SceneSky, Color Function(int, int)>{};
+      for (final sky in SceneSky.values) {
+        await pump(t, kNoLights, sky: sky); // the scene stays, the sky changes
+        expect(t.binding.hasScheduledFrame, isFalse, reason: 'no fade');
+        seen[sky] = await pixels(t);
+      }
+      final night = seen[SceneSky.night]!;
+      seen.forEach((sky, px) {
+        expect(px(200, 0), isSameColorAs(sky.colors[0], threshold: .02));
+        expect(px(200, 297), isSameColorAs(sky.colors[1], threshold: .02)); // 55 % of 540
+        // The brightest star, over the sky next to it.
+        final (star, beside) = (px(318, 160), px(310, 160));
+        expect(star.r - beside.r, sky.stars == 0 ? closeTo(0, .01) : greaterThan(.1), reason: sky.name);
+        for (final (x, y) in [(70, 420), (346, 420), (200, 560), (200, 700), (200, 900)]) {
+          expect(px(x, y), night(x, y), reason: '${sky.name}: the mountains stay');
+        }
+      });
+      double star(SceneSky s) => seen[s]!(318, 160).r - seen[s]!(310, 160).r;
+      expect(star(SceneSky.evening), lessThan(star(SceneSky.night) * .6));
+    });
+
+    testWidgets('both in: the same dawn at any hour', (t) async {
+      late Color Function(int, int) first;
+      for (final sky in SceneSky.values) {
+        await pump(t, both, sky: sky, still: true);
+        final px = await pixels(t);
+        if (sky == SceneSky.values.first) first = px;
+        for (final (x, y) in [(200, 0), (318, 160), (38, 150), (200, 200), (200, 297), (206, 440)]) {
+          expect(px(x, y), first(x, y), reason: '${sky.name} $x,$y');
+        }
+      }
+      expect(first(200, 0), isSameColorAs(SceneColors.dawnSky[0], threshold: .02));
     });
 
     testWidgets('reduced motion: the end state at once', (t) async {

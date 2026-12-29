@@ -3,7 +3,7 @@
 The scene's sizes are dp on a 412 x 915 screen. The layout's are for 376 x 835, what the owner's Pixel 7a gives apps (29 Dec 2026). Space moves in steps of 8. Side margin 24.
 Text sizes: 80, 24, 16, 12 only. Font: the app's own.
 
-## Colours (fixed, the scene is always night)
+## Colours (fixed; the scene is always night, only its sky follows the clock)
 cream F8E7C9 (main text) | soft text D6E5DC | faint text 9DB5A9 | dark text on buttons 111827
 sheet 113229 | disc 245A41 to 163828 | nameplate 12392E | faint line: cream at 24 %
 glass card: 103026 at 52 %, 1 dp border cream at 16 %, radius 24, blur 18
@@ -14,8 +14,12 @@ Text on the bare scene has a dark halo, 050E0C: twice at blur 4, once at 8, once
 Ring halves: my half on the left in my own ring colour, buddy on the right in theirs. Not in yet: cream at 24 %.
 
 ## Scene (behind everything, viewBox 412 x 915, stretched to fill the width)
-Sky, top 540: gradient 050E0C, 0B231E at 55 %, 1C4A40.
-Dawn sky (only when both are in): 0A2422, 1B5247 at 56 %, 8FB58A at 84 %, FBE3A6.
+Sky, top 540, by the phone's own clock (approved 29 Dec 2026). It switches at once, without a fade: within a minute while Home is open, straight away on a return to the app. Nothing loads for it.
+- morning 06:00 to 11:59: gradient 0C2434, 1A4A5E at 55 %, 4E8C86, no stars
+- afternoon 12:00 to 16:59: gradient 0A2A36, 155257 at 55 %, 6E9470, no stars
+- evening 17:00 to 20:59: gradient 140F1C, 3A2434 at 55 %, 8C5238, each star at 45 % of its own strength
+- night 21:00 to 05:59: gradient 050E0C, 0B231E at 55 %, 1C4A40, all stars
+Dawn sky (only when both are in, instead of the sky above, the same at any hour and with all stars): 0A2422, 1B5247 at 56 %, 8FB58A at 84 %, FBE3A6.
 Stars (cream, x y r opacity): 38 150 1.2 .7 | 318 160 1.4 .8 | 366 214 1 .6 | 270 206 1 .5 | 246 142 1 .5 | 390 148 1 .5 | 342 284 1.2 .6 | 296 250 1 .4 | 20 300 1.1 .5
 Far ridge, 1B5044: M0 438L34 410L70 366L104 408L134 432L176 468L206 480L240 462L282 424L316 396L346 346L380 394L412 420V640H0Z
 Snow, cream at 75 %: M70 366L56 383L66 390L73 384L82 392L87 387Z and M346 346L333 368L343 376L351 368L361 378L364 371Z

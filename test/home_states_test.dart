@@ -479,6 +479,53 @@ void main() {
     });
   });
 
+  group('the sky', () {
+    SceneSky sky(WidgetTester t) => t.widget<MountainScene>(find.byType(MountainScene)).sky;
+    DateTime at(int hour, [int minute = 0]) {
+      final day = DateTime.now();
+      return DateTime(day.year, day.month, day.day, hour, minute);
+    }
+
+    const turns = [
+      (6, SceneSky.night, SceneSky.morning),
+      (12, SceneSky.morning, SceneSky.afternoon),
+      (17, SceneSky.afternoon, SceneSky.evening),
+      (21, SceneSky.evening, SceneSky.night),
+    ];
+    for (final (hour, before, after) in turns) {
+      testWidgets('$hour:00 passes while Home is open: ${after.name}, and nothing loads', (t) async {
+        now = at(hour - 1, 58);
+        await open(t);
+        expect(sky(t), before);
+        FakeSupabaseInstance.calls.clear();
+        now = at(hour - 1, 59);
+        await t.pump(const Duration(minutes: 1));
+        expect(sky(t), before);
+        now = at(hour);
+        await t.pump(const Duration(minutes: 1));
+        expect(sky(t), after);
+        expect(FakeSupabaseInstance.targets, isEmpty);
+        expect(skeleton, findsNothing);
+        await close(t);
+      });
+
+      testWidgets('back in the app after $hour:00: ${after.name} at once', (t) async {
+        lifecycle(t, [AppLifecycleState.resumed]);
+        now = at(hour - 1, 59);
+        await open(t);
+        expect(sky(t), before);
+        FakeSupabaseInstance.calls.clear();
+        lifecycle(t, away);
+        now = at(hour);
+        lifecycle(t, back);
+        await t.pump();
+        expect(sky(t), after);
+        expect(FakeSupabaseInstance.targets, isNot(contains('get_user_streaks')));
+        await close(t);
+      });
+    }
+  });
+
   testWidgets('a screen reader goes from top to bottom', (t) async {
     teams = [
       _team('sam', inToday: ['sam']),
@@ -659,59 +706,62 @@ void main() {
   }
 
   for (final palette in _skins) {
-    testWidgets('${palette.name}: all text can be read, in every light', (t) async {
-      for (final pill in [false, true]) {
-        await updates(t, some: pill);
-        await close(t);
-        for (final size in const [Size(376, 835), Size(360, 640)]) {
-          for (final (i, who) in const [<String>[], [_me], ['buddy'], [_me, 'buddy']].indexed) {
-            if (pill && i < 3) continue; // the brightest light is enough
-            for (final coachOnly in [false, true]) {
-              List<String> inToday(String buddy) => [for (final id in who) id == 'buddy' ? buddy : id];
-              meIn = who.contains(_me);
-              onBreak = {if (i == 2) _me};
-              teams = [
-                if (!coachOnly) _team('sam', inToday: inToday('sam')),
-                _team(_coach, streak: 9, inToday: inToday(_coach)),
-              ];
-              workouts = [
-                if (coachOnly) invite,
-              ];
-              await open(t, size: size, palette: palette, tenths: 25);
-              Future<void> check(String where) async {
-                final all = await contrasts(t);
-                expect(all.length, greaterThan(6));
-                all.forEach((text, ratio) => expect(ratio, greaterThan(text.startsWith('icon') ? 3 : 4.5),
-                    reason: '"$text", $size, $who, pill $pill, $where'));
-              }
+    for (final (hour, sky) in const [(9, 'morning'), (14, 'afternoon'), (18, 'evening'), (22, 'night')]) {
+      testWidgets('${palette.name}, $sky: all text can be read, in every light', (t) async {
+        final day = DateTime.now();
+        now = DateTime(day.year, day.month, day.day, hour);
+        for (final pill in [false, true]) {
+          await updates(t, some: pill);
+          await close(t);
+          for (final size in const [Size(376, 835), Size(360, 640)]) {
+            for (final (i, who) in const [<String>[], [_me], ['buddy'], [_me, 'buddy']].indexed) {
+              for (final coachOnly in [false, true]) {
+                List<String> inToday(String buddy) => [for (final id in who) id == 'buddy' ? buddy : id];
+                meIn = who.contains(_me);
+                onBreak = {if (i == 2) _me};
+                teams = [
+                  if (!coachOnly) _team('sam', inToday: inToday('sam')),
+                  _team(_coach, streak: 9, inToday: inToday(_coach)),
+                ];
+                workouts = [
+                  if (coachOnly) invite,
+                ];
+                await open(t, size: size, palette: palette, tenths: 25);
+                Future<void> check(String where) async {
+                  final all = await contrasts(t);
+                  expect(all.length, greaterThan(6));
+                  all.forEach((text, ratio) => expect(ratio, greaterThan(text.startsWith('icon') ? 3 : 4.5),
+                      reason: '"$text", $size, $who, pill $pill, $where'));
+                }
 
-              await check('coach only $coachOnly');
-              if (coachOnly) {
-                t.widget<BuddyWheel>(find.byType(BuddyWheel)).controller.jumpToPage(10081);
-                await settle(t, 14);
-                await check('Add a buddy');
+                await check('coach only $coachOnly');
+                if (coachOnly) {
+                  t.widget<BuddyWheel>(find.byType(BuddyWheel)).controller.jumpToPage(10081);
+                  await settle(t, 14);
+                  await check('Add a buddy');
+                }
+                final page = t
+                    .stateList<ScrollableState>(find.byType(Scrollable))
+                    .firstWhere((s) => s.position.axis == Axis.vertical)
+                    .position;
+                if (page.maxScrollExtent > 0) {
+                  page.jumpTo(page.maxScrollExtent);
+                  await t.pump();
+                  await check('scrolled');
+                }
+                await close(t);
               }
-              final page = t
-                  .stateList<ScrollableState>(find.byType(Scrollable))
-                  .firstWhere((s) => s.position.axis == Axis.vertical)
-                  .position;
-              if (page.maxScrollExtent > 0) {
-                page.jumpTo(page.maxScrollExtent);
-                await t.pump();
-                await check('scrolled');
-              }
-              await close(t);
             }
           }
         }
-      }
-      await updates(t, some: false);
-      await close(t);
-      teams = [];
-      await open(t, palette: palette);
-      (await contrasts(t)).forEach((text, ratio) => expect(ratio, greaterThan(4.5), reason: text));
-      await close(t);
-    }, timeout: const Timeout(Duration(minutes: 3)));
+        await updates(t, some: false);
+        await close(t);
+        teams = [];
+        await open(t, palette: palette);
+        (await contrasts(t)).forEach((text, ratio) => expect(ratio, greaterThan(4.5), reason: text));
+        await close(t);
+      }, timeout: const Timeout(Duration(minutes: 3)));
+    }
 
     testWidgets('${palette.name}: the update card, the live banner and the celebration lie on top', (t) async {
       LiveEventToast.dashboardTabActive = true;
