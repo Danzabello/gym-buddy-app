@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'scene_colors.dart';
 
 /// Who of the pair on screen is in today: each one's ring colour, or null
-/// while they are not. [label] is what a screen reader says.
+/// while they are not. [label] is what a screen reader says, before the number.
 typedef SceneLights = ({Color? me, Color? buddy, String? label});
 
 const SceneLights kNoLights = (me: null, buddy: null, label: null);
@@ -144,24 +144,20 @@ class _MountainSceneState extends State<MountainScene> with SingleTickerProvider
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        container: true,
-        label: widget.lights.label,
-        child: IgnorePointer(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              for (final painter in [
-                const _SkyPainter(),
-                BehindRidgePainter(_glow),
-                const _FarRidgePainter(),
-                PeakLightPainter(_glow),
-                const _FrontPainter(),
-                LowLightPainter(_glow),
-              ])
-                RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: painter)),
-            ],
-          ),
+  Widget build(BuildContext context) => IgnorePointer(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final painter in [
+              const _SkyPainter(),
+              BehindRidgePainter(_glow),
+              const _FarRidgePainter(),
+              PeakLightPainter(_glow),
+              const _FrontPainter(),
+              LowLightPainter(_glow),
+            ])
+              RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: painter)),
+          ],
         ),
       );
 }

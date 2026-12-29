@@ -169,7 +169,7 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage>
-    with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin {
   /// Kept alive across tab switches: the dashboard loads once and refreshes
   /// only on the triggers in [_onTabShown] and its callers.
   @override
@@ -182,6 +182,7 @@ class _DashboardPageState extends State<DashboardPage>
   final BreakDayService _breakDayService = BreakDayService();
   final _once = RunOnce();
   final _boxOnce = RunOnce(); // the workout box's actions
+  final _starOnce = RunOnce(); // held until the reload after it: blocks nothing else
   /// A favourite tapped but not yet reloaded, by streak id.
   final Map<String, bool> _favOverrides = {};
   Map<String, String> _nicknames = {};
@@ -281,10 +282,6 @@ class _DashboardPageState extends State<DashboardPage>
   int _currentCarouselIndex = 0;
   late PageController _carouselController;
 
-  late AnimationController _carouselEntranceController;
-  late Animation<double> _carouselEntranceAnimation;
-  bool _hasAnimatedEntrance = false;
-
   List<String> _customStreakOrder = [];
 
   /// The saved Custom order, also while another filter is on: the filter sheet
@@ -356,17 +353,6 @@ class _DashboardPageState extends State<DashboardPage>
     _subscribeToCheckIns();
     _loadLiveCheckinBannerSetting();
 
-    // ✅ ENTRANCE ANIMATION SETUP
-    _carouselEntranceController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    
-    _carouselEntranceAnimation = CurvedAnimation(
-      parent: _carouselEntranceController,
-      curve: Curves.easeOutBack,
-    );
-    
     _initializeHomePage();
     // The saved header was claimed by the shell before it built the motion.
     _seeded = widget.headerSeeded;
@@ -380,6 +366,7 @@ class _DashboardPageState extends State<DashboardPage>
         CoachTipRotation.session.onHidden();
       },
       onResume: () {
+        _clearYesterday();
         // More than 5 minutes away: stale, refetched now if the tab is
         // showing, else on its next show. A shorter trip refetches nothing.
         final hiddenAt = _hiddenAt;
@@ -603,10 +590,51 @@ class _DashboardPageState extends State<DashboardPage>
   /// "today" state is out of date. Run by the minute tick; it loads nothing
   /// on the same day, and a hidden tab waits for its next show.
   void _refreshIfNewDay() {
+    _clearYesterday();
     final loaded = _lastLoaded;
     if (loaded != null && dayChanged(loaded, DateTime.now(), zone: _myZone)) {
       _refreshIfStale();
     }
+  }
+
+  /// Once somebody's day has changed, that they were in or on a break is
+  /// yesterday's: off the screen at once, also when no load gets through. Each
+  /// person by their own midnight; my workout goes with mine.
+  void _clearYesterday() {
+    final shownAt = _todayShownAt;
+    if (!mounted || shownAt == null) return;
+    final now = widget.clock();
+    bool over(String? userId, [DateTime? at]) => dayChanged(
+        at != null && at.isAfter(shownAt) ? at : shownAt, now,
+        zone: _buddyTimezones.containsKey(userId) ? _zoneOf(userId!) : _myZone);
+    final mine = over(null);
+    final today = localDateString(now);
+    bool wasIn(CheckInStatus c) => over(c.userId, c.checkInTime);
+    final streaks = [
+      for (final s in _allStreaks)
+        !s.todayCheckIns.any(wasIn)
+            ? s
+            : TeamStreak.fromSaved({
+                ...s.toSaved(),
+                'today_check_ins': [
+                  for (final c in s.todayCheckIns)
+                    if (!wasIn(c)) c.toSaved(),
+                ],
+              }),
+    ];
+    final onBreak = {
+      for (final e in _buddyOnBreakToday.entries) e.key: e.value && !over(e.key),
+    };
+    if (!mine && listEquals(streaks, _allStreaks) && mapEquals(onBreak, _buddyOnBreakToday)) return;
+    setState(() {
+      _allStreaks = streaks;
+      _buddyOnBreakToday = onBreak;
+      if (!mine) return;
+      _hasCheckedInToday = _myCheckInDates.contains(today);
+      _isOnBreakToday = _myBreakDates.contains(today);
+      _todaysWorkouts = [];
+      _workoutsLoaded = false;
+    });
   }
 
   void _onRouteCover(AnimationStatus status) {
@@ -654,10 +682,10 @@ class _DashboardPageState extends State<DashboardPage>
   void dispose() {
     _once.dispose();
     _boxOnce.dispose();
+    _starOnce.dispose();
     _changes.dispose();
     _flight.dispose();
     _carouselController.dispose();
-    _carouselEntranceController.dispose();
     EconomySync.instance.numbers.removeListener(_onEconomyChanged);
     HeaderHold.instance.removeListener(_onHeaderHold);
     shownTab.removeListener(_onShownTab);
@@ -851,7 +879,12 @@ class _DashboardPageState extends State<DashboardPage>
 
   /// [height] is the room between the header and the nav bar.
   Widget _buildDashboardBody(double height) {
-    if (_allStreaks.isEmpty) return _buildNoStreaksCard();
+    if (_allStreaks.isEmpty) {
+      return HomeLoadFailed(onRetry: () {
+        _loadStreakData();
+        _loadHeaderData();
+      });
+    }
     final items = _wheelItems();
 
     // ✅ Debug output
@@ -863,17 +896,20 @@ class _DashboardPageState extends State<DashboardPage>
     debugLog('  Current index: $_currentCarouselIndex');
 
     final focused = _focusedOf(items);
-    final ring = ringLayout(
-      MediaQuery.sizeOf(context).width,
-      height - StreakNumber.height - WeekCalendar.height - 16 - 56 - 16 - CheckInButton.height - 7,
-    );
+    final ring = homeRing(MediaQuery.sizeOf(context).width, height);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FadeTransition(
-          opacity: _flight.words,
-          child: StreakNumber(streak: focused is TeamStreak ? focused.currentStreak : null),
+        // What the scene's light shows, read out before the number.
+        Semantics(
+          container: true,
+          explicitChildNodes: true,
+          label: _sceneLights(false).label,
+          child: FadeTransition(
+            opacity: _flight.words,
+            child: StreakNumber(streak: focused is TeamStreak ? focused.currentStreak : null),
+          ),
         ),
         SizedBox(height: ring.above - BuddyWheel.over),
         _buildBuddyWheel(items, ring.size),
@@ -974,7 +1010,7 @@ class _DashboardPageState extends State<DashboardPage>
           faces: [
             for (final streak in wheelBuddies(_allStreaks, _streakSortMode)) _faceOf(streak),
           ],
-          onTap: _allStreaks.isEmpty ? null : () => _once.run(_showClimb),
+          onTap: _isLoading || _allStreaks.isEmpty ? null : () => _once.run(_showClimb),
         ),
         ValueListenableBuilder<bool?>(
           valueListenable: NotificationService.osPermission,
@@ -1025,9 +1061,7 @@ class _DashboardPageState extends State<DashboardPage>
         ),
       ],
     );
-    // A light skin's level text is dark, and here it lies on the night scene.
-    final page = context.watch<AccentThemeProvider>().palette.background;
-    if (ThemeData.estimateBrightnessForColor(page) == Brightness.dark) return header;
+    // The level text lies on the night scene here, not on the skin's page.
     return Theme(
       data: Theme.of(context).copyWith(extensions: [
         c.copyWith(inkMuted: SceneColors.softText, warn: nightColors.warn),
@@ -1072,19 +1106,7 @@ class _DashboardPageState extends State<DashboardPage>
     return Theme(
       // The star and the AI tag lie on the night scene, on every skin.
       data: Theme.of(context).copyWith(extensions: [nightColors]),
-      child: _reduceMotion
-          ? wheel
-          : AnimatedBuilder(
-              animation: _carouselEntranceAnimation,
-              builder: (context, child) => Transform.translate(
-                offset: Offset(0, (1 - _carouselEntranceAnimation.value) * 100),
-                child: Opacity(
-                  opacity: _carouselEntranceAnimation.value.clamp(0.0, 1.0),
-                  child: child,
-                ),
-              ),
-              child: wheel,
-            ),
+      child: wheel,
     );
   }
 
@@ -1175,9 +1197,10 @@ class _DashboardPageState extends State<DashboardPage>
 
   Widget _starBadge(TeamStreak streak) => _FavStarBadge(
         key: ValueKey('fav_star_${streak.id}'),
+        name: _getDisplayName(streak),
         on: _isStarred(streak),
         gradOn: _grad(AppColors.of(context).warn),
-        onTap: () => _once.run(() => _toggleFavorite(streak)),
+        onTap: () => _starOnce.run(() => _toggleFavorite(streak)),
       );
 
   /// The other member of a two-person team, or null if the viewer is the only
@@ -1264,6 +1287,12 @@ class _DashboardPageState extends State<DashboardPage>
     _isBreakDialogOpen = true;
     try {
       await _showTakeBreakDialogBody();
+    } on ParallelWaitError catch (e, st) {
+      // What it has to know first could not be read.
+      reportNonFatal(e, st, 'break_day_checks');
+      if (mounted) {
+        showStatusToast(context, StatusKind.warn, "Couldn't load. Check your internet and try again.");
+      }
     } finally {
       _isBreakDialogOpen = false;
     }
@@ -1362,7 +1391,7 @@ class _DashboardPageState extends State<DashboardPage>
   void _markCheckedIn() => setState(() {
         _hasCheckedInToday = true;
         _myCheckInDates = {..._myCheckInDates, localTodayString()};
-        _todayShownAt = DateTime.now();
+        _todayShownAt = widget.clock();
       });
 
   /// The one refresh of a home check-in: no skeleton, and the wheel stays on
@@ -1586,7 +1615,7 @@ class _DashboardPageState extends State<DashboardPage>
 
     // A failed "today" part keeps what is shown only while that is still
     // today's; across midnight it falls back to empty, as before.
-    final now = DateTime.now();
+    final now = widget.clock();
     final shownAt = _todayShownAt;
     final keepToday = shownAt != null && !dayChanged(shownAt, now, zone: _myZone);
     T today<T>(T? answer, T shown, T empty) => answer ?? (keepToday ? shown : empty);
@@ -1621,15 +1650,6 @@ class _DashboardPageState extends State<DashboardPage>
     });
   
     _keepFocusOn(focused?.teamId);
-  
-    if (!_hasAnimatedEntrance && _allStreaks.isNotEmpty) {
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted) {
-          _carouselEntranceController.forward();
-          _hasAnimatedEntrance = true;
-        }
-      });
-    }
   
     // ── STEP 5: Save what the server answered ───────────────
     // Over the same-day entry already saved, so a failed part keeps its
@@ -1732,18 +1752,10 @@ class _DashboardPageState extends State<DashboardPage>
       _todaysWorkouts = saved.workouts ?? _todaysWorkouts;
       _workoutsLoaded = saved.workouts != null || _workoutsLoaded;
       _customStreakOrder = saved.customOrder ?? _customStreakOrder;
-      _todayShownAt = DateTime.now(); // read with sameDay: today's
+      _todayShownAt = widget.clock(); // read with sameDay: today's
       _isLoading = false;
     });
     _currentCarouselIndex = 0;
-    if (!_hasAnimatedEntrance) {
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted) {
-          _carouselEntranceController.forward();
-          _hasAnimatedEntrance = true;
-        }
-      });
-    }
   }
 
   Future<void> _checkWeeklyPlan() => runWeeklyPlanCheck(
@@ -2016,27 +2028,27 @@ class _DashboardPageState extends State<DashboardPage>
                 child: MountainScene(lights: _sceneLights(dark)),
               ),
             ),
-            _isLoading
-              ? _buildLoadingSkeleton()
-              : SafeArea(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildDashboardHeader(),
-                      const NoticeHomeCard(),
-                      // The safe area ends at the nav bar (the shell's
-                      // extendBody), so this is all the room there is.
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, box) => SingleChildScrollView(
-                            physics: const ClampingScrollPhysics(),
-                            child: _buildDashboardBody(box.maxHeight),
-                          ),
-                        ),
+            SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildDashboardHeader(),
+                  if (!_isLoading) const NoticeHomeCard(),
+                  // The safe area ends at the nav bar (the shell's
+                  // extendBody), so this is all the room there is.
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) => SingleChildScrollView(
+                        physics: const ClampingScrollPhysics(),
+                        child: _isLoading
+                            ? HomeSkeleton(height: box.maxHeight)
+                            : _buildDashboardBody(box.maxHeight),
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
+              ),
+            ),
           ]),
         ),
         if (_bannerBuddy != null)
@@ -2073,124 +2085,6 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  // No streaks card
-  Widget _buildNoStreaksCard() {
-    final c = AppColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 26),
-        padding: const EdgeInsets.all(36),
-        decoration: BoxDecoration(
-          color: c.claySurface,
-          borderRadius: BorderRadius.circular(26),
-          boxShadow: c.clayShadow(),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [c.claySurfaceLight, c.claySurface],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                boxShadow: c.clayShadow(),
-              ),
-              child: Icon(
-                Icons.local_fire_department_rounded,
-                size: 18,
-                color: c.readableForeground(c.claySurface),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'No active streaks yet',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-                color: c.readableForeground(c.claySurface),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Check in to start your streak!',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: c.inkMuted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSkeletonCard() {
-    final c = AppColors.of(context);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: c.claySurface,
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: c.clayShadow(),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Section label
-          const Center(child: SkeletonBox(width: 180, height: 12, radius: 6)),
-          const SizedBox(height: 24),
-          // Wheel: focused centre, two peeking
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              SkeletonBox.circle(size: 76),
-              SkeletonBox.circle(size: 108),
-              SkeletonBox.circle(size: 76),
-            ],
-          ),
-          const SizedBox(height: 26),
-          // Name + streak count
-          const Center(child: SkeletonBox(width: 120, height: 14, radius: 7)),
-          const SizedBox(height: 10),
-          const Center(child: SkeletonBox(width: 190, height: 30, radius: 8)),
-          const SizedBox(height: 22),
-          // CTA
-          const SkeletonBox(width: double.infinity, height: 58, radius: 19),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLoadingSkeleton() {
-    final c = AppColors.of(context);
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-            child: Row(
-              children: [
-                const SkeletonBox(width: 180, height: 26, radius: 8),
-                const Spacer(),
-                const SkeletonBox.circle(size: 44),
-                const SizedBox(width: 10),
-                const SkeletonBox.circle(size: 46),
-              ],
-            ),
-          ),
-          Container(height: 1, color: c.clayShadowLight),
-          const SizedBox(height: 34),
-          _buildSkeletonCard(),
-        ],
-      ),
-    );
-  }
-  
   Future<void> _showQuickCreateWorkoutDialog() {
     return ScheduleWorkoutSheet.show(
       context,
@@ -2370,11 +2264,13 @@ enum _StarMove { add, remove, fade }
 class _FavStarBadge extends StatefulWidget {
   const _FavStarBadge({
     super.key,
+    required this.name,
     required this.on,
     required this.gradOn,
     required this.onTap,
   });
 
+  final String name;
   final bool on;
   final List<Color> gradOn;
   final VoidCallback onTap;
@@ -2484,8 +2380,7 @@ class _FavStarBadgeState extends State<_FavStarBadge>
     return Semantics(
       container: true,
       button: true,
-      toggled: on,
-      label: 'Favourite',
+      label: '${on ? 'Unstar' : 'Star'} ${widget.name}',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,

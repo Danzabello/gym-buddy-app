@@ -296,7 +296,7 @@ void main() {
       expect(page(t).pixels, 0);
       // The faces at the sides: 64 across, 12 from the edges, on the ring's height.
       final left = t.getRect(labelled('Add a buddy'));
-      final right = t.getRect(labelled('Show Coach Max'));
+      final right = t.getRect(labelled('Show Coach Max, AI coach'));
       expect(left, rectMoreOrLessEquals(Rect.fromLTWH(12, ring(t).center.dy - 32, 64, 64)));
       expect(right, rectMoreOrLessEquals(Rect.fromLTWH(300, ring(t).center.dy - 32, 64, 64)));
       // The plate hangs 14 below the ring.
@@ -365,7 +365,7 @@ void main() {
       await goTo(t, 1);
       expect(badge, findsNothing);
       expect(find.byType(AiInlinePill), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp('Favourite')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^(Star|Unstar) ')), findsNothing);
       expect(t.widget<CheckInRing>(find.byType(CheckInRing)).segmentColors.first,
           SceneColors.coachMax);
       expect(find.text('9 day streak'), findsOneWidget);
@@ -383,7 +383,7 @@ void main() {
       expect(find.textContaining('day streak'), findsNothing);
       expect(plate(t).name, 'Add Buddy');
       expect(find.byType(CheckInRing), findsNothing);
-      expect(find.bySemanticsLabel(RegExp('Favourite')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^(Star|Unstar) ')), findsNothing);
       expect(find.text('Check In'), findsOneWidget);
       final middle = labelled('Add a buddy').evaluate().map((e) => e.size!.width);
       expect(middle, contains(200));
@@ -458,7 +458,7 @@ void main() {
 
     testWidgets('tapping: the star, the face, the buddy at the side', (t) async {
       await open(t);
-      final star = find.bySemanticsLabel('Favourite');
+      final star = find.bySemanticsLabel('Star Sam');
       expect(t.getSize(star), const Size(48, 48));
       // Its far corner lies past the wheel's page: it must still be the star.
       await t.tapAt(t.getRect(star).topRight + const Offset(-2, 2));
@@ -472,7 +472,7 @@ void main() {
       Navigator.of(t.element(find.byType(BuddyProfileSheet))).pop();
       await settle(t, 8);
 
-      await t.tap(find.bySemanticsLabel('Show Coach Max'));
+      await t.tap(find.bySemanticsLabel('Show Coach Max, AI coach'));
       await settle(t, 8);
       expect(plate(t).name, 'Coach Max');
       expect(find.text('9 day streak'), findsOneWidget);
@@ -538,7 +538,7 @@ void main() {
 
     testWidgets('reduced motion: there at once, no entrance and no ring drawing in', (t) async {
       await open(t, reduce: true);
-      await t.tap(find.bySemanticsLabel('Show Coach Max'));
+      await t.tap(find.bySemanticsLabel('Show Coach Max, AI coach'));
       await t.pump();
       await t.pump();
       expect(plate(t).name, 'Coach Max');

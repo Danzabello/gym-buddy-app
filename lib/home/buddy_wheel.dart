@@ -38,6 +38,9 @@ class WheelBuddy {
   final String? avatarId;
   final bool isCoachMax;
 
+  /// For a screen reader, which cannot see the AI tag.
+  String get spoken => isCoachMax ? '$name, AI coach' : name;
+
   /// Who is in, in which colour, clockwise from the top: the buddy's half on
   /// the right comes first, mine on the left last.
   final List<({Color color, bool checkedIn})> ring;
@@ -186,7 +189,7 @@ class BuddyWheel extends StatelessWidget {
       button: onTap != null,
       onTap: onTap,
       label: !focused
-          ? 'Show ${buddy.name}'
+          ? 'Show ${buddy.spoken}'
           : onTap == null
               ? buddy.name
               : 'Open ${buddy.name}, buddy profile',
@@ -274,7 +277,8 @@ class WheelFace extends StatelessWidget {
       );
 }
 
-/// "Add a buddy": a see-through circle with a dashed edge.
+/// "Add a buddy": a dashed circle, see-through in the middle. At the side it
+/// lies on the snow of the peaks, so there it is dark glass.
 class _FreePlace extends StatelessWidget {
   const _FreePlace({required this.size, required this.d, required this.onTap});
 
@@ -292,8 +296,13 @@ class _FreePlace extends StatelessWidget {
           onTap: onTap,
           child: CustomPaint(
             painter: const DashedCircle(),
-            child: SizedBox.square(
-              dimension: size,
+            child: Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: SceneColors.glass.withValues(alpha: 0.8 * d),
+              ),
               child: Icon(Icons.person_add_rounded,
                   size: lerpDouble(48, 24, d), color: SceneColors.cream),
             ),

@@ -97,8 +97,7 @@ class _StarListState extends State<StarList> {
       action: Semantics(
         container: true,
         button: true,
-        toggled: on,
-        label: 'Star ${buddy.name}',
+        label: '${on ? 'Unstar' : 'Star'} ${buddy.name}',
         onTap: () => _tap(buddy),
         excludeSemantics: true,
         child: GestureDetector(

@@ -1,20 +1,12 @@
-import 'dart:ui' show ImageFilter, PathMetric;
+import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
 
 import 'scene_colors.dart';
 
-/// The one switch between the two looks of [GlassCard]: real blur, or the same
-/// card without blur and a little more solid.
-///
-/// Off after the test of 29 Dec 2026 (Pixel 7a, 90 Hz, release build): while
-/// swiping buddies, three blurred cards put about 1.6 % of frames over budget
-/// against 0.9 % without. No difference while swiping tabs. Blur was measured
-/// inside a BackdropGroup around Home's body; it needs one again if turned on.
-const bool kGlassBlur = false;
-
 /// The card that lies on Home's mountain scene. Dark on every skin: what is on
-/// it takes [nightColors] or [SceneColors], never the skin's ink.
+/// it takes [nightColors] or [SceneColors], never the skin's ink. No blur behind
+/// it: on the Pixel 7a that missed more frames (test of 29 Dec 2026).
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
@@ -24,7 +16,6 @@ class GlassCard extends StatelessWidget {
     this.radius = const BorderRadius.all(Radius.circular(24)),
     this.edge = SceneColors.glassEdge,
     this.dashed = false,
-    this.blur = kGlassBlur,
   });
 
   final Widget child;
@@ -34,34 +25,22 @@ class GlassCard extends StatelessWidget {
   /// The rim's colour, and whether it is dashed.
   final Color edge;
   final bool dashed;
-  final bool blur;
 
   @override
-  Widget build(BuildContext context) {
-    final card = DecoratedBox(
-      decoration: BoxDecoration(
-        color: SceneColors.glass.withValues(alpha: blur ? 0.52 : 0.80),
-        borderRadius: radius,
-      ),
-      child: Padding(padding: padding, child: child),
-    );
-    return Padding(
-      padding: margin,
-      child: CustomPaint(
-        painter: GlassShadow(radius),
-        foregroundPainter: GlassEdge(radius, color: edge, dashed: dashed),
-        child: blur
-            ? ClipRRect(
-                borderRadius: radius,
-                child: BackdropFilter.grouped(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                  child: card,
-                ),
-              )
-            : card,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+        padding: margin,
+        child: CustomPaint(
+          painter: GlassShadow(radius),
+          foregroundPainter: GlassEdge(radius, color: edge, dashed: dashed),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: SceneColors.glass.withValues(alpha: 0.80),
+              borderRadius: radius,
+            ),
+            child: Padding(padding: padding, child: child),
+          ),
+        ),
+      );
 }
 
 /// 0 8 24. Only outside the card: a BoxShadow also fills the space under it,

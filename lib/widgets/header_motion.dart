@@ -525,14 +525,14 @@ class HeaderCoinCount extends StatelessWidget {
     super.key,
     required this.motion,
     required this.style,
-    required this.fallback,
+    this.fallback,
   });
 
   final HeaderMotion motion;
   final TextStyle style;
 
-  /// Shown until the motion has its first value.
-  final int fallback;
+  /// Shown until the motion has its first value; null is unknown, a dash.
+  final int? fallback;
 
   @override
   Widget build(BuildContext context) {
@@ -542,7 +542,7 @@ class HeaderCoinCount extends StatelessWidget {
         child: AnimatedBuilder(
           animation: motion,
           builder: (_, __) => Text(
-            '${motion.ready ? motion.coins : fallback}',
+            '${motion.ready ? motion.coins : fallback ?? '–'}',
             style: style.copyWith(fontFeatures: _tabular),
           ),
         ),

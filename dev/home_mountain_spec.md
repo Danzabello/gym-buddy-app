@@ -10,6 +10,7 @@ glass card: 103026 at 52 %, 1 dp border cream at 16 %, radius 24, blur 18
   used without blur, 103026 at 80 %: blur missed more frames on the Pixel 7a (decided by test, 29 Dec 2026)
   bright top edge: 1 px inset, white at 14 % | soft shadow: 0 8 24, black at 28 %, outside the card only (added 29 Dec 2026)
 Check In: gradient ED7130 to EA580C | Checked In: 10B981
+Text on the bare scene has a dark halo, 050E0C: twice at blur 4, once at 8, once at 12 (added 29 Dec 2026).
 Ring halves: my half on the left in my own ring colour, buddy on the right in theirs. Not in yet: cream at 24 %.
 
 ## Scene (behind everything, viewBox 412 x 915, stretched to fill the width)
@@ -43,8 +44,15 @@ The header's own box ends at 145 and the nav bar starts at 749 on that screen (m
 6. Check In at 678, 64 high, full width, radius 24, 24 bold. One of: "Check In" (orange), "Checked In" with a tick (green), "On a break" (glass, words only; a tap still starts a check-in, which ends the break). Never a second line, never a Nudge button.
 7. Nav bar as it is today.
 Update card (when it shows): a glass pill under the header at 145, 48 high, radius 16, "You have 2 more updates" and "View". The number moves down to 201 and the ring to 277, 160 across. The rest stays.
-"Add a buddy" in the middle: "Start a streak" (24 bold) and "Add a buddy and climb together." (16) instead of the number. The ring is a see-through circle with a 2 dp dashed cream border at 45 % and an add-person icon at 48, no halves and no star. Nameplate "Add Buddy". A tap goes to Buddies. An empty place at the side shows a small add-person icon.
+"Add a buddy" in the middle: "Start a streak" (24 bold) and "Add a buddy and climb together." (16) instead of the number. The ring is a see-through circle with a 2 dp dashed cream border at 45 % and an add-person icon at 48, no halves and no star. Nameplate "Add Buddy". A tap goes to Buddies. An empty place at the side shows a small add-person icon on dark glass (103026 at 80 %), because it lies on the snow; the one in the middle stays see-through (29 Dec 2026).
 Taller or wider screens: the ring is 53 % of the width (200 at 376), at most 224, and extra height goes above the calendar card. Shorter screens: the gaps round the ring shrink (12 to 4 above it, down to 24 below it), then the ring, down to 160, then the page scrolls.
+
+## Loading, no internet, a new day (approved 29 Dec 2026)
+Loading: the real header and, on the scene, each part's shape where the part will be. The number, the ring, the two faces at the side shimmer; the nameplate, calendar, two boxes and button are empty. A screen reader hears "Loading your streaks". The climb opens once the streaks are there. Reduced motion: no shimmer. No slide-up afterwards.
+Nothing loaded and nothing saved: a glass card, radius 24, 24 inside. "Couldn't load your streaks" (24 bold), "Check your internet and try again." (16), a cream button "Try again" (16 bold), 56 high, radius 20. Coins not known: "–".
+A new day: yesterday's check-ins, breaks and workout leave the screen at midnight, or when the app is opened again, also without internet. A buddy's check-in and break go at the buddy's own midnight. The workout box then says "Couldn't load" until it knows.
+Screen reader, from top to bottom: header, who is in, the number, the star ("Star Sam", or "Unstar Sam" when starred; the same in the star list), the ring, nameplate, calendar, the two boxes, the button.
+Coach Max is read out with "AI coach", also at the side and on the climb. "Take a break" without internet: "Couldn't load. Check your internet and try again."
 
 ## Calendar
 Row 1: next milestone name (16 bold) and "2 days to go" (12). On the right the pill "2 breaks left" with the shield; it opens the break sheet. Hidden once I am in or on a break.

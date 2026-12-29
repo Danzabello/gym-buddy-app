@@ -277,7 +277,7 @@ class _ClimbSheetState extends State<ClimbSheet> with SingleTickerProviderStateM
             button: true,
             label: buddy == null
                 ? emptyLabel
-                : '${buddy.name}, $days, ${isIn ? 'checked in' : 'not in yet'}',
+                : '${buddy.spoken}, $days, ${isIn ? 'checked in' : 'not in yet'}',
             onTap: () => tap(place),
             excludeSemantics: true,
             child: GestureDetector(

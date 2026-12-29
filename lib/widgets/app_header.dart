@@ -87,8 +87,8 @@ class HeaderCircleButton extends StatelessWidget {
         child: child ?? Icon(icon, color: headerInk(context), size: 22),
       ),
     );
-    // A disc under 44 px keeps its look but gets a 48 px square to tap.
-    final hit = size < 44
+    // A smaller disc keeps its look but gets a 48 px square to tap.
+    final hit = size < 48
         ? SizedBox.square(dimension: 48, child: Center(child: button))
         : button;
     return Semantics(
@@ -217,7 +217,7 @@ class _CoinsPill extends StatelessWidget {
       listenable: motion,
       builder: (context, child) => Semantics(
         button: true,
-        label: 'Coins ${motion.coinTarget}. Opens coin history',
+        label: '${motion.ready ? 'Coins ${motion.coinTarget}' : 'Coins, not loaded'}. Opens coin history',
         excludeSemantics: true,
         onTap: scope.onCoinsTap,
         child: child,
@@ -256,7 +256,6 @@ class _CoinsPill extends StatelessWidget {
                       const SizedBox(width: 7),
                       HeaderCoinCount(
                         motion: motion,
-                        fallback: 0,
                         style: TextStyle(
                           color: headerInk(context),
                           fontSize: 14,

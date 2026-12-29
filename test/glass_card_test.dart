@@ -7,7 +7,7 @@ import 'package:gym_buddy_app/home/glass_card.dart';
 import 'package:gym_buddy_app/home/scene_colors.dart';
 
 void main() {
-  Future<Color Function(int, int)> shot(WidgetTester t, {required bool blur}) async {
+  Future<Color Function(int, int)> shot(WidgetTester t) async {
     t.view.physicalSize = const Size(200, 200);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -25,7 +25,7 @@ void main() {
           ),
           child: SizedBox.square(
             dimension: 200,
-            child: GlassCard(margin: const EdgeInsets.all(50), blur: blur, child: const SizedBox.expand()),
+            child: GlassCard(margin: const EdgeInsets.all(50), child: const SizedBox.expand()),
           ),
         ),
       ),
@@ -43,22 +43,15 @@ void main() {
       Color.alphaBlend(SceneColors.glass.withValues(alpha: alpha), back);
   Matcher near(Color c) => isSameColorAs(c, threshold: .02);
 
-  testWidgets('without blur: 80 % solid, the edge behind it stays sharp', (t) async {
-    final px = await shot(t, blur: false);
+  testWidgets('80 % solid, the edge behind it stays sharp', (t) async {
+    final px = await shot(t);
     expect(find.byType(BackdropFilter), findsNothing);
     expect(px(100, 90), near(over(Colors.white, .8)));
     expect(px(100, 110), near(over(Colors.black, .8)));
   });
 
-  testWidgets('with blur: 52 %, the edge behind it is soft', (t) async {
-    final px = await shot(t, blur: true);
-    expect(find.byType(BackdropFilter), findsOneWidget);
-    expect(px(100, 95).r, lessThan(over(Colors.white, .52).r - .05));
-    expect(px(100, 105).r, greaterThan(over(Colors.black, .52).r + .05));
-  });
-
   testWidgets('a bright line inside the top, and the shadow only outside', (t) async {
-    final px = await shot(t, blur: false);
+    final px = await shot(t);
     final inside = px(100, 60);
     expect(px(100, 51).computeLuminance(), greaterThan(inside.computeLuminance())); // under the 1 px rim
     expect(px(100, 52), near(inside));

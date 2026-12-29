@@ -173,7 +173,10 @@ class _WeekCalendarState extends State<WeekCalendar> {
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [for (final date in weekOf(widget.today)) _day(context, date, today)],
+            children: [
+              // Flexible: under 346 dp seven times 38 does not fit.
+              for (final date in weekOf(widget.today)) Flexible(child: _day(context, date, today)),
+            ],
           ),
         ],
       ),

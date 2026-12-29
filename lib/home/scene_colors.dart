@@ -13,6 +13,8 @@ abstract final class SceneColors {
   /// Under text that lies on the bare scene, for when both lights are on.
   static const textHalo = [
     Shadow(color: Color(0xFF050E0C), blurRadius: 4),
+    Shadow(color: Color(0xFF050E0C), blurRadius: 4),
+    Shadow(color: Color(0xFF050E0C), blurRadius: 8),
     Shadow(color: Color(0xFF050E0C), blurRadius: 12),
   ];
 

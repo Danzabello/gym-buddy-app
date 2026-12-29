@@ -273,7 +273,7 @@ void main() {
       buddies = [_b('a', 9), _b('b', 7), _b('c', 5), _b('d', 3)];
       await open(t);
       expect(plate(t), 'a');
-      for (final (who, label) in [('c', 'c, 5 days'), ('Coach Max', 'Coach Max, 9 days'), ('b', 'b, 7 days')]) {
+      for (final (who, label) in [('c', 'c, 5 days'), ('Coach Max', 'Coach Max, AI coach, 9 days'), ('b', 'b, 7 days')]) {
         await openClimb(t);
         await t.tap(on(climb, label));
         await t.tap(on(climb, label), warnIfMissed: false); // before the next frame
@@ -337,7 +337,7 @@ void main() {
     for (final (who, id, label) in [
       ('b', 'b', 'b, 7 days'),
       ('a', 'a', 'a, 9 days'),
-      ('Coach Max', _coach, 'Coach Max, 9 days'),
+      ('Coach Max', _coach, 'Coach Max, AI coach, 9 days'),
     ]) {
       testWidgets('$who flies from the mountain into the ring, then the ring and the words come', (t) async {
         buddies = [_b('a', 9, isIn: true), _b('b', 7, isIn: true), _b('c', 5), _b('d', 3)];
@@ -601,7 +601,7 @@ void main() {
         .widget<Opacity>(find.ancestor(of: place, matching: find.byType(Opacity)).first)
         .opacity;
     List<double> pops(WidgetTester t) => [
-          for (final label in ['a, 9 days', 'b, 7 days', 'c, 5 days', 'd, 3 days', RegExp(r'Coach Max, \d')])
+          for (final label in ['a, 9 days', 'b, 7 days', 'c, 5 days', 'd, 3 days', RegExp(r'Coach Max, AI coach, \d')])
             pop(t, on(climb, label)),
         ];
     setUp(() => buddies = [_b('a', 9), _b('b', 7), _b('c', 5), _b('d', 3)]);
@@ -730,7 +730,7 @@ void main() {
       expect(pops(t)[1], inExclusiveRange(0, pops(t)[0]));
       expect(pops(t)[2], 0);
       await t.pump(const Duration(milliseconds: 170)); // 390: open, the last at 0
-      await t.tap(on(climb, RegExp(r'Coach Max, \d')), warnIfMissed: false);
+      await t.tap(on(climb, RegExp(r'Coach Max, AI coach, \d')), warnIfMissed: false);
       await t.pump(const Duration(milliseconds: 40)); // 430
       expect(flying, findsNothing, reason: 'not there yet, so no tap');
       expect(pops(t)[4], inExclusiveRange(0, .9));
@@ -864,7 +864,7 @@ void main() {
 
     // Coach Max in the ring: he always has art that breathes. Both are in.
     await openClimb(t);
-    await t.tap(on(climb, RegExp(r'Coach Max, \d')));
+    await t.tap(on(climb, RegExp(r'Coach Max, AI coach, \d')));
     await t.pump();
     await t.pump(const Duration(milliseconds: 750)); // landed; ring, words and light on their way
     expect(ticks(), isTrue);
@@ -920,7 +920,7 @@ void main() {
         // Nobody reaches into the next place, or off the sheet.
         final sheet = t.getRect(climb);
         final rows = [
-          for (final label in [RegExp('W+, 1000'), RegExp('Max.*, 365'), RegExp('W+, 14'), RegExp('Max.*, 1 day'), RegExp(r'Coach Max, \d')])
+          for (final label in [RegExp('W+, 1000'), RegExp('Max.*, 365'), RegExp('W+, 14'), RegExp('Max.*, 1 day'), RegExp(r'Coach Max, AI coach, \d')])
             t.getRect(on(climb, label)),
         ];
         for (final (i, row) in rows.indexed) {
@@ -1089,7 +1089,7 @@ void main() {
 
       final list = find.byType(StarList);
       expect([for (final b in t.widget<StarList>(list).buddies) b.name], ['f', 'e', 'd', 'c', 'b', 'a']);
-      bool starred(String id) => t.widget<Semantics>(on(list, 'Star $id')).properties.toggled!;
+      bool starred(String id) => on(list, 'Unstar $id').evaluate().isNotEmpty;
       expect(starred('a'), isTrue);
       expect(starred('f'), isFalse);
       expect(t.getSize(on(list, 'Star f')), const Size(48, 48));
@@ -1102,7 +1102,7 @@ void main() {
       expect(jsonDecode(post.body), {'team_id': 'tf', 'user_id': _me});
       expect(post.headers['Prefer'] ?? post.headers['prefer'], contains('resolution=ignore-duplicates'));
 
-      await tap(t, on(list, 'Star a'));
+      await tap(t, on(list, 'Unstar a'));
       expect(stars, {'tf'});
       final del = starCalls().last;
       expect(del.method, 'DELETE');
@@ -1134,7 +1134,7 @@ void main() {
       saveFails = true;
       final star = on(find.byType(StarList), 'Star a');
       await tap(t, star);
-      expect(t.widget<Semantics>(star).properties.toggled, isFalse);
+      expect(star, findsOneWidget); // not "Unstar a"
       expect(find.text("Couldn't save that star. Try again."), findsOneWidget);
       await tap(t, find.byTooltip('Back to the climb'));
       expect(names(t), ['Coach Max']);
@@ -1148,7 +1148,7 @@ void main() {
       await openClimb(t);
       await tap(t, on(climb, 'Star a buddy').first);
       starGate = Completer();
-      final star = on(find.byType(StarList), 'Star a');
+      final star = on(find.byType(StarList), RegExp(r'^(Star|Unstar) a$'));
       await tap(t, star);
       await tap(t, star);
       expect(starCalls(), hasLength(1));
@@ -1208,7 +1208,7 @@ void main() {
     expect(find.semantics.byLabel('Your climb'), findsOne);
     await openClimb(t);
     expect(find.semantics.byLabel('a, 9 days, checked in'), findsOne);
-    expect(find.semantics.byLabel('Coach Max, 9 days, not in yet'), findsOne);
+    expect(find.semantics.byLabel('Coach Max, AI coach, 9 days, not in yet'), findsOne);
     expect(find.semantics.byLabel('Add a buddy'), findsExactly(3));
     await tap(t, find.byTooltip('Choose who climbs'));
     expect(find.semantics.byLabel('Highest Streak. Longest streak right now. a'), findsOne);

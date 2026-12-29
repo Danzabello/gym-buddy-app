@@ -69,6 +69,7 @@ import 'home/climb_sheet.dart';
 import 'home/coach_box.dart';
 import 'home/face_flight.dart';
 import 'home/home_sheet.dart';
+import 'home/home_skeleton.dart';
 import 'home/mountain_scene.dart';
 import 'home/name_plate.dart';
 import 'home/scene_colors.dart';
