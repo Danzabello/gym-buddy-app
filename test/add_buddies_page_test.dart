@@ -1,0 +1,326 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_buddy_app/home/scene_colors.dart';
+import 'package:gym_buddy_app/pages/add_buddies_page.dart';
+import 'package:gym_buddy_app/theme/app_theme.dart';
+
+import 'support/fake_supabase_instance.dart';
+import 'support/roboto.dart';
+
+/// The look of Add buddies and its dialog (dev/buddies_mountain_spec.md). What
+/// it asks of the server is in add_buddies_flows_test.dart.
+const _orange = Color(0xFFEA580C);
+const _long = 'Alexandra Montgomery-Featherstonehaugh Jr';
+
+void main() {
+  setUpAll(() async {
+    await FakeSupabaseInstance.init('me');
+    await loadRoboto(); // real widths
+  });
+
+  var requests = 1, invited = 0;
+  var name = 'Sam';
+  var declineWorks = true;
+  setUp(() {
+    requests = 1;
+    invited = 0;
+    name = 'Sam';
+    declineWorks = true;
+    FakeSupabaseInstance.calls.clear();
+    FakeSupabaseInstance.reply = (req) {
+      final q = req.url.queryParameters;
+      switch (req.url.pathSegments.last) {
+        case 'friendships' when req.method == 'DELETE':
+          if (!declineWorks) throw Exception('offline');
+          requests--;
+          return null;
+        case 'friendships' when req.method == 'PATCH':
+          requests--;
+          return null;
+        case 'friendships' when req.method == 'GET':
+          if (q['id'] != null) return {'user_id': 'sam', 'friend_id': 'me'};
+          if (q['status'] != 'eq.pending') {
+            return [
+              {'status': 'pending', 'user_id': 'me'},
+            ];
+          }
+          return [
+            for (var i = 0; i < requests; i++)
+              {
+                'id': 'p$i',
+                'user_profiles': {'display_name': name},
+              },
+          ];
+        case 'user_profiles':
+          if (req.url.query.contains('nobody')) return [];
+          return [
+            {'id': 'kim', 'display_name': name, 'username': 'kim_lifts', 'fitness_level': 'advanced'},
+          ];
+        case 'create_buddy_team':
+          return {'team_id': 't', 'streak_id': null};
+        default:
+          return [];
+      }
+    };
+  });
+
+  Future<void> pump(WidgetTester t,
+      {Size size = const Size(376, 835),
+      double text = 1,
+      AccentPalette palette = AccentPalette.emeraldInk,
+      Future<void> Function()? onInvite}) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+      theme: AppTheme.fromAccent(palette),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(text)),
+        child: child!,
+      ),
+      home: const Scaffold(),
+    ));
+    final page = AddBuddiesPage(onInvite: onInvite ?? () async => invited++);
+    unawaited(t.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute<void>(builder: (_) => page)));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> search(WidgetTester t, String text) async {
+    await t.enterText(find.byType(TextField), text);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester t, Finder f) async {
+    await t.ensureVisible(f);
+    await t.pump();
+    await t.tap(f);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+  }
+
+  Finder button(String text) => find.ancestor(of: find.text(text), matching: find.byType(FilledButton));
+  Color? fill(WidgetTester t, String text) =>
+      t.widget<FilledButton>(button(text)).style!.backgroundColor!.resolve({});
+  Color? ink(WidgetTester t, String text) => t.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(text), matching: find.byType(RichText), matchRoot: true)).text.style!.color;
+  Finder card(String text) => find
+      .ancestor(
+          of: find.text(text),
+          matching: find.byWidgetPredicate((w) =>
+              w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).color == MidnightColors.card))
+      .first;
+
+  testWidgets('the page as in the mockup', (t) async {
+    await pump(t);
+    expect(t.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor, const Color(0xFF0C1322));
+    final title = t.renderObject<RenderParagraph>(find.text('Add buddies')).text.style!;
+    expect((title.fontSize, title.fontWeight, title.color), (24.0, FontWeight.w800, MidnightColors.text));
+    expect(t.getSize(find.byType(BackButton)).height, greaterThanOrEqualTo(48));
+
+    final field = t.getRect(find.byType(TextField));
+    expect((field.height, field.left, field.right), (56.0, 16.0, 360.0));
+    final look = t.widget<TextField>(find.byType(TextField)).decoration!;
+    expect(look.fillColor, const Color(0xFF1C2840));
+    expect((look.border! as OutlineInputBorder).borderRadius, BorderRadius.circular(28));
+    final icon = t.getRect(find.byIcon(Icons.search));
+    expect(icon.left - field.left, 20);
+    expect(t.getRect(find.text('Search by username...')).left - icon.right, closeTo(12, .5));
+
+    // The request.
+    expect(find.text('Wants to be your gym buddy'), findsOneWidget);
+    expect((fill(t, 'Accept'), ink(t, 'Accept')), (const Color(0xFF10B981), const Color(0xFF06281D)));
+    expect((fill(t, 'Decline'), ink(t, 'Decline')), (Colors.transparent, MidnightColors.text));
+    expect(t.widget<FilledButton>(button('Decline')).style!.side!.resolve({})!.color, MidnightColors.text);
+    final (accept, decline) = (t.getRect(button('Accept')), t.getRect(button('Decline')));
+    expect((accept.height, decline.height, accept.top), (48.0, 48.0, decline.top));
+    expect(accept.width, closeTo(decline.width, .1));
+    expect(accept.left - t.getRect(card('Accept')).left, 16);
+
+    // Who is not here yet: 24 under it.
+    expect(t.getRect(card('Not on Gym Buddy yet?')).top - (accept.bottom + 16), 24);
+    expect(find.text('Send them a link and build a streak together'), findsOneWidget);
+    final invite = t.getRect(button('Invite a buddy'));
+    expect((invite.height, invite.left, invite.right), (56.0, 32.0, 344.0));
+    expect(fill(t, 'Invite a buddy'), _orange);
+  });
+
+  testWidgets('the request count: an orange circle with dark text; none, no circle', (t) async {
+    requests = 3;
+    await pump(t);
+    final count = find.byKey(const ValueKey('requestCount'));
+    expect((t.widget<Container>(count).decoration! as ShapeDecoration).color, _orange);
+    expect(t.getSize(count), const Size(24, 24));
+    expect(ink(t, '3'), const Color(0xFF111827));
+    requests = 0;
+    await pump(t);
+    expect(count, findsNothing);
+  });
+
+  testWidgets('no requests: a card that says so, 24 above the invite', (t) async {
+    requests = 0;
+    await pump(t);
+    expect(find.text('No pending requests'), findsOneWidget);
+    expect(find.text('Search above to add a buddy'), findsOneWidget);
+    expect(t.getRect(card('Not on Gym Buddy yet?')).top - t.getRect(card('No pending requests')).bottom, 24);
+  });
+
+  testWidgets('after the last request the card says what you did', (t) async {
+    await pump(t);
+    await tap(t, find.text('Accept'));
+    expect(find.text('Sam is your buddy now'), findsOneWidget);
+    expect(find.text('No pending requests'), findsNothing);
+    await t.pump(const Duration(seconds: 6));
+
+    requests = 1;
+    await pump(t);
+    await tap(t, find.text('Decline'));
+    await tap(t, find.text('Decline').last);
+    expect(find.text('You declined the request from Sam'), findsOneWidget);
+  });
+
+  testWidgets('a decline that failed: the request stays, and nothing says it is declined', (t) async {
+    declineWorks = false;
+    await pump(t);
+    await tap(t, find.text('Decline'));
+    await tap(t, find.text('Decline').last);
+    await t.pumpAndSettle();
+    expect(find.text('Accept'), findsOneWidget);
+    expect(find.textContaining('You declined'), findsNothing);
+  });
+
+  testWidgets('results: name, username, level and a cream Add; asked, it says Requested and is done', (t) async {
+    name = 'Kim';
+    await pump(t);
+    await search(t, 'kim');
+    for (final text in ['Kim', '@kim_lifts', 'ADVANCED']) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(find.text('Buddy requests'), findsNothing);
+    expect(find.text('Not on Gym Buddy yet?'), findsNothing);
+    expect((fill(t, 'Add'), ink(t, 'Add')), (const Color(0xFFF8E7C9), const Color(0xFF111827)));
+    expect(t.getSize(button('Add')), const Size(96, 48));
+
+    await tap(t, find.text('Add')); // the server: already asked
+    final style = t.widget<FilledButton>(button('Requested'));
+    expect(style.onPressed, isNull);
+    expect(style.style!.backgroundColor!.resolve({WidgetState.disabled}), MidnightColors.text.withAlpha(0x24));
+    expect(ink(t, 'Requested'), MidnightColors.text);
+    final size = t.getSize(button('Requested'));
+    expect((size.height, size.width >= 96), (48.0, true));
+    await t.pump(const Duration(seconds: 6));
+
+    // Still so when they are found again.
+    await search(t, '');
+    await search(t, 'kim');
+    expect(find.text('Requested'), findsOneWidget);
+  });
+
+  testWidgets('nobody found: said so', (t) async {
+    await pump(t);
+    await search(t, 'nobody');
+    expect(find.text('No user found'), findsOneWidget);
+    expect(find.text('"nobody" doesn\'t exist'), findsOneWidget);
+    await t.tap(find.byTooltip('Clear search'));
+    await t.pumpAndSettle();
+    expect(find.text('Buddy requests'), findsOneWidget);
+  });
+
+  testWidgets('Invite a buddy shares once, however often it is tapped', (t) async {
+    final sharing = Completer<void>();
+    await pump(t, onInvite: () {
+      invited++;
+      return sharing.future;
+    });
+    await tap(t, find.text('Invite a buddy'));
+    await tap(t, find.text('Invite a buddy'));
+    expect(invited, 1);
+    sharing.complete();
+    await t.pump();
+    await tap(t, find.text('Invite a buddy'));
+    expect(invited, 2);
+  });
+
+  testWidgets('read out: who each button is about, the count, what is found', (t) async {
+    final sem = t.ensureSemantics();
+    await pump(t);
+    for (final label in ['Accept the request from Sam', 'Decline the request from Sam']) {
+      expect(t.getSemantics(find.bySemanticsLabel(label)), matchesSemantics(
+        label: label, isButton: true, hasEnabledState: true, isEnabled: true, isFocusable: true,
+        hasTapAction: true, hasFocusAction: true), reason: label);
+    }
+    expect(find.bySemanticsLabel('Buddy requests, 1 waiting'), findsOneWidget);
+    expect(find.bySemanticsLabel('Sam\nWants to be your gym buddy'), findsOneWidget);
+    await search(t, 'kim');
+    expect(find.bySemanticsLabel('Add Sam'), findsOneWidget);
+    await tap(t, find.text('Add'));
+    expect(find.bySemanticsLabel('Request sent to Sam'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    sem.dispose();
+  });
+
+  testWidgets('Signal Blue, a light skin: the page and the dialog are the same midnight', (t) async {
+    await pump(t, palette: AccentPalette.signalBlue);
+    // Every word is light on midnight, or dark on a light button.
+    void check(Set<String> dark) {
+      for (final p in t.renderObjectList<RenderParagraph>(find.byType(RichText))) {
+        final text = p.text.toPlainText();
+        if (!text.contains(RegExp('[A-Za-z]'))) continue; // icons, avatars, the count
+        final light = p.text.style!.color!.computeLuminance() > .3;
+        expect(light, !dark.contains(text), reason: text);
+      }
+    }
+
+    check({'Accept', 'Invite a buddy'});
+    expect(fill(t, 'Invite a buddy'), _orange);
+    await tap(t, find.text('Decline'));
+    expect(t.widget<AlertDialog>(find.byType(AlertDialog)).backgroundColor, MidnightColors.card);
+    final question = t.renderObject<RenderParagraph>(find.textContaining('Are you sure'));
+    expect(question.text.style!.color, MidnightColors.muted);
+    expect(ink(t, 'Decline request'), MidnightColors.text);
+    expect(ink(t, 'Cancel'), MidnightColors.text);
+  });
+
+  testWidgets('the dialog: Cancel and the answer are 48 high', (t) async {
+    await pump(t);
+    await tap(t, find.text('Decline'));
+    expect(t.getSize(button('Cancel')).height, 48);
+    expect(t.getSize(button('Decline').last).height, 48);
+    expect(t.widget<FilledButton>(button('Decline').last).style!.backgroundColor!.resolve({}), const Color(0xFFF87171));
+  });
+
+  for (final text in const [1.0, 2.0, 3.2]) {
+    testWidgets('360 x 640, text x$text, a long name: nothing overflows, every button is 48 high', (t) async {
+      name = _long;
+      requests = 2;
+      await pump(t, size: const Size(360, 640), text: text);
+      Future<void> check(String where) async {
+        expect(t.takeException(), isNull, reason: where);
+        for (final e in find.byType(FilledButton).evaluate()) {
+          expect(e.size!.height, greaterThanOrEqualTo(48), reason: where);
+        }
+      }
+
+      await check('requests');
+      await t.scrollUntilVisible(find.text('Invite a buddy'), 200, scrollable: find.byType(Scrollable).first);
+      await check('invite');
+      await t.scrollUntilVisible(find.text('Decline').first, -200, scrollable: find.byType(Scrollable).first);
+      await tap(t, find.text('Decline').first);
+      await check('dialog');
+      await tap(t, find.text('Cancel'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.byType(TextField), -200, scrollable: find.byType(Scrollable).first);
+      await search(t, 'kim');
+      await check('results');
+      await tap(t, find.text('Add'));
+      await check('requested');
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.byType(TextField), -200, scrollable: find.byType(Scrollable).first);
+      await search(t, 'nobody');
+      await check('nobody');
+    });
+  }
+}

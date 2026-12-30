@@ -1,0 +1,512 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../home/scene_colors.dart';
+import '../services/achievement_service.dart';
+import '../services/friend_service.dart';
+import '../theme/app_theme.dart';
+import '../utils/run_once.dart';
+import '../widgets/achievement_toast.dart';
+import '../widgets/midnight_dialog.dart';
+import '../widgets/status_toast.dart';
+import '../widgets/user_avatar.dart';
+
+/// Search for new people by username, answer requests, or invite somebody who
+/// is not here yet: behind the + of the Buddies header. Midnight on every skin
+/// (dev/buddies_mountain_spec.md); its toasts are the app's own.
+class AddBuddiesPage extends StatefulWidget {
+  const AddBuddiesPage({super.key, required this.onInvite});
+
+  /// Shares an invite link.
+  final Future<void> Function() onInvite;
+
+  @override
+  State<AddBuddiesPage> createState() => _AddBuddiesPageState();
+}
+
+class _AddBuddiesPageState extends State<AddBuddiesPage> {
+  final FriendService _friendService = FriendService();
+  final TextEditingController _searchController = TextEditingController();
+
+  List<Map<String, dynamic>> _pendingRequests = [];
+  List<Map<String, dynamic>> _searchResults = [];
+
+  /// Whom I asked while this page is open, or had already. The search does not
+  /// say, so anybody else still reads "Add".
+  final _requested = <String>{};
+
+  /// What came of the last accept or decline.
+  String? _answered;
+
+  bool _isLoading = true;
+  bool _isSearching = false;
+  String? _sendingRequestTo;
+  String? _processingRequestId;
+  final _once = RunOnce();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRequests();
+  }
+
+  @override
+  void dispose() {
+    _once.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadRequests() async {
+    final pending = await _friendService.getPendingRequests();
+    if (!mounted) return;
+    setState(() {
+      _pendingRequests = pending;
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _searchUsers(String query) async {
+    if (query.trim().isEmpty) {
+      setState(() {
+        _searchResults = [];
+        _isSearching = false;
+      });
+      return;
+    }
+    setState(() => _isSearching = true);
+    final results = await _friendService.searchUsers(query);
+    if (!mounted) return;
+    setState(() {
+      _searchResults = results;
+      _isSearching = false;
+    });
+  }
+
+  Future<void> _sendFriendRequest(String friendId, String displayName) async {
+    setState(() => _sendingRequestTo = friendId);
+    final result = await _friendService.sendFriendRequest(friendId);
+    if (!mounted) return;
+    setState(() {
+      _sendingRequestTo = null;
+      if (result == FriendRequestResult.sent || result == FriendRequestResult.requestPending) {
+        _requested.add(friendId);
+      }
+    });
+
+    switch (result) {
+      case FriendRequestResult.sent:
+        HapticFeedback.mediumImpact();
+        showClayToast(context, StatusKind.success, 'Buddy request sent.',
+            icon: Icons.check_circle);
+        _searchController.clear();
+        setState(() => _searchResults = []);
+        final results =
+            await AchievementService().checkConnectorAchievement();
+        if (mounted) AchievementToast.show(context, results);
+        break;
+      case FriendRequestResult.alreadyFriends:
+        showClayToast(context, StatusKind.neutral, "You're already buddies with $displayName");
+        break;
+      case FriendRequestResult.requestPending:
+        showClayToast(context, StatusKind.neutral, 'Request already sent — waiting on them');
+        break;
+      case FriendRequestResult.theyRequestedYou:
+        showClayToast(context, StatusKind.neutral, 'They already requested you — check your requests');
+        break;
+      case FriendRequestResult.notSignedIn:
+        showClayToast(context, StatusKind.neutral, 'Sign in again to add buddies');
+        break;
+      case FriendRequestResult.tooManyRequests:
+        showClayToast(context, StatusKind.neutral, 'Too many requests. Try again later.');
+        break;
+      case FriendRequestResult.error:
+        // Distinct from the informational cases above: this one means the
+        // request did not land and retrying is worthwhile.
+        showClayToast(
+            context, StatusKind.danger, 'Couldn\'t send request — try again');
+        break;
+    }
+  }
+
+  Future<void> _acceptRequest(String requestId, String name) async {
+    setState(() => _processingRequestId = requestId);
+    final success = await _friendService.acceptFriendRequest(requestId);
+    if (!mounted) return;
+    setState(() {
+      _processingRequestId = null;
+      if (success) _answered = '$name is your buddy now';
+    });
+
+    if (success) {
+      HapticFeedback.heavyImpact();
+      showClayToast(context, StatusKind.success, 'Buddy added.',
+          icon: Icons.celebration);
+      await _loadRequests();
+      final results =
+          await AchievementService().checkSocialAchievements();
+      if (mounted) AchievementToast.show(context, results);
+    }
+  }
+
+  Future<void> _declineRequest(String requestId, String name) async {
+    final confirmed = await confirmOnMidnight(
+      context,
+      title: 'Decline request',
+      question: 'Are you sure you want to decline this buddy request?',
+      confirm: 'Decline',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _processingRequestId = requestId);
+    final declined = await _friendService.declineFriendRequest(requestId);
+    if (!mounted) return;
+    setState(() {
+      _processingRequestId = null;
+      if (declined) _answered = 'You declined the request from $name';
+    });
+    _loadRequests();
+  }
+
+  @override
+  Widget build(BuildContext context) => Theme(
+        data: midnightTheme(context),
+        child: Builder(builder: _page),
+      );
+
+  Widget _page(BuildContext context) {
+    final searching = _searchController.text.trim().isNotEmpty;
+    return Scaffold(
+      backgroundColor: MidnightColors.page,
+      appBar: AppBar(
+        backgroundColor: MidnightColors.page,
+        foregroundColor: MidnightColors.text,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        titleSpacing: 0,
+        title: const Text(
+          'Add buddies',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: MidnightColors.text),
+        ),
+      ),
+      body: _isLoading
+          ? const Center(child: _Busy('Loading your buddy requests'))
+          : ListView(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
+              children: [
+                _searchField(),
+                const SizedBox(height: 24),
+                if (searching) ...[
+                  if (_isSearching)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: _Busy('Searching')),
+                    )
+                  else if (_searchResults.isNotEmpty)
+                    ..._searchResults.map(_searchResultCard)
+                  else
+                    _Note(
+                      title: 'No user found',
+                      lines: [
+                        '"${_searchController.text.trim()}" doesn\'t exist',
+                        'Search by exact username',
+                      ],
+                    ),
+                ] else ...[
+                  _requestsHeader(context),
+                  const SizedBox(height: 12),
+                  if (_pendingRequests.isEmpty)
+                    _Note(
+                      title: _answered ?? 'No pending requests',
+                      lines: const ['Search above to add a buddy'],
+                    )
+                  else
+                    ..._pendingRequests.map(_requestCard),
+                  // The cards before it end in a gap of 8.
+                  SizedBox(height: _pendingRequests.isEmpty ? 24 : 16),
+                  _inviteCard(context),
+                ],
+              ],
+            ),
+    );
+  }
+
+  /// 56 high, more only for large text.
+  Widget _searchField() {
+    const none = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(28)),
+      borderSide: BorderSide.none,
+      gapPadding: 0, // it would add to the 20 at the end
+    );
+    final empty = _searchController.text.isEmpty;
+    return Semantics(
+      // The hint is read out only while the field is empty.
+      label: empty ? null : 'Search by username',
+      child: TextField(
+        controller: _searchController,
+        cursorColor: MidnightColors.text,
+        style: const TextStyle(fontSize: 16, height: 24 / 16, color: MidnightColors.text),
+        decoration: InputDecoration(
+          hintText: 'Search by username...',
+          hintMaxLines: 1,
+          hintStyle: const TextStyle(
+              fontSize: 16, height: 24 / 16, color: MidnightColors.muted, overflow: TextOverflow.ellipsis),
+          filled: true,
+          fillColor: MidnightColors.card,
+          border: none,
+          enabledBorder: none,
+          focusedBorder: none,
+          isDense: true,
+          contentPadding: const EdgeInsets.fromLTRB(0, 16, 20, 16),
+          prefixIcon: const Padding(
+            // 12 to the text: Material adds 4 itself.
+            padding: EdgeInsets.only(left: 20, right: 8),
+            child: Icon(Icons.search, size: 24, color: MidnightColors.muted),
+          ),
+          prefixIconConstraints: const BoxConstraints(minHeight: 56),
+          suffixIcon: empty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(Icons.close, size: 20, color: MidnightColors.muted),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchResults = []);
+                  },
+                ),
+          suffixIconConstraints: const BoxConstraints.tightFor(width: 56, height: 56),
+        ),
+        onChanged: (v) {
+          setState(() {});
+          _searchUsers(v);
+        },
+      ),
+    );
+  }
+
+  Widget _requestsHeader(BuildContext context) {
+    final c = AppColors.of(context);
+    final n = _pendingRequests.length;
+    return Semantics(
+      container: true,
+      header: true,
+      label: n == 0 ? 'Buddy requests' : 'Buddy requests, $n waiting',
+      excludeSemantics: true,
+      child: Row(children: [
+        const Flexible(
+          child: Text(
+            'Buddy requests',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: MidnightColors.text),
+          ),
+        ),
+        if (n > 0) ...[
+          const SizedBox(width: 8),
+          Container(
+            key: const ValueKey('requestCount'),
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            padding: const EdgeInsets.all(4),
+            decoration: ShapeDecoration(color: c.streakOrange, shape: const StadiumBorder()),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                '$n',
+                style: const TextStyle(
+                    fontSize: 12, height: 16 / 12, fontWeight: FontWeight.w800, color: SceneColors.onButton),
+              ),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Widget _requestCard(Map<String, dynamic> request) {
+    final profile = request['user_profiles'];
+    final name = profile?['display_name'] as String? ?? 'Unknown';
+    // One line each beside the other, smaller when the text is very large.
+    Widget button(String text, String spoken, {Color? fill, required Color ink, required VoidCallback onTap}) =>
+        Expanded(
+          child: FilledButton(
+            style: midnightButton(fill: fill, ink: ink),
+            onPressed: onTap,
+            child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, semanticsLabel: spoken)),
+          ),
+        );
+    return _Card(
+      gap: 8,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _Person(avatarId: profile?['avatar_id'], name: name, lines: const ['Wants to be your gym buddy']),
+        const SizedBox(height: 16),
+        if (_processingRequestId == request['id'])
+          const SizedBox(height: 48, child: Center(child: _Busy('Answering the request')))
+        else
+          Row(children: [
+            button(
+              'Accept',
+              'Accept the request from $name',
+              fill: MidnightColors.accept,
+              ink: MidnightColors.onAccept,
+              onTap: () => _once.run(() => _acceptRequest(request['id'], name)),
+            ),
+            const SizedBox(width: 12),
+            button(
+              'Decline',
+              'Decline the request from $name',
+              ink: MidnightColors.text,
+              onTap: () => _once.run(() => _declineRequest(request['id'], name)),
+            ),
+          ]),
+      ]),
+    );
+  }
+
+  Widget _searchResultCard(Map<String, dynamic> user) {
+    final name = user['display_name'] as String?;
+    final asked = _requested.contains(user['id']);
+    final person = _Person(
+      avatarId: user['avatar_id'],
+      name: name ?? 'Unknown',
+      lines: [
+        '@${user['username'] ?? 'unknown'}',
+        user['fitness_level']?.toString().toUpperCase() ?? 'BEGINNER',
+      ],
+    );
+    final button = _sendingRequestTo == user['id']
+        ? const SizedBox(width: 96, height: 48, child: Center(child: _Busy('Sending the request')))
+        : FilledButton(
+            style: midnightButton(
+              fill: asked ? MidnightColors.line : MidnightColors.text,
+              ink: asked ? MidnightColors.text : SceneColors.onButton,
+            ),
+            onPressed: asked
+                ? null
+                : () => _once.run(() => _sendFriendRequest(user['id'], name ?? 'them')),
+            child: Text(
+              asked ? 'Requested' : 'Add',
+              semanticsLabel: asked ? 'Request sent to ${name ?? 'them'}' : 'Add ${name ?? 'them'}',
+            ),
+          );
+    // Large text: the button goes under the name, or no name would be left.
+    final large = MediaQuery.textScalerOf(context).scale(16) > 24;
+    return _Card(
+      gap: 8,
+      child: large
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [person, const SizedBox(height: 12), button],
+            )
+          : Row(children: [Expanded(child: person), const SizedBox(width: 12), button]),
+    );
+  }
+
+  Widget _inviteCard(BuildContext context) {
+    final c = AppColors.of(context);
+    return _Card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text(
+          'Not on Gym Buddy yet?',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: MidnightColors.text),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Send them a link and build a streak together',
+          style: TextStyle(fontSize: 14, color: MidnightColors.muted),
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: () => _once.run(widget.onInvite),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(56),
+            backgroundColor: c.streakOrange,
+            foregroundColor: SceneColors.onButton,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+            textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          child: const Text('Invite a buddy', textAlign: TextAlign.center),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.gap = 0});
+
+  final Widget child;
+  final double gap; // below it
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: EdgeInsets.only(bottom: gap),
+        padding: const EdgeInsets.all(16),
+        decoration:
+            const BoxDecoration(color: MidnightColors.card, borderRadius: BorderRadius.all(Radius.circular(20))),
+        child: child,
+      );
+}
+
+/// Avatar, name and what is said under it, read out as one.
+class _Person extends StatelessWidget {
+  const _Person({required this.avatarId, required this.name, required this.lines});
+
+  final String? avatarId;
+  final String name;
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+        child: Row(children: [
+          ExcludeSemantics(child: MediaQuery.withNoTextScaling(child: UserAvatar(avatarId: avatarId, size: 48))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                name,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: MidnightColors.text),
+              ),
+              for (final line in lines)
+                Text(line, style: const TextStyle(fontSize: 12, height: 16 / 12, color: MidnightColors.muted)),
+            ]),
+          ),
+        ]),
+      );
+}
+
+/// Nothing to list, said when it appears.
+class _Note extends StatelessWidget {
+  const _Note({required this.title, required this.lines});
+
+  final String title;
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) => _Card(
+        child: MergeSemantics(
+          child: Semantics(
+            liveRegion: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
+              Text(
+                title,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: MidnightColors.text),
+              ),
+              for (final line in lines)
+                Text(line, style: const TextStyle(fontSize: 14, color: MidnightColors.muted)),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _Busy extends StatelessWidget {
+  const _Busy(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: 24,
+        child: CircularProgressIndicator(strokeWidth: 2.5, color: MidnightColors.text, semanticsLabel: label),
+      );
+}

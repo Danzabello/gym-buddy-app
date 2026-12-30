@@ -89,12 +89,26 @@ Chosen while building, in the build that passed the phone check of 30 Dec 2026: 
 results puts the keyboard away.
 
 ## Other screens
-Add buddies: back + "Add buddies"; search field 56 high "Search by username..."; "Buddy requests" with
-count; request card with Accept and Decline (48 high); "Not on Gym Buddy yet?" card with an orange
-"Invite a buddy". Results: card with name, level and "Add" / "Requested".
+Add buddies (step 6, corrected with the owner on 30 Dec 2026): page 0C1322. Back + "Add buddies" (24, extra bold).
+Search field "Search by username...": 56 high, radius 28, 1C2840, padding 20 at the sides, 12 gap after the icon.
+Cards: 1C2840, radius 20, padding 16. "Buddy requests" with the count in an orange circle EA580C, dark text.
+Request card: "Wants to be your gym buddy" under the name; Accept (10B981, text 06281D) and Decline (cream outline)
+side by side, 48 high. No requests: a card "No pending requests", or what came of the last accept or decline, with
+"Search above to add a buddy". 24 under it the card "Not on Gym Buddy yet?", "Send them a link and build a streak
+together", with an orange "Invite a buddy", 56 high, full width. Not there while searching.
+Results: card with name, @username, level and "Add" (F8E7C9, text 111827) or "Requested" (cream 14 %, cream text), both
+48 high and at least 96 wide. "Requested" is only for whom you asked while the page is open, or who turns out to be
+asked already: the search does not say. Orange here is the count and the invite, nothing else.
+Dialogs (remove a buddy, decline a request): the words as before, card 1C2840, radius 20, buttons 48 high.
 Chat: top bar 111A2B 82 %; my bubble F8E7C9 with text 111827; their bubble 1C2840; system and check-in
 cards 1C2840; composer: round plus, 48 high field 1C2840, round send F8E7C9.
 Chat options: View profile, Invite to workout, Mute notifications, line, Report a message, Block, Remove buddy.
-Hold a chat row: name and streak, then Message, Invite to workout, View profile, Remove buddy.
+Hold a chat row: name and streak ("14 day streak"; none while it is not known), then Message, Invite to workout, View
+profile, Remove buddy, each with its small line. 111A2B, radius 28 at the top, handle 40 x 4, scrim black 62 %, rows at
+least 56 high. No orange.
 No buddies: the scene with one lit tent (mine) and one dashed empty tent, then the words, buttons and
 requests row the app already has.
+Loading: grey shapes of the headline, the handle, the tabs and the rows, each where it will be; no tents. Only while it
+is not known whether there are buddies, so not on the way back from Add buddies.
+The first load failed and nothing is saved: "Couldn't load your buddies", "Check your internet and try again.", a cream
+"Try again" 56 high; no headline, no tents. A later load that fails keeps what is shown.

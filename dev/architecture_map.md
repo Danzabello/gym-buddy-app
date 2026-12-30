@@ -223,7 +223,7 @@ Key modal sheets/dialogs (logic-bearing):
 5. Client: on app start and login `CoachMaxService.runDueCoachMaxCheckIn` reads today's `coach_max_schedule` row and calls `check_in_coach_max` when its time has passed. The client never inserts the row
 
 ### 7.6 Friend request flow (in-app)
-1. `FriendsPageModern` → `_AddBuddiesPage` → `FriendService.sendFriendRequest` → INSERT `friendships (status='pending')` → trigger `notify_friend_request` → `send-notification` → FCM
+1. `FriendsPageModern` → `AddBuddiesPage` (`lib/pages/add_buddies_page.dart`) → `FriendService.sendFriendRequest` → INSERT `friendships (status='pending')` → trigger `notify_friend_request` → `send-notification` → FCM
 2. Recipient accepts → UPDATE `friendships.status='accepted'` (RLS: recipient only) → trigger `notify_friend_accepted` → push to requester
 3. Buddy team creation for streaks happens separately (invite flow or in-app pairing)
 4. Remove friend → RPC `remove_friend` → atomic delete of friendship + shared team/streak/check-in rows

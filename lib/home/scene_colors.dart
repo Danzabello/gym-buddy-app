@@ -132,12 +132,16 @@ const bool kBuddiesGlass = false;
 
 /// The panel of Buddies: midnight on every skin (dev/buddies_mountain_spec.md).
 abstract final class MidnightColors {
+  static const page = Color(0xFF0C1322); // a whole screen, as Add buddies
   static const panel = Color(0xFF111A2B);
   static const card = Color(0xFF1C2840);
   static const text = SceneColors.cream;
   static const muted = Color(0xFFAAB9D4);
   static const line = Color(0x24F8E7C9); // cream at 14 %
   static const unread = Color(0xFF16A34A);
+  static const accept = SceneColors.checkedIn;
+  static const onAccept = Color(0xFF06281D);
+  static const scrim = Color(0x9E000000); // black at 62 %
 
   /// The panel when it is up, its rows and the track of its tabs. The rows look
   /// solid at rest: the panel behind them is, and almost their colour.

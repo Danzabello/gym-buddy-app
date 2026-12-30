@@ -7,12 +7,12 @@ import 'package:flutter/services.dart';
 import '../utils/run_once.dart';
 import '../services/friend_service.dart';
 import '../services/nudge_service.dart';
-import '../services/achievement_service.dart';
 import '../services/break_day_service.dart';
 import '../services/checkin_history_service.dart';
 import '../theme/app_theme.dart';
 import '../home/buddies_layout.dart';
 import '../home/buddies_search.dart';
+import '../home/buddies_states.dart';
 import 'status_toast.dart';
 import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
@@ -20,7 +20,6 @@ import 'package:provider/provider.dart';
 import 'user_avatar.dart';
 import 'profile_view_dialog.dart';
 import 'schedule_workout_sheet.dart';
-import 'achievement_toast.dart';
 import 'add_buddies_button.dart';
 import 'app_header.dart';
 import 'package:share_plus/share_plus.dart';
@@ -35,7 +34,9 @@ import '../services/coin_service.dart';
 import '../utils/hex_color.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'buddy_chat_row.dart';
+import 'buddy_options_sheet.dart';
 import 'zero_buddies_view.dart';
+import '../pages/add_buddies_page.dart';
 import '../pages/chat_thread_page.dart';
 import 'tab_keep_alive.dart';
 
@@ -71,14 +72,10 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   final NudgeService _nudgeService = NudgeService();
   final _search = BuddiesSearch();
   final _once = RunOnce();
-  // A fresh latch per buddy sheet: every option closes the sheet, so one tap
-  // per sheet. The page State is reused, so the latch is replaced on each open.
-  var _sheetOnce = RunOnce();
 
   @override
   void dispose() {
     _once.dispose();
-    _sheetOnce.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -107,6 +104,10 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   Map<String, Color> _ringColors = {}; // user id → equipped ring colour
 
   bool _isLoading = true;
+
+  /// A load came through, so no friends means none.
+  bool _loaded = false;
+  bool get _unknown => !_loaded && _friends.isEmpty;
   String? _removingFriendId;
 
   @override
@@ -138,7 +139,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         };
       },
     );
-    if (saved == null || !mounted || !_isLoading) return;
+    if (saved == null || !mounted || _loaded) return;
     setState(() {
       _friends = saved['friends'] as List<Map<String, dynamic>>;
       _checkedInToday = saved['checkedIn'] as Set<String>;
@@ -188,6 +189,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
       _buddyStreaks = buddyStreaks;
       _hasCoachMax = hasCoachMax;
       _isLoading = false;
+      _loaded = true;
     });
     // An empty list is retried on the next show (as every visit did before
     // keep-alive); it is not saved.
@@ -326,119 +328,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   Future<void> _removeFriend(
       String friendId, String friendName) async {
-    final appColors = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
-    final cs = Theme.of(context).colorScheme;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: appColors.cardBackground,
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20)),
-        title: Column(children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: palette.statusWarning.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(Icons.warning_amber_rounded,
-                color: palette.statusWarning, size: 28),
-          ),
-          const SizedBox(height: 12),
-          Text('Remove Buddy?',
-              style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: cs.onSurface)),
-        ]),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Are you sure you want to remove $friendName?',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: appColors.subtleText)),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: palette.statusDanger.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                    color: palette.statusDanger.withValues(alpha: 0.2),
-                    width: 0.5),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Icon(Icons.info_outline,
-                        size: 15, color: palette.statusDanger),
-                    const SizedBox(width: 6),
-                    Text('This will:',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface,
-                            fontSize: 13)),
-                  ]),
-                  const SizedBox(height: 8),
-                  _consequenceRow(Icons.timeline, 'Delete your shared streak'),
-                  const SizedBox(height: 5),
-                  _consequenceRow(
-                      Icons.person_remove, 'Remove them from buddies'),
-                  const SizedBox(height: 5),
-                  _consequenceRow(Icons.history, 'Delete workout history'),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        actions: [
-          Row(children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: () => Navigator.pop(context, false),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                        color: appColors.cardBorder, width: 0.5),
-                  ),
-                  child: Center(
-                      child: Text('Cancel',
-                          style: TextStyle(
-                              color: appColors.subtleText,
-                              fontWeight: FontWeight.w600))),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: GestureDetector(
-                onTap: () => Navigator.pop(context, true),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: palette.statusDanger,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Center(
-                      child: Text('Remove',
-                          style: TextStyle(
-                              color: AppColors.of(context).readableForeground(palette.statusDanger),
-                              fontWeight: FontWeight.w800))),
-                ),
-              ),
-            ),
-          ]),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
+    if (!await confirmRemoveBuddy(context, friendName) || !mounted) return;
     setState(() => _removingFriendId = friendId);
     final removed = await _friendService.removeFriend(friendId);
     if (!mounted) return;
@@ -450,17 +340,6 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     } else {
       showClayToast(context, StatusKind.danger, "Couldn't remove $friendName. Please try again.");
     }
-  }
-
-  Widget _consequenceRow(IconData icon, String text) {
-    final danger = context.read<AccentThemeProvider>().palette.statusDanger;
-    return Row(children: [
-      Icon(icon, size: 14, color: danger),
-      const SizedBox(width: 8),
-      Expanded(
-          child: Text(text,
-              style: TextStyle(fontSize: 12, color: danger))),
-    ]);
   }
 
   Future<void> _shareInviteLink() async {
@@ -486,7 +365,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   void _openAddBuddies() => _once.run(() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const _AddBuddiesPage()),
+      MaterialPageRoute(builder: (_) => AddBuddiesPage(onInvite: _shareInviteLink)),
     );
     _load(); // refresh badge + any new buddies
   });
@@ -539,213 +418,26 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   // BUDDY OPTIONS SHEET (long-press)
   // ══════════════════════════════════════════════════════════
   Future<void> _showBuddySheet(Map<String, dynamic> friend) {
-    _sheetOnce.dispose();
-    _sheetOnce = RunOnce();
-    final appColors = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
-    final cs = Theme.of(context).colorScheme;
     final id = friend['id'] as String;
     final name = friend['display_name'] as String? ?? 'Buddy';
-    final checkedIn = _checkedInToday.contains(id);
-    final chipRole =
-        checkedIn ? appColors.successGreen : palette.statusWarning;
-    final chipFill = appColors.tint(chipRole);
-    final borderColor = _borderColor(friend['avatar_border'] as String?);
-
-    return showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (_) => Container(
-        decoration: BoxDecoration(
-          color: appColors.cardBackground,
-          borderRadius:
-              const BorderRadius.vertical(top: Radius.circular(20)),
-          border: Border.all(color: appColors.cardBorder, width: 0.5),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Handle
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                  color: appColors.divider,
-                  borderRadius: BorderRadius.circular(2)),
-            ),
-            // User row
-            Row(children: [
-              _avatarWidget(friend, 44, borderColor),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(name,
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: cs.onSurface)),
-                    Text(
-                        friend['fitness_level']?.toString().toUpperCase() ?? 'BEGINNER',
-                        style: TextStyle(
-                            fontSize: 11,
-                            color: appColors.subtleText)),
-                  ],
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  // Both chips tinted against the sheet's cardBackground so the
-                  // pair stays symmetrical; the flat 12%/25% fills they replace
-                  // measured ~1.1-1.3:1 and read as no container at all.
-                  color: chipFill,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: chipRole, width: 0.5),
-                ),
-                child: Text(
-                  checkedIn ? '✓ Checked in' : 'Not checked in',
-                  style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: appColors.readableForeground(chipFill)),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 20),
-            // Action rows
-            if (kShowChatEntryPoints) ...[
-              _sheetAction(
-                icon: Icons.chat_bubble_outline,
-                iconBg: palette.statusInfo.withValues(alpha: 0.12),
-                iconColor: palette.statusInfo,
-                label: 'Message',
-                subtitle: 'Open your chat',
-                onTap: () {
-                  Navigator.pop(context);
-                  _openChat(friend);
-                },
-                appColors: appColors,
-                cs: cs,
-              ),
-              _sheetDivider(appColors),
-            ],
-            _sheetAction(
-              icon: Icons.fitness_center_outlined,
-              iconBg: appColors.streakOrange.withValues(alpha: 0.12),
-              iconColor: appColors.streakOrange,
-              label: 'Invite to workout',
-              subtitle: 'Schedule a session together',
-              onTap: () {
-                Navigator.pop(context);
-                return ScheduleWorkoutSheet.show(
-                  context,
-                  buddyId: friend['id'] as String?,
-                  buddyName: friend['display_name'] as String?,
-                );
-              },
-              appColors: appColors,
-              cs: cs,
-            ),
-            _sheetDivider(appColors),
-            _sheetAction(
-              icon: Icons.person_outline,
-              iconBg: appColors.secondaryAccent.withValues(alpha: 0.12),
-              iconColor: appColors.secondaryAccent,
-              label: 'View profile',
-              subtitle: 'Stats, achievements & history',
-              onTap: () {
-                Navigator.pop(context);
-                return showDialog(
-                  context: context,
-                  builder: (_) =>
-                      ProfileViewDialog(friendProfile: friend),
-                );
-              },
-              appColors: appColors,
-              cs: cs,
-            ),
-            _sheetDivider(appColors),
-            _sheetAction(
-              icon: Icons.person_remove_outlined,
-              iconBg: palette.statusDanger.withValues(alpha: 0.10),
-              iconColor: palette.statusDanger,
-              label: 'Remove buddy',
-              subtitle: 'Deletes your shared streak',
-              labelColor: palette.statusDanger,
-              onTap: () {
-                Navigator.pop(context);
-                return _removeFriend(id, name);
-              },
-              appColors: appColors,
-              cs: cs,
-            ),
-          ],
-        ),
+    return showBuddyOptions(
+      context,
+      name: name,
+      avatar: _avatarWidget(friend, 48, _borderColor(friend['avatar_border'] as String?)),
+      streak: _buddyStreaks[id]?.currentStreak,
+      onMessage: kShowChatEntryPoints ? () => _openChat(friend) : null,
+      onInvite: () => ScheduleWorkoutSheet.show(
+        context,
+        buddyId: friend['id'] as String?,
+        buddyName: friend['display_name'] as String?,
       ),
+      onProfile: () => showDialog<void>(
+        context: context,
+        builder: (_) => ProfileViewDialog(friendProfile: friend),
+      ),
+      onRemove: () => _removeFriend(id, name),
     );
   }
-
-  Widget _sheetAction({
-    required IconData icon,
-    required Color iconBg,
-    required Color iconColor,
-    required String label,
-    required String subtitle,
-    required FutureOr<void> Function()? onTap,
-    required AppColors appColors,
-    required ColorScheme cs,
-    Color? labelColor,
-    bool disabled = false,
-  }) {
-    return GestureDetector(
-      onTap: disabled || onTap == null ? null : () => _sheetOnce.latch(onTap),
-      child: Opacity(
-        opacity: disabled ? 0.45 : 1.0,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 11),
-          child: Row(children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                  color: iconBg, borderRadius: BorderRadius.circular(10)),
-              child: Icon(icon, color: iconColor, size: 18),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: labelColor ?? cs.onSurface)),
-                  Text(subtitle,
-                      style: TextStyle(
-                          fontSize: 11, color: appColors.subtleText)),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right,
-                color: disabled
-                    ? Colors.transparent
-                    : appColors.subtleText,
-                size: 18),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  Widget _sheetDivider(AppColors appColors) =>
-      Divider(height: 1, color: appColors.divider);
 
   // ══════════════════════════════════════════════════════════
   // MAIN BUILD
@@ -764,9 +456,6 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         ),
       AddBuddiesButton(requests: _pendingRequests.length, onTap: _openAddBuddies),
     ]);
-    Widget spinner(BuildContext context) =>
-        Center(child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary));
-
     if (widget.showChat) {
       // Accepted buddies only: Coach Max is a team, never a friendship.
       return BuddiesLayout(
@@ -780,15 +469,18 @@ class _FriendsPageModernState extends State<FriendsPageModern>
             ),
           Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 0), child: _inviteGhost(context)),
         ],
-        emptyPanel: (context) => _isLoading
-            ? spinner(context)
-            : ZeroBuddiesView(
+        emptyPanel: (context) => !_unknown
+            ? ZeroBuddiesView(
                 requests: _pendingRequests.length,
                 onInvite: () => _once.run(_shareInviteLink),
                 onAddBuddies: _openAddBuddies,
-              ),
+              )
+            : _isLoading
+                ? const BuddiesSkeleton()
+                : BuddiesLoadFailed(onRetry: _load),
         onRefresh: () => _load(showLoading: false),
-        loading: _isLoading && _friends.isEmpty,
+        loading: _isLoading && _unknown,
+        failed: !_isLoading && _unknown,
         friends: _friends,
         inToday: _checkedInToday,
         onBreak: _onBreakToday,
@@ -810,7 +502,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
             header,
             Expanded(
               child: _isLoading
-                  ? spinner(context)
+                  ? Center(child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary))
                   : RefreshIndicator(
                       onRefresh: _load,
                       color: Theme.of(context).colorScheme.primary,
@@ -1260,488 +952,6 @@ class _FriendsPageModernState extends State<FriendsPageModern>
                     color: onCta)),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════
-// ADD BUDDIES PAGE — search for new users + handle requests
-// Reached via the + button on the buddies header.
-// ════════════════════════════════════════════════════════════
-class _AddBuddiesPage extends StatefulWidget {
-  const _AddBuddiesPage();
-
-  @override
-  State<_AddBuddiesPage> createState() => _AddBuddiesPageState();
-}
-
-class _AddBuddiesPageState extends State<_AddBuddiesPage> {
-  final FriendService _friendService = FriendService();
-  final TextEditingController _searchController = TextEditingController();
-
-  List<Map<String, dynamic>> _pendingRequests = [];
-  List<Map<String, dynamic>> _searchResults = [];
-
-  bool _isLoading = true;
-  bool _isSearching = false;
-  String? _sendingRequestTo;
-  String? _processingRequestId;
-  final _once = RunOnce();
-
-  @override
-  void initState() {
-    super.initState();
-    _loadRequests();
-  }
-
-  @override
-  void dispose() {
-    _once.dispose();
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadRequests() async {
-    final pending = await _friendService.getPendingRequests();
-    if (!mounted) return;
-    setState(() {
-      _pendingRequests = pending;
-      _isLoading = false;
-    });
-  }
-
-  Future<void> _searchUsers(String query) async {
-    if (query.trim().isEmpty) {
-      setState(() {
-        _searchResults = [];
-        _isSearching = false;
-      });
-      return;
-    }
-    setState(() => _isSearching = true);
-    final results = await _friendService.searchUsers(query);
-    if (!mounted) return;
-    setState(() {
-      _searchResults = results;
-      _isSearching = false;
-    });
-  }
-
-  Future<void> _sendFriendRequest(String friendId, String displayName) async {
-    setState(() => _sendingRequestTo = friendId);
-    final result = await _friendService.sendFriendRequest(friendId);
-    if (!mounted) return;
-    setState(() => _sendingRequestTo = null);
-
-    switch (result) {
-      case FriendRequestResult.sent:
-        HapticFeedback.mediumImpact();
-        showClayToast(context, StatusKind.success, 'Buddy request sent.',
-            icon: Icons.check_circle);
-        _searchController.clear();
-        setState(() => _searchResults = []);
-        final results =
-            await AchievementService().checkConnectorAchievement();
-        if (mounted) AchievementToast.show(context, results);
-        break;
-      case FriendRequestResult.alreadyFriends:
-        showClayToast(context, StatusKind.neutral, "You're already buddies with $displayName");
-        break;
-      case FriendRequestResult.requestPending:
-        showClayToast(context, StatusKind.neutral, 'Request already sent — waiting on them');
-        break;
-      case FriendRequestResult.theyRequestedYou:
-        showClayToast(context, StatusKind.neutral, 'They already requested you — check your requests');
-        break;
-      case FriendRequestResult.notSignedIn:
-        showClayToast(context, StatusKind.neutral, 'Sign in again to add buddies');
-        break;
-      case FriendRequestResult.tooManyRequests:
-        showClayToast(context, StatusKind.neutral, 'Too many requests. Try again later.');
-        break;
-      case FriendRequestResult.error:
-        // Distinct from the informational cases above: this one means the
-        // request did not land and retrying is worthwhile.
-        showClayToast(
-            context, StatusKind.danger, 'Couldn\'t send request — try again');
-        break;
-    }
-  }
-
-  Future<void> _acceptRequest(String requestId) async {
-    setState(() => _processingRequestId = requestId);
-    final success = await _friendService.acceptFriendRequest(requestId);
-    if (!mounted) return;
-    setState(() => _processingRequestId = null);
-
-    if (success) {
-      HapticFeedback.heavyImpact();
-      showClayToast(context, StatusKind.success, 'Buddy added.',
-          icon: Icons.celebration);
-      await _loadRequests();
-      final results =
-          await AchievementService().checkSocialAchievements();
-      if (mounted) AchievementToast.show(context, results);
-    }
-  }
-
-  Future<void> _declineRequest(String requestId) async {
-    final appColors = AppColors.of(context);
-    final palette = context.read<AccentThemeProvider>().palette;
-    final cs = Theme.of(context).colorScheme;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: appColors.cardBackground,
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20)),
-        title:
-            Text('Decline request', style: TextStyle(color: cs.onSurface)),
-        content: Text(
-            'Are you sure you want to decline this buddy request?',
-            style: TextStyle(color: appColors.subtleText)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text('Cancel',
-                style: TextStyle(color: appColors.subtleText)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('Decline',
-                style: TextStyle(color: palette.statusDanger)),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
-    setState(() => _processingRequestId = requestId);
-    await _friendService.declineFriendRequest(requestId);
-    if (!mounted) return;
-    setState(() => _processingRequestId = null);
-    _loadRequests();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final appColors = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final searching = _searchController.text.trim().isNotEmpty;
-
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        // Inherits transparent bg + foreground from appBarTheme
-        elevation: 0,
-        title: const Text('Add buddies',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-      ),
-      body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: cs.primary))
-          : ListView(
-              padding: const EdgeInsets.all(12),
-              children: [
-                // ── Search-for-new-users field ──
-                Container(
-                  decoration: BoxDecoration(
-                    color: appColors.cardBackground,
-                    borderRadius: BorderRadius.circular(14),
-                    border:
-                        Border.all(color: appColors.cardBorder, width: 0.5),
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    style: TextStyle(color: cs.onSurface, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: 'Search by username...',
-                      hintStyle: TextStyle(
-                          color: appColors.subtleText, fontSize: 14),
-                      prefixIcon: Icon(Icons.search,
-                          color: appColors.subtleText, size: 20),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
-                              icon: Icon(Icons.clear,
-                                  color: appColors.subtleText, size: 18),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchResults = []);
-                              },
-                            )
-                          : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
-                    ),
-                    onChanged: (v) {
-                      setState(() {});
-                      _searchUsers(v);
-                    },
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // ── Searching → results; else → requests ──
-                if (searching) ...[
-                  if (_isSearching)
-                    Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Center(
-                          child: CircularProgressIndicator(
-                              color: cs.primary)),
-                    )
-                  else if (_searchResults.isNotEmpty)
-                    ..._searchResults.map(_searchResultCard)
-                  else
-                    _noResults(appColors, cs),
-                ] else ...[
-                  _requestsHeader(appColors, cs),
-                  const SizedBox(height: 8),
-                  if (_pendingRequests.isEmpty)
-                    _emptyRequests(appColors, cs)
-                  else
-                    ..._pendingRequests.map(_requestCard),
-                ],
-              ],
-            ),
-    );
-  }
-
-  Widget _requestsHeader(AppColors appColors, ColorScheme cs) {
-    return Row(children: [
-      Text('Buddy requests',
-          style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: cs.onSurface)),
-      const SizedBox(width: 8),
-      if (_pendingRequests.isNotEmpty)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-          decoration: BoxDecoration(
-              color: appColors.streakOrange,
-              borderRadius: BorderRadius.circular(10)),
-          child: Text('${_pendingRequests.length}',
-              style: TextStyle(
-                  color: AppColors.of(context).readableForeground(appColors.streakOrange),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800)),
-        ),
-    ]);
-  }
-
-  Widget _searchResultCard(Map<String, dynamic> user) {
-    final appColors = AppColors.of(context);
-    final palette = context.watch<AccentThemeProvider>().palette;
-    final cs = Theme.of(context).colorScheme;
-    final isSending = _sendingRequestTo == user['id'];
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: appColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: appColors.cardBorder, width: 0.5),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(12),
-        leading: UserAvatar(avatarId: user['avatar_id'], size: 48),
-        title: Text(user['display_name'] ?? 'Unknown',
-            style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-                fontSize: 14)),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('@${user['username'] ?? 'unknown'}',
-                style: TextStyle(
-                    fontSize: 12,
-                    color: palette.statusInfo,
-                    fontWeight: FontWeight.w500)),
-            Text(
-                user['fitness_level']?.toString().toUpperCase() ??
-                    'BEGINNER',
-                style: TextStyle(
-                    fontSize: 11, color: appColors.subtleText)),
-          ],
-        ),
-        trailing: isSending
-            ? SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: cs.primary))
-            : GestureDetector(
-                onTap: () => _once.run(() => _sendFriendRequest(
-                    user['id'], user['display_name'] ?? 'them')),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: cs.primary,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.person_add,
-                          size: 14,
-                          color: appColors.readableForeground(cs.primary)),
-                      const SizedBox(width: 5),
-                      Text('Add',
-                          style: TextStyle(
-                              fontSize: 12,
-                              color: appColors.readableForeground(cs.primary),
-                              fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-
-  Widget _requestCard(Map<String, dynamic> request) {
-    final appColors = AppColors.of(context);
-    final palette = context.watch<AccentThemeProvider>().palette;
-    final cs = Theme.of(context).colorScheme;
-    final profile = request['user_profiles'];
-    final isProcessing = _processingRequestId == request['id'];
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: appColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-            color: appColors.streakOrange.withValues(alpha: 0.25), width: 0.5),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(children: [
-          Row(children: [
-            UserAvatar(avatarId: profile?['avatar_id'], size: 50),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(profile?['display_name'] ?? 'Unknown',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                          color: cs.onSurface)),
-                  const SizedBox(height: 3),
-                  Text('Wants to be your gym buddy',
-                      style: TextStyle(
-                          fontSize: 12, color: appColors.subtleText)),
-                ],
-              ),
-            ),
-          ]),
-          const SizedBox(height: 14),
-          if (isProcessing)
-            Center(child: CircularProgressIndicator(color: cs.primary))
-          else
-            Row(children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => _once.run(() => _acceptRequest(request['id'])),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      color: appColors.successGreen,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.check, size: 15, color: AppColors.of(context).readableForeground(appColors.successGreen)),
-                        SizedBox(width: 5),
-                        Text('Accept',
-                            style: TextStyle(
-                                color: AppColors.of(context).readableForeground(appColors.successGreen),
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => _once.run(() => _declineRequest(request['id'])),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: palette.statusDanger, width: 0.5),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.close,
-                            size: 15, color: palette.statusDanger),
-                        const SizedBox(width: 5),
-                        Text('Decline',
-                            style: TextStyle(
-                                color: palette.statusDanger,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ]),
-        ]),
-      ),
-    );
-  }
-
-  Widget _noResults(AppColors appColors, ColorScheme cs) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 40, 12, 12),
-      child: Column(
-        children: [
-          Icon(Icons.search_off, size: 56, color: appColors.subtleText),
-          const SizedBox(height: 14),
-          Text('No user found',
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: cs.onSurface)),
-          const SizedBox(height: 6),
-          Text('"${_searchController.text.trim()}" doesn\'t exist',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: appColors.subtleText)),
-          const SizedBox(height: 4),
-          Text('Search by exact username',
-              style: TextStyle(fontSize: 12, color: appColors.subtleText)),
-        ],
-      ),
-    );
-  }
-
-  Widget _emptyRequests(AppColors appColors, ColorScheme cs) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 40, 12, 12),
-      child: Column(
-        children: [
-          Icon(Icons.inbox, size: 56, color: appColors.subtleText),
-          const SizedBox(height: 14),
-          Text('No Pending Requests',
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: cs.onSurface)),
-          const SizedBox(height: 6),
-          Text('Search above to add a buddy',
-              style: TextStyle(fontSize: 13, color: appColors.subtleText)),
-        ],
       ),
     );
   }

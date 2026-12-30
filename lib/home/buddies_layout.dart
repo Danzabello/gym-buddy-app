@@ -8,6 +8,7 @@ import 'buddies_chats.dart';
 import 'buddies_panel.dart';
 import 'buddies_preview.dart';
 import 'buddies_search.dart';
+import 'buddies_states.dart';
 import 'buddy_painter.dart';
 import 'buddy_scene.dart';
 import 'buddy_scene_logic.dart';
@@ -26,6 +27,7 @@ class BuddiesLayout extends StatelessWidget {
     required this.emptyPanel,
     required this.onRefresh,
     required this.loading,
+    this.failed = false,
     required this.friends,
     required this.inToday,
     required this.onBreak,
@@ -52,6 +54,9 @@ class BuddiesLayout extends StatelessWidget {
 
   /// Nothing loaded and nothing saved: not known yet how many buddies.
   final bool loading;
+
+  /// The same, and the load failed.
+  final bool failed;
 
   /// As the page holds them. Coach Max is never one of [friends].
   final List<Map<String, dynamic>> friends;
@@ -105,7 +110,7 @@ class BuddiesLayout extends StatelessWidget {
     // a house or a star.
     final rest = [for (final b in all) if (!first.contains(b.id)) b]..sort((a, b) => a.id.compareTo(b.id));
     final buddies = <SceneBuddy>[
-      if (!loading && friends.isEmpty)
+      if (!loading && !failed && friends.isEmpty)
         (name: '', lit: ringColors[myId] ?? ringDefault, onBreak: false),
       for (final b in named.followedBy(rest))
         (
@@ -124,8 +129,8 @@ class BuddiesLayout extends StatelessWidget {
   /// [title] and [onTap] are for the preview only.
   Widget _page(BuildContext context, List<BuddyFacts> all, List<SceneBuddy> buddies, int total,
       {String? title, VoidCallback? onTap}) {
-    final waiting = loading && total == 0;
-    final stage = waiting ? BuddyStage.few : BuddyStage.of(total);
+    final unknown = (loading || failed) && total == 0;
+    final stage = unknown ? BuddyStage.few : BuddyStage.of(total);
     final count = total == 0 ? 0 : buddies.where((b) => b.lit != null).length;
 
     return Scaffold(
@@ -179,14 +184,14 @@ class BuddiesLayout extends StatelessWidget {
                         onTap: onTap,
                         label: [
                           ?title,
-                          waiting
-                              ? 'Loading your buddies.'
+                          unknown
+                              ? (failed ? '' : 'Loading your buddies.') // the panel says why
                               : total == 0
                                   ? 'Your tent is lit. The empty one beside it is for your buddy.'
                                   : _spoken(count, total, buddies.take(5)),
                         ].join('. '),
                         // A phone on its side has no room for it; it is still read out.
-                        child: (title == null && total == 0) || room < 40
+                        child: (title == null && total == 0 && !loading) || room < 40
                             ? const SizedBox.expand()
                             : Align(
                                 alignment: Alignment.topLeft,
@@ -194,8 +199,10 @@ class BuddiesLayout extends StatelessWidget {
                                   height: room,
                                   child: GestureDetector(
                                     onTap: onTap,
-                                    child: BuddiesHeadline(
-                                        count: count, total: total, title: title ?? 'Your buddies today'),
+                                    child: unknown
+                                        ? const BuddiesHeadlineSkeleton()
+                                        : BuddiesHeadline(
+                                            count: count, total: total, title: title ?? 'Your buddies today'),
                                   ),
                                 ),
                               ),
