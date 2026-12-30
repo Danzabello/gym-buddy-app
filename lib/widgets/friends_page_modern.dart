@@ -33,6 +33,7 @@ import '../services/chat_cards.dart' show loadChatCards;
 import '../services/coin_service.dart';
 import '../utils/hex_color.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'buddy_actions.dart';
 import 'buddy_chat_row.dart';
 import 'buddy_options_sheet.dart';
 import 'zero_buddies_view.dart';
@@ -326,20 +327,10 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     }
   }
 
-  Future<void> _removeFriend(
-      String friendId, String friendName) async {
-    if (!await confirmRemoveBuddy(context, friendName) || !mounted) return;
-    setState(() => _removingFriendId = friendId);
-    final removed = await _friendService.removeFriend(friendId);
-    if (!mounted) return;
-    setState(() => _removingFriendId = null);
-    await _load();
-    if (!mounted || !tabShown) return;
-    if (removed) {
-      showClayToast(context, StatusKind.success, 'Removed $friendName');
-    } else {
-      showClayToast(context, StatusKind.danger, "Couldn't remove $friendName. Please try again.");
-    }
+  Future<void> _removeFriend(String id, String name) async {
+    setState(() => _removingFriendId = id);
+    await removeBuddy(context, id: id, name: name);
+    if (mounted) setState(() => _removingFriendId = null);
   }
 
   Future<void> _shareInviteLink() async {

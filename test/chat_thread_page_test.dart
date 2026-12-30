@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_buddy_app/home/scene_colors.dart';
 import 'package:gym_buddy_app/pages/chat_thread_page.dart';
 import 'package:gym_buddy_app/services/chat_cards.dart';
 import 'package:gym_buddy_app/services/chat_service.dart';
@@ -172,13 +173,19 @@ Future<_FakeThread> _pump(
   HandshakeService? handshake,
   ChatService? chat,
   int? streak = 14,
+  AccentPalette palette = AccentPalette.emeraldInk,
+  bool still = false,
 }) async {
   final th = _FakeThread(status: status)..messages = [...messages];
   await t.pumpWidget(
     MaterialApp(
-      theme: AppTheme.fromAccent(AccentPalette.emeraldInk),
+      theme: AppTheme.fromAccent(palette),
       builder: (ctx, child) => MediaQuery(
-        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true, textScaler: TextScaler.linear(scale)),
+        data: MediaQuery.of(ctx).copyWith(
+          alwaysUse24HourFormat: true,
+          textScaler: TextScaler.linear(scale),
+          disableAnimations: still,
+        ),
         child: child!,
       ),
       home: ChatThreadPage(
@@ -298,7 +305,7 @@ void main() {
     expect(texts, isNot(contains('14:00')), reason: 'one time per group, its last message');
   });
 
-  testWidgets('ticks: one grey for sent, two emerald for seen', (t) async {
+  testWidgets('ticks: one muted for sent, two green for seen', (t) async {
     final th = await _pump(
       t,
       messages: [_msg('a', _at(13, 0), mine: true), _msg('x', _at(13, 30)), _msg('b', _at(14, 0), mine: true)],
@@ -314,7 +321,7 @@ void main() {
         .reversed;
     expect(
       [for (final i in icons) (i.icon, i.color)],
-      [(Icons.done_all, _c.successGreen), (Icons.done, _c.subtleText)],
+      [(Icons.done_all, const Color(0xFF34D399)), (Icons.done, MidnightColors.muted)],
     );
   });
 
@@ -341,13 +348,13 @@ void main() {
 
   testWidgets('450 counter, 500 limit, Send grey when empty, over, or rate limited', (t) async {
     final th = await _pump(t);
-    expect(_sendColor(t), _c.sectionBackground);
+    expect(_sendColor(t), MidnightColors.card);
     expect(find.byKey(const ValueKey('chatCounter')), findsNothing);
 
     await t.enterText(find.byType(TextField), 'a' * 449);
     await t.pump();
     expect(find.byKey(const ValueKey('chatCounter')), findsNothing);
-    expect(_sendColor(t), _c.actionDeep);
+    expect(_sendColor(t), MidnightColors.text);
 
     await t.enterText(find.byType(TextField), 'a' * 450);
     await t.pump();
@@ -356,7 +363,7 @@ void main() {
     await t.enterText(find.byType(TextField), 'a' * 503);
     await t.pump();
     expect(find.text('3 too many'), findsOneWidget);
-    expect(_sendColor(t), _c.sectionBackground);
+    expect(_sendColor(t), MidnightColors.card);
     await t.tap(find.byKey(const ValueKey('chatSend')));
     expect(th.sent, isEmpty);
     expect(t.widget<TextField>(find.byType(TextField)).controller!.text.length, 503, reason: 'never cut');
@@ -365,7 +372,7 @@ void main() {
     th.rateLimitedUntil = _now.add(const Duration(seconds: 20));
     th.changed();
     await t.pump();
-    expect(_sendColor(t), _c.sectionBackground);
+    expect(_sendColor(t), MidnightColors.card);
     expect(find.text("You're sending fast. Try again in a moment."), findsOneWidget);
 
     th.rateLimitedUntil = null;
@@ -404,7 +411,7 @@ void main() {
     Future<void> cannotSend(_FakeThread th) async {
       await t.enterText(find.byType(TextField), 'hello');
       await t.pump();
-      expect(_sendColor(t), _c.sectionBackground);
+      expect(_sendColor(t), MidnightColors.card);
       await t.tap(find.byKey(const ValueKey('chatSend')));
       expect(th.sent, isEmpty);
     }
@@ -532,6 +539,8 @@ void main() {
       for (final text in [
         'View profile',
         'Current and best streak',
+        'Invite to workout',
+        'Schedule a session together',
         'Mute notifications',
         'Messages still arrive, no buzz',
         'Mute for',
@@ -539,15 +548,16 @@ void main() {
         'Long-press the message to report it',
         'Block Sam',
         'Also removes them as your buddy',
+        'Remove buddy',
+        'Deletes your shared streak',
       ]) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
       expect(find.text('Unmute'), findsNothing);
       expect(chosen(t), isEmpty);
-      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
       expect(t.widget<Text>(find.text('Block Sam')).style!.color, _c.danger);
       for (final row in find.descendant(of: find.byType(BottomSheet), matching: find.byType(InkWell)).evaluate()) {
-        expect(row.size!.height, greaterThanOrEqualTo(52));
+        expect(row.size!.height, greaterThanOrEqualTo(56));
       }
     });
 
@@ -748,7 +758,7 @@ void main() {
       expect(find.byType(ChatBlockDialog), findsOneWidget);
     });
 
-    testWidgets('no longer buddies: no mute in the sheet, and the block says only what it does', (t) async {
+    testWidgets('no longer buddies: no mute, invite or remove in the sheet, and the block says only what it does', (t) async {
       await openBlock(t, status: ChatThreadStatus.ended);
       expect(body(t), "They can't message you or add you again. You can unblock in Settings.");
       expect(find.text('Block'), findsOneWidget);
@@ -757,6 +767,8 @@ void main() {
       await openSheet(t);
       expect(find.text('Mute notifications'), findsNothing);
       expect(find.text('For 8 hours'), findsNothing);
+      expect(find.text('Invite to workout'), findsNothing);
+      expect(find.text('Remove buddy'), findsNothing);
       expect(find.text('Also removes them as your buddy'), findsNothing);
       expect(find.text('Report a message'), findsOneWidget);
     });
@@ -770,10 +782,12 @@ void main() {
       await openSheet(t);
       for (final label in [
         'View profile. Current and best streak.',
+        'Invite to workout. Schedule a session together.',
         'Mute notifications. Messages still arrive, no buzz.',
         'Unmute Sam. Muted for 5 more hours.',
         'Report a message. Long-press the message to report it.',
         'Block Sam. Also removes them as your buddy.',
+        'Remove buddy. Deletes your shared streak.',
       ]) {
         expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
       }
@@ -836,12 +850,10 @@ void main() {
       debugPrint = (m, {wrapWidth}) => logs.add(m);
       final orange = {_c.streakOrange, _c.actionDeep};
       void check() {
-        final send = find.byKey(const ValueKey('chatSend'));
         final colors = <Color?>[
           for (final w in t.widgetList<Text>(find.byType(Text))) w.style?.color,
           for (final w in t.widgetList<Icon>(find.byType(Icon))) w.color,
-          for (final w in t.widgetList<Material>(find.byType(Material)))
-            if (!find.byWidget(w).evaluate().any((e) => send.evaluate().contains(e))) w.color,
+          for (final w in t.widgetList<Material>(find.byType(Material))) w.color,
           for (final w in t.widgetList<Container>(find.byType(Container)))
             if (w.decoration case BoxDecoration(:final color)) color,
         ];
@@ -952,7 +964,7 @@ void main() {
     sem.dispose();
   });
 
-  testWidgets('nothing orange but Send', (t) async {
+  testWidgets('nothing orange, Send included', (t) async {
     final th = await _pump(
       t,
       userId: 'u3',
@@ -970,7 +982,6 @@ void main() {
     th.changed();
     await t.pump();
     final orange = {_c.streakOrange, _c.actionDeep};
-    final send = find.byKey(const ValueKey('chatSend'));
     final colors = <Color?>[
       for (final w in t.widgetList<Text>(find.byType(Text))) w.style?.color,
       for (final w in t.widgetList<Icon>(find.byType(Icon))) w.color,
@@ -979,8 +990,7 @@ void main() {
           color,
           if (border is Border) border.top.color,
         ],
-      for (final w in t.widgetList<Material>(find.byType(Material)))
-        if (!find.byWidget(w).evaluate().any((e) => send.evaluate().contains(e))) w.color,
+      for (final w in t.widgetList<Material>(find.byType(Material))) w.color,
     ];
     expect(colors.where(orange.contains), isEmpty);
 
@@ -988,7 +998,7 @@ void main() {
     th.changed();
     await t.enterText(find.byType(TextField), 'ok');
     await t.pump();
-    expect(_sendColor(t), _c.actionDeep);
+    expect(_sendColor(t), MidnightColors.text);
   });
 
   testWidgets('prints nothing, and the page has no print or log calls', (t) async {
@@ -1081,7 +1091,7 @@ void main() {
       await t.tap(find.text("Can't make it"));
       await t.pumpAndSettle();
       expect([rpc.calls.single.$1, rpc.calls.single.$2], ['cant_make_it', {'p_workout_id': 'in'}]);
-      expect(t.getSize(find.widgetWithText(OutlinedButton, "Can't make it")).height, greaterThanOrEqualTo(44));
+      expect(t.getSize(find.widgetWithText(OutlinedButton, "Can't make it")).height, greaterThanOrEqualTo(48));
     });
 
     testWidgets('an ended thread shows invites without buttons', (t) async {
@@ -1130,7 +1140,7 @@ void main() {
       final sem = t.ensureSemantics();
       await _pump(t);
       expect(find.bySemanticsLabel('Plan a workout with Sam'), findsOneWidget);
-      expect(t.getSize(find.byKey(const ValueKey('chatPlan'))), const Size(44, 44));
+      expect(t.getSize(find.byKey(const ValueKey('chatPlan'))), const Size(48, 48));
       await _pump(t, status: ChatThreadStatus.ended);
       expect(find.bySemanticsLabel('Plan a workout with Sam'), findsNothing);
       sem.dispose();
@@ -1152,5 +1162,241 @@ void main() {
           findsOneWidget);
       expect(find.text('Got it'), findsOneWidget);
     });
+  });
+
+  group('midnight', () {
+    void phone(WidgetTester t, [Size size = const Size(376, 835)]) {
+      t.view.physicalSize = size;
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+    }
+
+    BoxDecoration box(WidgetTester t, Finder inside) =>
+        t.widget<Container>(find.ancestor(of: inside, matching: find.byType(Container)).first).decoration!
+            as BoxDecoration;
+    Color edge(BoxDecoration d) => (d.border! as Border).top.color;
+
+    const card = Color(0xFF1C2840), cream = Color(0xFFF8E7C9), muted = Color(0xFFAAB9D4), red = Color(0xFFF87171);
+    const bar = Color(0xD1111A2B), barLine = Color(0x1FF8E7C9);
+    const cream14 = Color(0x24F8E7C9), cream20 = Color(0x33F8E7C9);
+
+    // Signal Blue is a light skin: nothing of it may show.
+    for (final palette in [AccentPalette.emeraldInk, AccentPalette.signalBlue]) {
+      testWidgets('the page as in the mockup, on ${palette.name}', (t) async {
+        phone(t);
+        await _pump(
+          t,
+          palette: palette,
+          loadCards: () async => _allCards,
+          messages: [_msg('a', _at(14, 0), body: 'theirs'), _msg('b', _at(14, 5), mine: true, body: 'mine')],
+        );
+        expect(t.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, const Color(0xFF0C1322));
+
+        final top = t.widget<AppBar>(find.byType(AppBar));
+        expect((top.backgroundColor, (top.shape! as Border).bottom.color), (bar, barLine));
+        final bottom =
+            t.widget<Container>(find.byKey(const ValueKey('chatBottomBar'))).decoration! as BoxDecoration;
+        expect((bottom.color, edge(bottom)), (bar, barLine));
+        expect(t.getRect(find.byKey(const ValueKey('chatBottomBar'))).bottomRight, const Offset(376, 835));
+
+        const r20 = Radius.circular(20), r6 = Radius.circular(6);
+        final theirs = box(t, find.text('theirs')), mine = box(t, find.text('mine'));
+        expect((theirs.color, theirs.border), (card, null));
+        expect(theirs.borderRadius,
+            const BorderRadius.only(topLeft: r20, topRight: r20, bottomRight: r20, bottomLeft: r6));
+        expect((mine.color, mine.border), (cream, null));
+        expect(mine.borderRadius,
+            const BorderRadius.only(topLeft: r20, topRight: r20, bottomRight: r6, bottomLeft: r20));
+        expect(t.widget<Text>(find.text('theirs')).style!.color, cream);
+        expect(t.widget<Text>(find.text('mine')).style!.color, const Color(0xFF111827));
+        final time = t.widget<Text>(find.text('14:05')).style!;
+        expect((time.fontSize, time.color), (12, muted));
+
+        final pill = t.widget<Container>(find.byKey(const ValueKey('chatPill'))).decoration! as ShapeDecoration;
+        expect(pill.color, const Color(0xCC1C2840));
+        expect((pill.shape as StadiumBorder).side, BorderSide.none);
+        final both = box(t, find.text('Both in. Streak is now 30'));
+        expect((both.color, edge(both)), (card, cream20));
+        final checkIn = box(t, find.text('You checked in'));
+        expect((checkIn.color, checkIn.borderRadius, edge(checkIn)), (card, BorderRadius.circular(20), cream14));
+
+        final plus = t.widget<Material>(find.byKey(const ValueKey('chatPlan')));
+        expect((plus.shape! as CircleBorder).side.color, cream20);
+        expect(t.getSize(find.byKey(const ValueKey('chatPlan'))), const Size(48, 48));
+        expect(t.getSize(find.byKey(const ValueKey('chatSend'))), const Size(48, 48));
+        final field = t.widget<TextField>(find.byType(TextField)).decoration!;
+        expect(t.getSize(find.byType(TextField)).height, 48);
+        expect((field.fillColor, field.enabledBorder!.borderSide), (card, BorderSide.none));
+        expect((field.enabledBorder! as OutlineInputBorder).borderRadius, BorderRadius.circular(24));
+      });
+
+      testWidgets('invite card, options sheet and dialogs, on ${palette.name}', (t) async {
+        phone(t);
+        final chat = _FakeChat();
+        await _pump(t, palette: palette, chat: chat, loadCards: () async => [_invite('w1')]);
+        final invite = find.byKey(const ValueKey('invite-w1'));
+        final look = t.widget<Container>(invite).decoration! as BoxDecoration;
+        expect((look.color, look.borderRadius, edge(look)), (card, BorderRadius.circular(20), cream14));
+        expect(t.getSize(find.descendant(of: invite, matching: find.byType(DecoratedBox)).first).width, 264);
+        expect(t.getTopLeft(find.text('Upper body')).dx - t.getTopLeft(invite).dx, inInclusiveRange(16, 17));
+        expect(t.widget<Text>(find.text('WORKOUT INVITE')).style!.color, const Color(0xFFFBBF24));
+        for (final button in [
+          find.widgetWithText(FilledButton, 'Join'),
+          find.widgetWithText(OutlinedButton, "Can't"),
+        ]) {
+          expect(t.getSize(button).height, greaterThanOrEqualTo(48));
+        }
+
+        await t.tap(find.byIcon(Icons.more_horiz_rounded));
+        await t.pumpAndSettle();
+        expect(t.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor, const Color(0xFF111A2B));
+        var y = 0.0;
+        for (final title in [
+          'View profile',
+          'Invite to workout',
+          'Mute notifications',
+          'Report a message',
+          'Block Sam',
+          'Remove buddy',
+        ]) {
+          expect(t.getTopLeft(find.text(title)).dy, greaterThan(y), reason: title);
+          y = t.getTopLeft(find.text(title)).dy;
+          final danger = ['Report a message', 'Block Sam', 'Remove buddy'].contains(title);
+          expect(t.widget<Text>(find.text(title)).style!.color, danger ? red : cream, reason: title);
+          final row = find.ancestor(of: find.text(title), matching: find.byType(InkWell));
+          expect(t.widget<Icon>(find.descendant(of: row, matching: find.byType(Icon))).color, danger ? red : muted);
+        }
+        final line = t.getCenter(find.byType(Divider)).dy;
+        expect(line, greaterThan(t.getBottomLeft(find.text('Until I turn it back on')).dy));
+        expect(line, lessThan(t.getTopLeft(find.text('Report a message')).dy));
+
+        await t.tap(find.text('Block Sam'));
+        await t.pumpAndSettle();
+        final dialog = t.widget<Dialog>(find.byType(Dialog));
+        expect((dialog.backgroundColor, (dialog.shape! as RoundedRectangleBorder).borderRadius),
+            (card, BorderRadius.circular(20)));
+        expect(t.widget<Text>(find.text('Block Sam?')).style!.color, cream);
+        for (final button in [
+          find.widgetWithText(FilledButton, 'Block and remove'),
+          find.widgetWithText(OutlinedButton, 'Cancel'),
+          find.widgetWithText(TextButton, 'Mute instead'),
+        ]) {
+          expect(t.getSize(button).height, greaterThanOrEqualTo(48));
+        }
+
+        // A toast from inside the sheet keeps the skin's own colours.
+        await t.tap(find.text('Mute instead'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('For 8 hours'));
+        await t.pumpAndSettle();
+        expect(t.widget<SnackBar>(find.byType(SnackBar)).backgroundColor, AppColors.fromAccent(palette).claySurface);
+      });
+    }
+
+    testWidgets('a light skin: the back arrow is cream and the status bar icons are light', (t) async {
+      phone(t);
+      await t.pumpWidget(MaterialApp(
+        theme: AppTheme.fromAccent(AccentPalette.signalBlue),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ChatThreadPage(
+                  thread: _FakeThread(),
+                  buddy: const {'id': _sam, 'display_name': 'Sam'},
+                  avatar: const SizedBox.square(dimension: 36),
+                  streak: 14,
+                  meIn: false,
+                  buddyIn: true,
+                  meColor: _c.avatarRing,
+                  buddyColor: _c.avatarRing,
+                  userId: null,
+                  now: () => _now,
+                ),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      final arrow = find.descendant(of: find.byType(BackButton), matching: find.byType(Icon));
+      expect(IconTheme.of(t.element(arrow)).color, cream);
+      expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.light);
+    });
+
+    testWidgets('two quick taps on an option close the sheet only, not the chat', (t) async {
+      phone(t);
+      await _pump(t, chat: _FakeChat());
+      await t.tap(find.byIcon(Icons.more_horiz_rounded));
+      await t.pumpAndSettle();
+      final row = t.widget<InkWell>(
+          find.ancestor(of: find.text('Report a message'), matching: find.byType(InkWell)));
+      row.onTap!();
+      row.onTap!();
+      await t.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(ChatThreadPage), findsOneWidget);
+    });
+
+    testWidgets('reduced motion: the options are up at once', (t) async {
+      phone(t);
+      await _pump(t, chat: _FakeChat(), still: true);
+      await t.tap(find.byIcon(Icons.more_horiz_rounded));
+      await t.pump();
+      await t.pump();
+      expect(t.getRect(find.byType(BottomSheet)).bottom, 835);
+    });
+
+    for (final scale in [1.0, 2.0, 3.2]) {
+      testWidgets('360 x 640, keyboard open, text x$scale: long messages and a long draft fit', (t) async {
+        phone(t, const Size(360, 640));
+        t.view.viewInsets = const FakeViewPadding(bottom: 280);
+        final th = await _pump(
+          t,
+          scale: scale,
+          name: 'Bartholomew Montgomery-Fitzgerald the Third',
+          loadCards: () async => [_invite('w1')],
+          messages: [
+            _msg('a', _at(14, 0), body: 'A long message that wraps over several lines ' * 3),
+            _msg('b', _at(14, 1), mine: true, body: 'x' * 500),
+          ],
+        );
+        expect(t.takeException(), isNull);
+        expect(t.getSize(find.ancestor(of: find.text('x' * 500), matching: find.byType(Container)).first).width,
+            lessThanOrEqualTo(360 * .78 + .01));
+        await t.enterText(find.byType(TextField), 'a line\n' * 30);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(t.getRect(find.byKey(const ValueKey('chatBottomBar'))).bottom, 360, reason: 'on the keyboard');
+        expect(find.byKey(const ValueKey('chatSend')).hitTestable(), findsOneWidget);
+        th.rateLimitedUntil = _now.add(const Duration(minutes: 20));
+        await t.enterText(find.byType(TextField), 'a' * 460); // the counter too
+        th.changed();
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('360 x 640, text x$scale: cards, options and dialogs fit', (t) async {
+        phone(t, const Size(360, 640));
+        final chat = _FakeChat()..mutes = {_sam: null};
+        await _pump(t, scale: scale, chat: chat, loadCards: () async => _allCards);
+        expect(t.takeException(), isNull);
+        await t.tap(find.byIcon(Icons.more_horiz_rounded));
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.text('Remove buddy'));
+        await t.pumpAndSettle();
+        expect(find.text('Remove buddy').hitTestable(), findsOneWidget);
+        await t.ensureVisible(find.text('Block Sam'));
+        await t.tap(find.text('Block Sam'));
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.text('Mute instead'));
+        await t.pumpAndSettle();
+        expect(find.text('Mute instead').hitTestable(), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
   });
 }

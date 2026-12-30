@@ -6,6 +6,7 @@ import '../home/scene_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/run_once.dart';
 import 'midnight_dialog.dart';
+import 'midnight_sheet.dart';
 
 /// What holding a buddy's row brings up (dev/buddies_mountain_spec.md): who it
 /// is, and what you can do together. Each action closes the sheet first.
@@ -23,29 +24,18 @@ Future<void> showBuddyOptions(
   required FutureOr<void> Function() onProfile,
   required FutureOr<void> Function() onRemove,
 }) {
-  final theme = midnightTheme(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: MidnightColors.panel,
-    barrierColor: MidnightColors.scrim,
-    clipBehavior: Clip.antiAlias,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-    sheetAnimationStyle: MediaQuery.disableAnimationsOf(context) ? AnimationStyle.noAnimation : null,
-    builder: (_) => Theme(
-      data: theme,
-      child: _BuddyOptions(
-        name: name,
-        avatar: avatar,
-        streak: streak,
-        actions: [
-          if (onMessage != null) (Icons.chat_bubble_outline, 'Message', 'Open your chat', onMessage),
-          (Icons.fitness_center_outlined, 'Invite to workout', 'Schedule a session together', onInvite),
-          (Icons.person_outline, 'View profile', 'Stats, achievements & history', onProfile),
-          (Icons.person_remove_outlined, _remove, 'Deletes your shared streak', onRemove),
-        ],
-      ),
+  return showMidnightSheet<void>(
+    context,
+    _BuddyOptions(
+      name: name,
+      avatar: avatar,
+      streak: streak,
+      actions: [
+        if (onMessage != null) (Icons.chat_bubble_outline, 'Message', 'Open your chat', onMessage),
+        (Icons.fitness_center_outlined, 'Invite to workout', 'Schedule a session together', onInvite),
+        (Icons.person_outline, 'View profile', 'Stats, achievements & history', onProfile),
+        (Icons.person_remove_outlined, _remove, 'Deletes your shared streak', onRemove),
+      ],
     ),
   );
 }
@@ -75,71 +65,38 @@ class _BuddyOptionsState extends State<_BuddyOptions> {
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-        padding: EdgeInsets.only(top: 12, bottom: 16 + MediaQuery.paddingOf(context).bottom),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(color: MidnightColors.muted, borderRadius: BorderRadius.circular(2)),
+  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+          child: MergeSemantics(
+            child: Row(children: [
+              ExcludeSemantics(child: widget.avatar),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    widget.name,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: MidnightColors.text),
+                  ),
+                  if (widget.streak case final days?)
+                    Text('$days day streak', style: const TextStyle(fontSize: 14, color: MidnightColors.muted)),
+                ]),
+              ),
+            ]),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            child: MergeSemantics(
-              child: Row(children: [
-                ExcludeSemantics(child: widget.avatar),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(
-                      widget.name,
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: MidnightColors.text),
-                    ),
-                    if (widget.streak case final days?)
-                      Text('$days day streak', style: const TextStyle(fontSize: 14, color: MidnightColors.muted)),
-                  ]),
-                ),
-              ]),
-            ),
-          ),
-          for (final action in widget.actions) _row(context, action),
-        ]),
-      );
-
-  Widget _row(BuildContext context, (IconData, String, String, FutureOr<void> Function()) action) {
-    final (icon, title, line, act) = action;
-    final danger = title == _remove ? AppColors.of(context).danger : null;
-    void tap() => _once.latch(() {
-          Navigator.pop(context);
-          return act();
-        });
-    return Semantics(
-      container: true,
-      excludeSemantics: true,
-      button: true,
-      label: '$title. $line.',
-      onTap: tap,
-      child: InkWell(
-        onTap: tap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          child: Row(children: [
-            Icon(icon, size: 24, color: danger ?? MidnightColors.muted),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title,
-                    style: TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w700, color: danger ?? MidnightColors.text)),
-                Text(line, style: const TextStyle(fontSize: 12, color: MidnightColors.muted)),
-              ]),
-            ),
-          ]),
         ),
-      ),
-    );
-  }
+        for (final (icon, title, line, act) in widget.actions)
+          MidnightRow(
+            icon: icon,
+            title: title,
+            line: line,
+            danger: title == _remove,
+            onTap: () => _once.latch(() {
+              Navigator.pop(context);
+              return act();
+            }),
+          ),
+      ]);
 }
 
 /// "Remove Buddy?", with what goes with them.

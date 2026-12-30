@@ -143,6 +143,14 @@ abstract final class MidnightColors {
   static const onAccept = Color(0xFF06281D);
   static const scrim = Color(0x9E000000); // black at 62 %
 
+  /// The chat: its top and bottom bar with the line between them and the
+  /// messages, the note about the 24 hours, and the ticks of a seen message.
+  static const bar = Color(0xD1111A2B); // 82 %
+  static const barLine = Color(0x1FF8E7C9); // cream at 12 %
+  static const edge = Color(0x33F8E7C9); // cream at 20 %
+  static const note = Color(0xCC1C2840); // 80 %
+  static const seen = Color(0xFF34D399);
+
   /// The panel when it is up, its rows and the track of its tabs. The rows look
   /// solid at rest: the panel behind them is, and almost their colour.
   static const panelUp = kBuddiesGlass ? Color(0x61111A2B) : Color(0xD1111A2B); // 38 %, 82 %

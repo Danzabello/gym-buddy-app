@@ -4,13 +4,17 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../home/scene_colors.dart';
 import '../services/chat_cards.dart';
 import '../services/chat_service.dart';
 import '../services/handshake_service.dart';
 import '../services/tab_refresh.dart' show profileZone;
 import '../theme/app_theme.dart';
+import '../utils/run_once.dart';
+import '../widgets/buddy_actions.dart';
 import '../widgets/buddy_chat_row.dart' show pairRingLabel;
 import '../widgets/chat_options.dart';
+import '../widgets/midnight_dialog.dart';
 import '../widgets/pair_ring.dart';
 import '../widgets/profile_view_dialog.dart';
 import '../widgets/schedule_workout_sheet.dart';
@@ -141,8 +145,9 @@ String? chatCounterText(String text) {
   return n > chatMaxLength ? '${n - chatMaxLength} too many' : '${chatMaxLength - n} left';
 }
 
-/// One buddy conversation, text only (boards 16, 17, 22). Closes the thread
-/// when it goes away; on app pause it only pauses it.
+/// One buddy conversation, text only (boards 16, 17, 22), on midnight on every
+/// skin (dev/buddies_mountain_spec.md); its toasts are the app's own. Closes the
+/// thread when it goes away; on app pause it only pauses it.
 class ChatThreadPage extends StatefulWidget {
   const ChatThreadPage({
     super.key,
@@ -200,6 +205,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   late int _cardsFor; // the thread load the cards were last asked for
   bool _cardsBusy = false, _cardsAgain = false;
   bool _acting = false; // an invite button call in flight
+  final _removing = RunOnce();
   final _overlaps = <String, Map<String, dynamic>>{}; // accept's overlap answer per invite
   late final HandshakeService _hs = widget.handshake ?? HandshakeService();
   late final ChatService _chat = widget.chat ?? ChatService.session;
@@ -269,17 +275,31 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   );
 
   Future<void> _options() async {
-    final choice = await showChatOptions(context, chat: _chat, buddyId: _t.buddyId, name: _name, canMute: !_ended);
+    final choice = await showChatOptions(context, chat: _chat, buddyId: _t.buddyId, name: _name, buddies: !_ended);
     if (!mounted) return;
     switch (choice) {
       case ChatOption.profile:
         _viewProfile();
+      case ChatOption.invite:
+        _planWorkout();
       case ChatOption.report:
         showClayToast(context, StatusKind.info, 'Long-press a message from $_name to report it.');
       case ChatOption.block:
         _block();
+      case ChatOption.remove:
+        _removing.run(_remove);
       case null:
     }
+  }
+
+  /// Leaves the chat once they are removed, with whatever was opened over it
+  /// in the meantime.
+  Future<void> _remove() async {
+    final route = ModalRoute.of(context);
+    if (!await removeBuddy(context, id: _t.buddyId, name: _name) || !mounted) return;
+    Navigator.of(context)
+      ..popUntil((r) => r == route)
+      ..pop();
   }
 
   /// Blocking ends the thread, so the Buddies list reloads when this page pops.
@@ -353,6 +373,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   @override
   void dispose() {
+    _removing.dispose();
     _life.dispose();
     _t.removeListener(_changed);
     _t.close();
@@ -380,12 +401,23 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+    data: midnightTheme(context),
+    child: Builder(builder: _page),
+  );
+
+  Widget _page(BuildContext context) {
     final c = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
     final limited = _t.rateLimitedUntil;
     return Scaffold(
+      backgroundColor: MidnightColors.page,
       appBar: AppBar(
+        backgroundColor: MidnightColors.bar,
+        foregroundColor: MidnightColors.text,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        shape: const Border(bottom: BorderSide(color: MidnightColors.barLine)),
         titleSpacing: 0,
         title: Semantics(
           button: true,
@@ -405,7 +437,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                       _name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: cs.onSurface),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: MidnightColors.text),
                     ),
                   ),
                 ],
@@ -432,35 +464,37 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           IconButton(
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             onPressed: _options,
-            icon: Icon(Icons.more_horiz_rounded, color: cs.onSurface, semanticLabel: 'Chat options'),
+            icon: const Icon(Icons.more_horiz_rounded, color: MidnightColors.text, semanticLabel: 'Chat options'),
           ),
         ],
       ),
       body: SafeArea(
         top: false,
+        bottom: false, // the bottom bar runs on under the system's own
         child: LayoutBuilder(
           builder: (_, box) => Column(
             children: [
-              Padding(padding: const EdgeInsets.only(top: 4, bottom: 4), child: _pill(c)),
+              _note(box.maxHeight, const EdgeInsets.fromLTRB(16, 8, 16, 4), _pill()),
               // Pinned so it is seen; scrolls inside its share at large text.
               if (_showTip)
                 Flexible(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: _tipCard(c, cs),
+                    child: _tipCard(),
                   ),
                 ),
-              Expanded(child: _body(c, cs)),
+              Expanded(child: _body(c)),
               if (limited != null && !_ended)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  child: Text(
+                _note(
+                  box.maxHeight,
+                  const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  Text(
                     chatRateLimitText(limited, _now(), _time),
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: c.subtleText),
+                    style: const TextStyle(fontSize: 12, color: MidnightColors.muted),
                   ),
                 ),
-              _ended ? _endedBar(c) : _composer(c, cs, box.maxHeight),
+              _bottomBar(_ended ? _endedNote() : _composer(c, box.maxHeight)),
             ],
           ),
         ),
@@ -468,36 +502,51 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     );
   }
 
-  Widget _pill(AppColors c) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(
-      color: c.sectionBackground,
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: c.cardBorder, width: 0.5),
+  /// A line above or under the messages. [room]: the body's height; at large
+  /// text with the keyboard up it scrolls in a fifth of that, as the box does.
+  Widget _note(double room, EdgeInsets padding, Widget child) => ConstrainedBox(
+    constraints: BoxConstraints(maxHeight: room / 5),
+    child: SingleChildScrollView(padding: padding, child: child),
+  );
+
+  /// The same look as the top bar.
+  Widget _bottomBar(Widget child) => Container(
+    key: const ValueKey('chatBottomBar'),
+    width: double.infinity,
+    decoration: const BoxDecoration(
+      color: MidnightColors.bar,
+      border: Border(top: BorderSide(color: MidnightColors.barLine)),
     ),
+    child: SafeArea(top: false, left: false, right: false, child: child),
+  );
+
+  Widget _pill() => Container(
+    key: const ValueKey('chatPill'),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    decoration: const ShapeDecoration(color: MidnightColors.note, shape: StadiumBorder()),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ExcludeSemantics(child: Icon(Icons.schedule, size: 12, color: c.subtleText)),
+        const ExcludeSemantics(child: Icon(Icons.schedule, size: 12, color: MidnightColors.muted)),
         const SizedBox(width: 4),
-        Flexible(
+        const Flexible(
           child: Text(
             "Messages disappear 24 h after they're sent",
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: c.subtleText),
+            style: TextStyle(fontSize: 12, color: MidnightColors.muted),
           ),
         ),
       ],
     ),
   );
 
-  Widget _body(AppColors c, ColorScheme cs) {
+  Widget _body(AppColors c) {
     switch (_t.status) {
       case ChatThreadStatus.loading:
         return Center(
           child: Semantics(
             label: 'Loading messages',
-            child: CircularProgressIndicator(color: c.subtleText),
+            child: const CircularProgressIndicator(color: MidnightColors.muted),
           ),
         );
       case ChatThreadStatus.loadFailed:
@@ -507,14 +556,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                const Text(
                   "Couldn't load your messages.",
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: c.subtleText),
+                  style: TextStyle(fontSize: 14, color: MidnightColors.muted),
                 ),
                 const SizedBox(height: 8),
                 TextButton(
-                  style: TextButton.styleFrom(foregroundColor: cs.onSurface, minimumSize: const Size(48, 48)),
+                  style: TextButton.styleFrom(foregroundColor: MidnightColors.text, minimumSize: const Size(48, 48)),
                   onPressed: _t.reload,
                   child: const Text('Try again'),
                 ),
@@ -535,7 +584,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 style: TextStyle(fontSize: 14, color: c.subtleText),
               ),
             ),
-          for (final e in entries) _entry(e, c, cs, now),
+          for (final e in entries) _entry(e, c, now),
         ];
         // Reversed so the newest sits at the bottom, above the keyboard.
         return ListView.builder(
@@ -547,29 +596,25 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     }
   }
 
-  Widget _tipCard(AppColors c, ColorScheme cs) => Container(
+  Widget _tipCard() => Container(
     key: const ValueKey('chatTip'),
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.fromLTRB(14, 12, 8, 4),
-    decoration: BoxDecoration(
-      color: c.cardBackground,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: c.cardBorder, width: 0.5),
-    ),
+    decoration: BoxDecoration(color: MidnightColors.card, borderRadius: BorderRadius.circular(20)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
+        const Padding(
+          padding: EdgeInsets.only(right: 6),
           child: Text(
             "Messages here disappear 24 h after they're sent. Your check-ins post here automatically.",
-            style: TextStyle(fontSize: 14, color: cs.onSurface),
+            style: TextStyle(fontSize: 14, color: MidnightColors.text),
           ),
         ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            style: TextButton.styleFrom(foregroundColor: cs.onSurface, minimumSize: const Size(48, 48)),
+            style: TextButton.styleFrom(foregroundColor: MidnightColors.text, minimumSize: const Size(48, 48)),
             onPressed: () => setState(() => _tip = false),
             child: const Text('Got it'),
           ),
@@ -578,32 +623,29 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     ),
   );
 
-  Widget _entry(ChatEntry e, AppColors c, ColorScheme cs, DateTime now) => switch (e) {
+  Widget _entry(ChatEntry e, AppColors c, DateTime now) => switch (e) {
     ChatDayLabel(:final text) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Text(
         text,
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.subtleText),
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: MidnightColors.muted),
       ),
     ),
-    ChatBubbleEntry(:final message, :final mine) => _bubble(message, mine, c, cs, now),
+    ChatBubbleEntry(:final message, :final mine) => _bubble(message, mine, c, now),
     ChatCardEntry(:final card) => switch (card) {
-      ChatCheckInCard() => _checkInCard(card, c, cs),
+      ChatCheckInCard() => _checkInCard(card),
       ChatBothInLine(:final streak) => _line(
         streak == null ? 'Both in' : 'Both in. Streak is now $streak',
-        cs.primary,
-        c.cardBackground,
-        c,
+        c.success,
+        edge: MidnightColors.edge,
       ),
       ChatStreakEndedLine(:final lost) => _line(
         'Streak ended at $lost. Start a new one today.',
-        c.subtleText,
-        c.sectionBackground,
-        c,
+        MidnightColors.muted,
       ),
-      ChatTogetherLine() => _line('30 days together', cs.primary, c.cardBackground, c),
-      ChatInviteCard() => _inviteCard(card, c, cs),
+      ChatTogetherLine() => _line('30 days together', c.success),
+      ChatInviteCard() => _inviteCard(card, c),
     },
     ChatGroupTime(:final last, :final mine, :final ticksFor) => Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 10),
@@ -611,7 +653,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         child: Row(
           mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
           children: [
-            Text(_time(last.createdAt), style: TextStyle(fontSize: 11, color: c.subtleText)),
+            Text(_time(last.createdAt), style: const TextStyle(fontSize: 12, color: MidnightColors.muted)),
             if (ticksFor != null) ...[const SizedBox(width: 4), ChatTicks(seen: _t.seen(ticksFor))],
           ],
         ),
@@ -619,8 +661,9 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     ),
   };
 
-  Widget _bubble(ChatMessage m, bool mine, AppColors c, ColorScheme cs, DateTime now) {
-    final fill = mine ? c.tint(cs.primary) : c.cardBackground;
+  static const _round = Radius.circular(20), _tail = Radius.circular(6);
+
+  Widget _bubble(ChatMessage m, bool mine, AppColors c, DateTime now) {
     final failed = m.delivery == ChatDelivery.failed;
     final sending = m.delivery == ChatDelivery.sending;
     final canRetry = failed && m.retryable && !_ended;
@@ -641,15 +684,19 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final bubble = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(16),
-        border: failed
-            ? Border.all(color: c.danger.withValues(alpha: 0.6), width: 1.2)
-            : mine
-            ? null
-            : Border.all(color: c.cardBorder, width: 0.5),
+        color: mine ? MidnightColors.text : MidnightColors.card,
+        borderRadius: BorderRadius.only(
+          topLeft: _round,
+          topRight: _round,
+          bottomRight: mine ? _tail : _round,
+          bottomLeft: mine ? _round : _tail,
+        ),
+        border: failed ? Border.all(color: c.danger, width: 1.2) : null,
       ),
-      child: Text(m.body, style: TextStyle(fontSize: 15, color: c.readableForeground(fill))),
+      child: Text(
+        m.body,
+        style: TextStyle(fontSize: 15, color: mine ? SceneColors.onButton : MidnightColors.text),
+      ),
     );
 
     return Semantics(
@@ -672,7 +719,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (sending) ...[Icon(Icons.schedule, size: 12, color: c.subtleText), const SizedBox(width: 4)],
+                  if (sending) ...[
+                    const Icon(Icons.schedule, size: 12, color: MidnightColors.muted),
+                    const SizedBox(width: 4),
+                  ],
                   Flexible(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
@@ -697,7 +747,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     chatDetailsText(m, now, profileZone, _time),
-                    style: TextStyle(fontSize: 12, color: c.subtleText),
+                    style: const TextStyle(fontSize: 12, color: MidnightColors.muted),
                   ),
                 ),
             ],
@@ -707,14 +757,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     );
   }
 
-  BoxDecoration _cardBox(AppColors c) => BoxDecoration(
-    color: c.cardBackground,
-    borderRadius: BorderRadius.circular(14),
-    border: Border.all(color: c.cardBorder, width: 0.5),
+  static final _cardBox = BoxDecoration(
+    color: MidnightColors.card,
+    borderRadius: BorderRadius.circular(20),
+    border: Border.all(color: MidnightColors.line),
   );
 
   /// Board 16: mine on the right, theirs on the left; one spoken item.
-  Widget _checkInCard(ChatCheckInCard k, AppColors c, ColorScheme cs) {
+  Widget _checkInCard(ChatCheckInCard k) {
     final what = '${k.mine ? 'You' : _name} checked in';
     final time = _time(k.at);
     return Align(
@@ -728,7 +778,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
           constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-          decoration: _cardBox(c),
+          decoration: _cardBox,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -746,8 +796,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(what, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface)),
-                    Text(time, style: TextStyle(fontSize: 12, color: c.subtleText)),
+                    Text(
+                      what,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: MidnightColors.text),
+                    ),
+                    Text(time, style: const TextStyle(fontSize: 12, color: MidnightColors.muted)),
                   ],
                 ),
               ),
@@ -759,14 +812,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
   /// A quiet centered pill: both in, streak ended, 30 days together.
-  Widget _line(String text, Color ink, Color fill, AppColors c) => Center(
+  Widget _line(String text, Color ink, {Color? edge}) => Center(
     child: Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: fill,
+        color: MidnightColors.card,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: c.cardBorder, width: 0.5),
+        border: edge == null ? null : Border.all(color: edge),
       ),
       child: Text(
         text,
@@ -777,24 +830,29 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   );
 
   /// Board 17: left-aligned. Buttons only on an invite sent to me.
-  Widget _inviteCard(ChatInviteCard k, AppColors c, ColorScheme cs) {
+  Widget _inviteCard(ChatInviteCard k, AppColors c) {
     final local = _inZone(k.plannedAt, profileZone);
     final when = '${DateFormat('EEE').format(local)} ${_time(k.plannedAt)} · ${k.minutes} min';
     final over = _overlaps[k.id];
     final state = k.sentByMe
         ? (k.accepted ? '$_name is in' : 'Waiting for $_name')
         : (k.accepted ? "You're in" : '$_name invited you');
-    final emerald = cs.primary;
     final answer = !k.sentByMe && !_ended; // an ended thread is read-only
-    final buttonSize = const Size.fromHeight(44);
+    // One line each, smaller when the text is very large.
+    // Faded while an answer is on its way.
+    Widget words(String text) => Opacity(
+      opacity: _acting ? .5 : 1,
+      child: FittedBox(fit: BoxFit.scaleDown, child: Text(text)),
+    );
+    final outline = midnightButton(ink: MidnightColors.text);
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
         key: ValueKey('invite-${k.id}'),
         margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.85),
-        decoration: _cardBox(c),
+        width: 264,
+        padding: const EdgeInsets.all(16),
+        decoration: _cardBox,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -808,7 +866,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 children: [
                   Row(
                     children: [
-                      // Gold: the palette's gold equals warn on every skin.
                       Icon(Icons.calendar_today_rounded, size: 14, color: c.warn),
                       const SizedBox(width: 6),
                       Flexible(
@@ -825,9 +882,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(k.type, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                  Text(
+                    k.type,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: MidnightColors.text),
+                  ),
                   const SizedBox(height: 2),
-                  Text(when, style: TextStyle(fontSize: 13, color: c.subtleText)),
+                  Text(when, style: const TextStyle(fontSize: 13, color: MidnightColors.muted)),
                   if (k.sentByMe || k.accepted) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -835,7 +895,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: k.accepted ? FontWeight.w600 : FontWeight.w400,
-                        color: k.accepted ? emerald : c.subtleText,
+                        color: k.accepted ? c.success : MidnightColors.muted,
                       ),
                     ),
                   ],
@@ -854,7 +914,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 child: Text(
                   'Overlaps with ${over['with_name']} at ${_time(DateTime.parse(over['with_planned_at'] as String))}. '
                   'You can keep both, but only one can run at a time.',
-                  style: TextStyle(fontSize: 13, color: cs.onSurface),
+                  style: const TextStyle(fontSize: 13, color: MidnightColors.text),
                 ),
               ),
             ],
@@ -864,23 +924,19 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 children: [
                   Expanded(
                     child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        minimumSize: buttonSize,
-                        backgroundColor: emerald,
-                        foregroundColor: c.readableForeground(emerald),
-                      ),
+                      style: midnightButton(fill: MidnightColors.accept, ink: MidnightColors.onAccept),
                       onPressed: _acting
                           ? null
                           : () => _invite(k.id, () => _hs.accept(k.id, force: over != null), join: true),
-                      child: Text(over != null ? 'Join anyway' : 'Join'),
+                      child: words(over != null ? 'Join anyway' : 'Join'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(minimumSize: buttonSize, foregroundColor: cs.onSurface),
+                      style: outline,
                       onPressed: _acting ? null : () => _invite(k.id, () => _hs.decline(k.id)),
-                      child: const Text("Can't"),
+                      child: words("Can't"),
                     ),
                   ),
                 ],
@@ -889,9 +945,9 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             if (answer && k.accepted) ...[
               const SizedBox(height: 10),
               OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: buttonSize, foregroundColor: cs.onSurface),
+                style: outline,
                 onPressed: _acting ? null : () => _invite(k.id, () => _hs.cantMakeIt(k.id)),
-                child: const Text("Can't make it"),
+                child: words("Can't make it"),
               ),
             ],
           ],
@@ -902,57 +958,64 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   void _toggleDetails(ChatMessage m) => setState(() => _detailsFor = _detailsFor == m.id ? null : m.id);
 
-  Widget _endedBar(AppColors c) => Container(
+  Widget _endedNote() => Container(
     constraints: const BoxConstraints(minHeight: 56),
     alignment: Alignment.center,
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-    child: Text(
+    child: const Text(
       "You're no longer buddies",
       textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 14, color: c.subtleText),
+      style: TextStyle(fontSize: 14, color: MidnightColors.muted),
     ),
   );
 
   /// [room]: the body's height. The box grows to about a third of it, then
   /// scrolls, so large text with the keyboard up still fits (D51).
-  Widget _composer(AppColors c, ColorScheme cs, double room) {
+  Widget _composer(AppColors c, double room) {
     final counter = chatCounterText(_text.text);
     final over = chatTextCheck(_text.text) == ChatSendCheck.tooLong;
     final enabled = _canSend;
-    final sendFill = enabled ? c.actionDeep : c.sectionBackground;
+    const none = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(24)),
+      borderSide: BorderSide.none,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (counter != null)
             Padding(
-              padding: const EdgeInsets.only(right: 60, bottom: 2),
-              child: Text(
-                counter,
-                key: const ValueKey('chatCounter'),
-                style: TextStyle(fontSize: 12, color: over ? c.danger : c.subtleText),
+              padding: const EdgeInsets.only(right: 72, bottom: 4),
+              // One line, smaller when the text is very large.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  counter,
+                  key: const ValueKey('chatCounter'),
+                  style: TextStyle(fontSize: 12, color: over ? c.danger : MidnightColors.muted),
+                ),
               ),
             ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               // Not on an ended thread: the ended bar replaces the composer.
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Semantics(
-                  button: true,
-                  label: 'Plan a workout with $_name',
-                  excludeSemantics: true,
-                  onTap: _planWorkout,
-                  child: Material(
-                    key: const ValueKey('chatPlan'),
-                    color: c.sectionBackground,
-                    shape: CircleBorder(side: BorderSide(color: c.cardBorder, width: 0.5)),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: _planWorkout,
-                      child: SizedBox.square(dimension: 44, child: Icon(Icons.add_rounded, color: cs.onSurface)),
+              Semantics(
+                button: true,
+                label: 'Plan a workout with $_name',
+                excludeSemantics: true,
+                onTap: _planWorkout,
+                child: Material(
+                  key: const ValueKey('chatPlan'),
+                  color: MidnightColors.card,
+                  shape: const CircleBorder(side: BorderSide(color: MidnightColors.edge)),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _planWorkout,
+                    child: const SizedBox.square(
+                      dimension: 48,
+                      child: Icon(Icons.add_rounded, color: MidnightColors.text),
                     ),
                   ),
                 ),
@@ -970,10 +1033,24 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                     keyboardType: TextInputType.multiline,
                     textInputAction: TextInputAction.newline,
                     textCapitalization: TextCapitalization.sentences,
+                    cursorColor: MidnightColors.text,
+                    style: const TextStyle(fontSize: 16, height: 24 / 16, color: MidnightColors.text),
                     decoration: InputDecoration(
                       hintText: 'Message $_name',
+                      hintMaxLines: 1,
+                      hintStyle: const TextStyle(
+                        fontSize: 16,
+                        height: 24 / 16,
+                        color: MidnightColors.muted,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      filled: true,
+                      fillColor: MidnightColors.card,
+                      border: none,
+                      enabledBorder: none,
+                      focusedBorder: none,
                       isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     ),
                   ),
                 ),
@@ -987,7 +1064,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 onTap: enabled ? _send : null,
                 child: Material(
                   key: const ValueKey('chatSend'),
-                  color: sendFill,
+                  color: enabled ? MidnightColors.text : MidnightColors.card,
                   shape: const CircleBorder(),
                   child: InkWell(
                     customBorder: const CircleBorder(),
@@ -996,7 +1073,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                       dimension: 48,
                       child: Icon(
                         Icons.arrow_upward_rounded,
-                        color: enabled ? c.readableForeground(sendFill) : c.subtleText,
+                        color: enabled ? SceneColors.onButton : MidnightColors.muted,
                       ),
                     ),
                   ),
@@ -1010,17 +1087,18 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 }
 
-/// D29/D30: one grey tick = sent, two emerald ticks = seen.
+/// D29/D30: one muted tick = sent, two green ticks = seen.
 class ChatTicks extends StatelessWidget {
   const ChatTicks({super.key, required this.seen});
   final bool seen;
 
   @override
-  Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    return Semantics(
-      label: seen ? 'Seen' : 'Sent',
-      child: Icon(seen ? Icons.done_all : Icons.done, size: 14, color: seen ? c.successGreen : c.subtleText),
-    );
-  }
+  Widget build(BuildContext context) => Semantics(
+    label: seen ? 'Seen' : 'Sent',
+    child: Icon(
+      seen ? Icons.done_all : Icons.done,
+      size: 14,
+      color: seen ? MidnightColors.seen : MidnightColors.muted,
+    ),
+  );
 }

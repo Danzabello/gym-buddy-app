@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../home/scene_colors.dart';
 import '../services/chat_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/run_once.dart';
+import 'midnight_dialog.dart';
+import 'midnight_sheet.dart';
 import 'pair_ring.dart';
 import 'status_toast.dart';
 
 /// Boards 18 and 19: the thread's options sheet, the block dialog, the menu on
-/// a buddy's message and the report confirm. Nothing here prints anything.
+/// a buddy's message and the report confirm, on midnight on every skin
+/// (dev/buddies_mountain_spec.md). Nothing here prints anything.
 
 /// "Muted for 5 more hours", rounded up, so never 0.
 String chatMutedLine(DateTime? until, DateTime now) {
@@ -27,157 +32,56 @@ ChatMuteFor chatMuteChoice(DateTime? until, DateTime now) => until == null
     : ChatMuteFor.eightHours;
 
 /// What the options sheet leaves to the page; muting it does itself.
-enum ChatOption { profile, report, block }
+enum ChatOption { profile, invite, report, block, remove }
 
 Future<ChatOption?> showChatOptions(
   BuildContext context, {
   required ChatService chat,
   required String buddyId,
   required String name,
-  required bool canMute,
-}) => _sheet(context, _OptionsSheet(chat: chat, buddyId: buddyId, name: name, canMute: canMute));
+
+  /// False once they are no longer buddies: then no mute, invite or remove.
+  required bool buddies,
+}) => showMidnightSheet(context, _OptionsSheet(chat: chat, buddyId: buddyId, name: name, buddies: buddies));
 
 enum ChatMessageAction { copy, report }
 
 /// The long-press menu on a buddy's message; [details] is its D34 line.
-Future<ChatMessageAction?> showChatMessageMenu(BuildContext context, {required String details}) => _sheet(
+Future<ChatMessageAction?> showChatMessageMenu(BuildContext context, {required String details}) => showMidnightSheet(
   context,
   Builder(
-    builder: (context) {
-      final c = AppColors.of(context);
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            child: Text(details, style: TextStyle(fontSize: 12, color: c.subtleText)),
-          ),
-          _Row(title: 'Copy', onTap: () => Navigator.pop(context, ChatMessageAction.copy)),
-          _Row(title: 'Report', color: c.danger, onTap: () => Navigator.pop(context, ChatMessageAction.report)),
-        ],
-      );
-    },
+    builder: (context) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+          child: Text(details, style: const TextStyle(fontSize: 12, color: MidnightColors.muted)),
+        ),
+        MidnightRow(
+          icon: Icons.copy_outlined,
+          title: 'Copy',
+          onTap: () => Navigator.pop(context, ChatMessageAction.copy),
+        ),
+        MidnightRow(
+          icon: Icons.flag_outlined,
+          title: 'Report',
+          danger: true,
+          onTap: () => Navigator.pop(context, ChatMessageAction.report),
+        ),
+      ],
+    ),
   ),
 );
 
-Future<T?> _sheet<T>(BuildContext context, Widget child) {
-  final c = AppColors.of(context);
-  return showModalBottomSheet<T>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: c.cardBackground,
-    clipBehavior: Clip.antiAlias,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-    builder: (_) => SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.only(top: 12, bottom: 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(color: c.cardBorder, borderRadius: BorderRadius.circular(2)),
-            ),
-            child,
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-/// One 52 px row, spoken as one item. [selected] makes it a radio option.
-class _Row extends StatelessWidget {
-  const _Row({
-    required this.title,
-    this.subtitle,
-    this.color,
-    this.chevron = false,
-    this.selected,
-    this.label,
-    this.onTap,
-  });
-
-  final String title;
-  final String? subtitle;
-  final Color? color;
-  final bool chevron;
-  final bool? selected;
-  final String? label;
-
-  /// Null and not a radio: plain text, not a button.
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final radio = selected != null;
-    return Semantics(
-      container: true,
-      excludeSemantics: true,
-      button: !radio && onTap != null,
-      inMutuallyExclusiveGroup: radio ? true : null,
-      checked: selected,
-      label: label ?? (subtitle == null ? title : '$title. $subtitle.'),
-      onTap: onTap,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-          child: Row(
-            children: [
-              if (radio) ...[
-                Icon(
-                  selected! ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                  size: 22,
-                  color: selected! ? cs.primary : c.subtleText,
-                ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: radio ? 15 : 16,
-                        fontWeight: radio ? FontWeight.w500 : FontWeight.w700,
-                        color: color ?? cs.onSurface,
-                      ),
-                    ),
-                    if (subtitle != null) Text(subtitle!, style: TextStyle(fontSize: 12, color: c.subtleText)),
-                  ],
-                ),
-              ),
-              if (chevron) Icon(Icons.chevron_right_rounded, size: 20, color: c.subtleText),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _OptionsSheet extends StatefulWidget {
-  const _OptionsSheet({required this.chat, required this.buddyId, required this.name, required this.canMute});
+  const _OptionsSheet({required this.chat, required this.buddyId, required this.name, required this.buddies});
 
   final ChatService chat;
   final String buddyId;
   final String name;
 
-  /// False once they are no longer buddies: the server refuses the mute.
-  final bool canMute;
+  final bool buddies;
 
   @override
   State<_OptionsSheet> createState() => _OptionsSheetState();
@@ -188,10 +92,20 @@ class _OptionsSheetState extends State<_OptionsSheet> {
   DateTime? _until;
   String? _error;
 
+  // Every choice closes the sheet, so one per sheet.
+  final _once = RunOnce();
+  void _choose(ChatOption option) => _once.latch(() => Navigator.pop(context, option));
+
+  @override
+  void dispose() {
+    _once.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.canMute) _loadMute();
+    if (widget.buddies) _loadMute();
   }
 
   Future<void> _loadMute() async {
@@ -217,7 +131,8 @@ class _OptionsSheetState extends State<_OptionsSheet> {
     final ok = await call();
     if (!mounted) return;
     if (ok) {
-      showClayToast(context, StatusKind.success, done);
+      // The navigator's context: a toast keeps the app's own colours.
+      showClayToast(Navigator.of(context).context, StatusKind.success, done);
       Navigator.pop(context);
     } else {
       setState(() {
@@ -229,11 +144,10 @@ class _OptionsSheetState extends State<_OptionsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppColors.of(context);
     final now = widget.chat.serverNow();
     final chosen = _muted ? chatMuteChoice(_until, now) : null;
 
-    Widget option(ChatMuteFor howLong, String title, String label, String done) => _Row(
+    Widget option(ChatMuteFor howLong, String title, String label, String done) => MidnightRow(
       title: title,
       label: label,
       selected: chosen == howLong,
@@ -248,20 +162,32 @@ class _OptionsSheetState extends State<_OptionsSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Row(
+        const SizedBox(height: 8),
+        MidnightRow(
+          icon: Icons.person_outline,
           title: 'View profile',
-          subtitle: 'Current and best streak',
-          chevron: true,
-          onTap: () => Navigator.pop(context, ChatOption.profile),
+          line: 'Current and best streak',
+          onTap: () => _choose(ChatOption.profile),
         ),
-        if (widget.canMute) ...[
-          const _Row(title: 'Mute notifications', subtitle: 'Messages still arrive, no buzz'),
+        if (widget.buddies) ...[
+          MidnightRow(
+            icon: Icons.fitness_center_outlined,
+            title: 'Invite to workout',
+            line: 'Schedule a session together',
+            onTap: () => _choose(ChatOption.invite),
+          ),
+          const MidnightRow(
+            icon: Icons.notifications_off_outlined,
+            title: 'Mute notifications',
+            line: 'Messages still arrive, no buzz',
+          ),
           // Above the options: the sheet grows upwards, so when this arrives
           // nothing below it moves under a finger.
           if (_muted)
-            _Row(
+            MidnightRow(
+              icon: Icons.notifications_outlined,
               title: 'Unmute',
-              subtitle: chatMutedLine(_until, now),
+              line: chatMutedLine(_until, now),
               label: 'Unmute ${widget.name}. ${chatMutedLine(_until, now)}.',
               onTap: () => _set(
                 () => widget.chat.unmute(widget.buddyId),
@@ -271,12 +197,12 @@ class _OptionsSheetState extends State<_OptionsSheet> {
             ),
           if (_error != null) _ErrorLine(_error!, align: TextAlign.start),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             child: Semantics(
               header: true,
-              child: Text(
+              child: const Text(
                 'Mute for',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.subtleText),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: MidnightColors.muted),
               ),
             ),
           ),
@@ -289,19 +215,29 @@ class _OptionsSheetState extends State<_OptionsSheet> {
             'Muted until you turn it back on',
           ),
         ],
-        Divider(height: 17, thickness: 1, indent: 20, endIndent: 20, color: c.divider),
-        _Row(
+        const Divider(height: 17, thickness: 1, indent: 20, endIndent: 20, color: MidnightColors.line),
+        MidnightRow(
+          icon: Icons.flag_outlined,
           title: 'Report a message',
-          subtitle: 'Long-press the message to report it',
-          color: c.danger,
-          onTap: () => Navigator.pop(context, ChatOption.report),
+          line: 'Long-press the message to report it',
+          danger: true,
+          onTap: () => _choose(ChatOption.report),
         ),
-        _Row(
+        MidnightRow(
+          icon: Icons.block,
           title: 'Block ${widget.name}',
-          subtitle: widget.canMute ? 'Also removes them as your buddy' : null,
-          color: c.danger,
-          onTap: () => Navigator.pop(context, ChatOption.block),
+          line: widget.buddies ? 'Also removes them as your buddy' : null,
+          danger: true,
+          onTap: () => _choose(ChatOption.block),
         ),
+        if (widget.buddies)
+          MidnightRow(
+            icon: Icons.person_remove_outlined,
+            title: 'Remove buddy',
+            line: 'Deletes your shared streak',
+            danger: true,
+            onTap: () => _choose(ChatOption.remove),
+          ),
       ],
     );
   }
@@ -321,7 +257,7 @@ class _ErrorLine extends StatelessWidget {
       child: Text(
         text,
         textAlign: align,
-        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface),
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: MidnightColors.text),
       ),
     ),
   );
@@ -351,16 +287,20 @@ class _ConfirmDialog extends StatelessWidget {
   final Widget? bottom;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+    data: midnightTheme(context),
+    child: Builder(builder: _dialog),
+  );
+
+  Widget _dialog(BuildContext context) {
     final c = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !busy,
       child: Dialog(
-        backgroundColor: c.cardBackground,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        backgroundColor: MidnightColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+          padding: EdgeInsets.fromLTRB(24, 24, 24, bottom == null ? 24 : 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -371,29 +311,34 @@ class _ConfirmDialog extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: cs.onSurface),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: MidnightColors.text),
               ),
               const SizedBox(height: 8),
               Text.rich(
                 body,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, height: 1.4, color: c.subtleText),
+                style: const TextStyle(fontSize: 14, height: 1.4, color: MidnightColors.muted),
               ),
               if (error != null) _ErrorLine(error!),
               const SizedBox(height: 16),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  backgroundColor: c.danger,
-                  foregroundColor: c.readableForeground(c.danger),
+              Opacity(
+                opacity: busy ? .5 : 1,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton(
+                      style: midnightButton(fill: c.danger, ink: c.readableForeground(c.danger)),
+                      onPressed: busy ? null : onConfirm,
+                      child: Text(confirm, textAlign: TextAlign.center),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      style: midnightButton(ink: MidnightColors.text),
+                      onPressed: busy ? null : () => Navigator.pop(context),
+                      child: const Text('Cancel'),
+                    ),
+                  ],
                 ),
-                onPressed: busy ? null : onConfirm,
-                child: Text(confirm, textAlign: TextAlign.center),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: cs.onSurface, minimumSize: const Size.fromHeight(48)),
-                onPressed: busy ? null : () => Navigator.pop(context),
-                child: const Text('Cancel'),
               ),
               ?bottom,
             ],
@@ -469,8 +414,6 @@ class _ChatBlockDialogState extends State<ChatBlockDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
     return _ConfirmDialog(
       top: Stack(
         alignment: Alignment.center,
@@ -478,8 +421,8 @@ class _ChatBlockDialogState extends State<ChatBlockDialog> {
         children: [
           PairRing(
             size: 96,
-            meColor: c.inkMuted,
-            buddyColor: c.inkMuted,
+            meColor: MidnightColors.muted,
+            buddyColor: MidnightColors.muted,
             meIn: false,
             buddyIn: false,
             ended: true,
@@ -490,7 +433,7 @@ class _ChatBlockDialogState extends State<ChatBlockDialog> {
             child: SizedBox.square(
               dimension: 56,
               child: DecoratedBox(
-                decoration: BoxDecoration(color: c.cardBackground, shape: BoxShape.circle),
+                decoration: const BoxDecoration(color: MidnightColors.card, shape: BoxShape.circle),
                 child: FittedBox(child: widget.avatar),
               ),
             ),
@@ -504,14 +447,14 @@ class _ChatBlockDialogState extends State<ChatBlockDialog> {
                 height: 26,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: c.cardBackground,
+                  color: MidnightColors.card,
                   shape: BoxShape.circle,
-                  border: Border.all(color: c.inkMuted),
+                  border: Border.all(color: MidnightColors.muted),
                 ),
-                child: Text(
+                child: const Text(
                   '0',
                   textScaler: TextScaler.noScaling,
-                  style: TextStyle(fontSize: 14, height: 1, fontWeight: FontWeight.w800, color: c.inkMuted),
+                  style: TextStyle(fontSize: 14, height: 1, fontWeight: FontWeight.w800, color: MidnightColors.muted),
                 ),
               ),
             ),
@@ -530,11 +473,11 @@ class _ChatBlockDialogState extends State<ChatBlockDialog> {
               alignment: WrapAlignment.center,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('Just need a break?', style: TextStyle(fontSize: 12, color: c.subtleText)),
+                const Text('Just need a break?', style: TextStyle(fontSize: 12, color: MidnightColors.muted)),
                 TextButton(
                   style: TextButton.styleFrom(
-                    foregroundColor: cs.primary,
-                    minimumSize: const Size(44, 44),
+                    foregroundColor: MidnightColors.text,
+                    minimumSize: const Size(48, 48),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     textStyle: const TextStyle(
                       fontSize: 12,

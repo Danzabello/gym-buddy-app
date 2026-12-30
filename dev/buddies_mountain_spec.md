@@ -103,9 +103,18 @@ Results: card with name, @username, level and "Add" (F8E7C9, text 111827) or "Re
 48 high and at least 96 wide. "Requested" is only for whom you asked while the page is open, or who turns out to be
 asked already: the search does not say. Orange here is the count and the invite, nothing else.
 Dialogs (remove a buddy, decline a request): the words as before, card 1C2840, radius 20, buttons 48 high.
-Chat: top bar 111A2B 82 %; my bubble F8E7C9 with text 111827; their bubble 1C2840; system and check-in
-cards 1C2840; composer: round plus, 48 high field 1C2840, round send F8E7C9.
-Chat options: View profile, Invite to workout, Mute notifications, line, Report a message, Block, Remove buddy.
+Chat (step 7, corrected with the owner on 30 Dec 2026): page 0C1322. Top and bottom bar 111A2B 82 % with a cream 12 % line
+between bar and messages; messages do not scroll under them. The "24 h" pill 1C2840 80 %, no border.
+Bubbles at most 78 % wide: theirs 1C2840, corners 20/20/20/6; mine F8E7C9 with text 111827, corners 20/20/6/20 (top left,
+top right, bottom right, bottom left). Time 12 muted under them; ticks muted for sent, 34D399 for seen. Failed: a border F87171.
+"Checked in" card and invite card: 1C2840, radius 20, border cream 14 %. Invite card 264 wide, padding 16, "WORKOUT INVITE"
+FBBF24, Join 10B981 with text 06281D, Can't and Can't make it a cream outline, 48 high.
+"Both in. Streak is now N": a pill 1C2840 with a border of cream 20 %. The other lines and the tip: 1C2840, no border.
+Composer: plus 48, round, 1C2840, border cream 20 %; field 48 high, radius 24, 1C2840; send 48, round, F8E7C9, and 1C2840 with
+a muted arrow while there is nothing to send. No orange in the chat.
+Chat options: the sheet and rows of the hold sheet, with icons: View profile, Invite to workout, Mute notifications with its
+three choices, line, then Report a message, Block and Remove buddy in F87171. No longer buddies: no invite, mute or remove.
+Report and block dialogs: the words as before, card 1C2840, radius 20, buttons 48 high.
 Hold a chat row: name and streak ("14 day streak"; none while it is not known), then Message, Invite to workout, View
 profile, Remove buddy, each with its small line. 111A2B, radius 28 at the top, handle 40 x 4, scrim black 62 %, rows at
 least 56 high. No orange.

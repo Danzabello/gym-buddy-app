@@ -23,6 +23,7 @@ import 'package:gym_buddy_app/widgets/buddy_chat_row.dart';
 import 'package:gym_buddy_app/widgets/friends_page_modern.dart';
 import 'package:gym_buddy_app/widgets/pair_ring.dart';
 import 'package:gym_buddy_app/widgets/profile_view_dialog.dart';
+import 'package:gym_buddy_app/widgets/schedule_workout_sheet.dart';
 import 'package:gym_buddy_app/widgets/zero_buddies_view.dart';
 
 import 'support/fake_supabase_instance.dart';
@@ -333,6 +334,119 @@ void main() {
       expect(find.text("Blocked. They're no longer your buddy."), findsOneWidget);
       expect(names(t), unorderedEquals(['Jo', 'Alex']));
       expect(tabRefresh[AppTab.dashboard]!.stale, isTrue, reason: 'the shared streak is gone there too');
+    });
+
+    group('chat options on the page', () {
+      late Completer<Object?> answer;
+      var removed = false;
+
+      Future<void> tap(WidgetTester t, String text) async {
+        await t.ensureVisible(find.text(text));
+        await t.tap(find.text(text));
+        await t.pumpAndSettle();
+      }
+
+      /// Sam's chat with its options open. remove_friend waits for [answer].
+      Future<void> openOptions(WidgetTester t) async {
+        _phone(t);
+        answer = Completer();
+        removed = false;
+        ChatService.session = ChatService(join: (_, __, ___) => () {});
+        final base = _serverWith(now: noon);
+        FakeSupabaseInstance.reply = (req) {
+          final reply = base(req);
+          switch (req.url.pathSegments.last) {
+            case 'get_chat_messages':
+              return {
+                'server_now': noon.toUtc().toIso8601String(),
+                'is_buddy': true,
+                'conversation_id': 'f1',
+                'buddy_last_read_at': null,
+                'blocked_by_me': false,
+                'messages': [],
+              };
+            case 'remove_friend':
+              return answer.future;
+            case 'friendships' when removed:
+              return [for (final f in reply as List) if (f['friend_id'] != _sam) f];
+            case 'user_profiles' when removed:
+              return [for (final p in reply as List) if (p['id'] != _sam) p];
+          }
+          return reply;
+        };
+        await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+        await t.pumpAndSettle();
+        await tap(t, 'Sam');
+        await t.tap(find.byIcon(Icons.more_horiz_rounded));
+        await t.pumpAndSettle();
+      }
+
+      int asked() => FakeSupabaseInstance.targets.where((x) => x == 'remove_friend').length;
+
+      testWidgets('Invite to workout opens the schedule sheet with this buddy', (t) async {
+        await openOptions(t);
+        // The schedule sheet's date and time do not fit in the wide test font.
+        t.view.physicalSize = const Size(600, 835);
+        await t.pumpAndSettle();
+        await tap(t, 'Invite to workout');
+        final sheet = t.widget<ScheduleWorkoutSheet>(find.byType(ScheduleWorkoutSheet));
+        expect((sheet.preSelectedBuddyId, sheet.preSelectedBuddyName), (_sam, 'Sam'));
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+      });
+
+      testWidgets('Remove buddy: asks first; Cancel sends nothing and the chat stays', (t) async {
+        await openOptions(t);
+        await tap(t, 'Remove buddy');
+        expect(find.text('Are you sure you want to remove Sam?'), findsOneWidget);
+        await tap(t, 'Cancel');
+        expect(asked(), 0);
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+      });
+
+      testWidgets('Remove buddy: once removed the chat closes and the list has lost them', (t) async {
+        await openOptions(t);
+        tabRefresh[AppTab.dashboard]!.stale = false;
+        await tap(t, 'Remove buddy');
+        await tap(t, 'Remove');
+        expect(find.byType(ChatThreadPage), findsOneWidget, reason: 'not before the server answered');
+        // Something opened over the chat meanwhile goes with it.
+        await t.tap(find.byIcon(Icons.more_horiz_rounded));
+        await t.pumpAndSettle();
+        removed = true;
+        answer.complete(true);
+        await t.pumpAndSettle();
+        expect(asked(), 1);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(ChatThreadPage), findsNothing);
+        expect(find.text('Removed Sam'), findsOneWidget);
+        expect(names(t), unorderedEquals(['Jo', 'Alex']));
+        expect(tabRefresh[AppTab.dashboard]!.stale, isTrue);
+      });
+
+      testWidgets('Remove buddy, then back before the answer: the list still loses them', (t) async {
+        await openOptions(t);
+        await tap(t, 'Remove buddy');
+        await tap(t, 'Remove');
+        await t.tap(find.byType(BackButton));
+        await t.pumpAndSettle();
+        expect(names(t), contains('Sam'));
+        removed = true;
+        answer.complete(true);
+        await t.pumpAndSettle();
+        expect(names(t), unorderedEquals(['Jo', 'Alex']));
+        expect(find.byType(FriendsPageModern), findsOneWidget);
+        expect(find.text('Removed Sam'), findsOneWidget);
+      });
+
+      testWidgets('a refused removal says so and the chat stays', (t) async {
+        await openOptions(t);
+        await tap(t, 'Remove buddy');
+        await tap(t, 'Remove');
+        answer.completeError(Exception('down'));
+        await t.pumpAndSettle();
+        expect(find.text("Couldn't remove Sam. Please try again."), findsOneWidget);
+        expect(find.byType(ChatThreadPage), findsOneWidget);
+      });
     });
 
     testWidgets('Coach Max row: a short coming-soon toast, nothing opens', (t) async {
