@@ -48,6 +48,9 @@ class ScheduleDeps {
   final HandshakeService svc;
   final Unsubscribe Function(VoidCallback onChange) listen;
   final Future<Person> Function() loadMe;
+
+  /// My longest streak that I have not checked in for today, for the card's
+  /// "keeps it alive" line; 0 when there is none.
   final Future<int> Function() loadStreak;
 
   /// My streak with each buddy, by their user id (Coach Max and group teams
@@ -100,8 +103,12 @@ class ScheduleDeps {
             avatarId: row['avatar_id'] as String?,
             ring: ringFromHex(hex));
       },
-      loadStreak: () async => (await allStreaks())
-          .fold<int>(0, (m, s) => s.currentStreak > m ? s.currentStreak : m),
+      loadStreak: () async {
+        final me = client.auth.currentUser!.id;
+        return (await allStreaks())
+            .where((s) => !s.todayCheckIns.any((c) => c.userId == me))
+            .fold<int>(0, (m, s) => s.currentStreak > m ? s.currentStreak : m);
+      },
       loadPairStreaks: () async {
         final me = client.auth.currentUser!.id;
         return {
