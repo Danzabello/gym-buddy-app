@@ -96,6 +96,9 @@ Request card: "Wants to be your gym buddy" under the name; Accept (10B981, text 
 side by side, 48 high. No requests: a card "No pending requests", or what came of the last accept or decline, with
 "Search above to add a buddy". 24 under it the card "Not on Gym Buddy yet?", "Send them a link and build a streak
 together", with an orange "Invite a buddy", 56 high, full width. Not there while searching.
+Search (corrected with the owner later on 30 Dec 2026): one person by the whole username; capitals, spaces around it and a
+leading @ do not matter. Looks 400 ms after the last letter, with the spinner until then. Nobody: "No user found",
+"Search by exact username". It asks search_usernames, 60 searches in 10 minutes.
 Results: card with name, @username, level and "Add" (F8E7C9, text 111827) or "Requested" (cream 14 %, cream text), both
 48 high and at least 96 wide. "Requested" is only for whom you asked while the page is open, or who turns out to be
 asked already: the search does not say. Orange here is the count and the invite, nothing else.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -40,6 +42,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
 
   bool _isLoading = true;
   bool _isSearching = false;
+  Timer? _typing;
   String? _sendingRequestTo;
   String? _processingRequestId;
   final _once = RunOnce();
@@ -53,6 +56,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
   @override
   void dispose() {
     _once.dispose();
+    _typing?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -66,21 +70,30 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
     });
   }
 
-  Future<void> _searchUsers(String query) async {
-    if (query.trim().isEmpty) {
-      setState(() {
-        _searchResults = [];
-        _isSearching = false;
-      });
-      return;
-    }
-    setState(() => _isSearching = true);
-    final results = await _friendService.searchUsers(query);
-    if (!mounted) return;
+  /// Searches once the typing stops: every search counts for the limit.
+  void _typed(String text) {
+    _typing?.cancel();
+    final searching = text.trim().isNotEmpty;
+    setState(() {
+      _searchResults = [];
+      _isSearching = searching;
+    });
+    if (searching) _typing = Timer(const Duration(milliseconds: 400), () => _searchUsers(text));
+  }
+
+  Future<void> _searchUsers(String text) async {
+    final results = await _friendService.searchUsers(text);
+    // Typed on since: the answer is for the old text.
+    if (!mounted || _searchController.text != text) return;
     setState(() {
       _searchResults = results;
       _isSearching = false;
     });
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _typed('');
   }
 
   Future<void> _sendFriendRequest(String friendId, String displayName) async {
@@ -99,8 +112,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
         HapticFeedback.mediumImpact();
         showClayToast(context, StatusKind.success, 'Buddy request sent.',
             icon: Icons.check_circle);
-        _searchController.clear();
-        setState(() => _searchResults = []);
+        _clearSearch();
         final results =
             await AchievementService().checkConnectorAchievement();
         if (mounted) AchievementToast.show(context, results);
@@ -206,13 +218,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
                   else if (_searchResults.isNotEmpty)
                     ..._searchResults.map(_searchResultCard)
                   else
-                    _Note(
-                      title: 'No user found',
-                      lines: [
-                        '"${_searchController.text.trim()}" doesn\'t exist',
-                        'Search by exact username',
-                      ],
-                    ),
+                    const _Note(title: 'No user found', lines: ['Search by exact username']),
                 ] else ...[
                   _requestsHeader(context),
                   const SizedBox(height: 12),
@@ -270,17 +276,11 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
               : IconButton(
                   tooltip: 'Clear search',
                   icon: const Icon(Icons.close, size: 20, color: MidnightColors.muted),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _searchResults = []);
-                  },
+                  onPressed: _clearSearch,
                 ),
           suffixIconConstraints: const BoxConstraints.tightFor(width: 56, height: 56),
         ),
-        onChanged: (v) {
-          setState(() {});
-          _searchUsers(v);
-        },
+        onChanged: _typed,
       ),
     );
   }

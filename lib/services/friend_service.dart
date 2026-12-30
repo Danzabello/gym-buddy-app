@@ -27,45 +27,14 @@ class FriendService {
     return mine.intersection(await teamsOf(friendId));
   }
 
-  // Search for users by USERNAME (not display name)
-  Future<List<Map<String, dynamic>>> searchUsers(String query) async {
+  /// The one person with exactly this username, or nobody. Capitals, spaces
+  /// around it and a leading @ do not matter. The database looks it up, leaves
+  /// me out, and answers 60 searches in 10 minutes; after that, nobody.
+  Future<List<Map<String, dynamic>>> searchUsers(String username) async {
+    if (_supabase.auth.currentUser == null) return [];
     try {
-      if (kDebugMode) debugLog('🔎 searchUsers called with: "$query"');
-      
-      if (query.isEmpty) return [];
-      
-      final currentUserId = _supabase.auth.currentUser?.id;
-      
-      if (currentUserId == null) {
-        if (kDebugMode) debugLog('❌ No user logged in!');
-        return [];
-      }
-
-      // Remove @ symbol if user typed it
-      final cleanQuery = query.startsWith('@') ? query.substring(1) : query;
-
-      // Escape % and _ so they're treated as literal characters, not
-      // SQL LIKE wildcards (S10 audit fix — prevents broad enumeration
-      // via wildcard-typed search queries).
-      final escapedQuery = cleanQuery
-          .replaceAll('\\', '\\\\')
-          .replaceAll('%', '\\%')
-          .replaceAll('_', '\\_');
-
-      // Search by USERNAME (unique identifier for finding friends)
-      final response = await _supabase
-          .from('user_profiles')
-          .select('id, username, display_name, fitness_level, avatar_id') // 🔒 removed age
-          .ilike('username', '%$escapedQuery%')
-          .neq('id', currentUserId)
-          .not('username', 'is', null)
-          .limit(20);
-
-      if (kDebugMode) {
-        debugLog('✅ Database returned ${response.length} results');
-      }
-      
-      return List<Map<String, dynamic>>.from(response);
+      final rows = await _supabase.rpc('search_usernames', params: {'q': username});
+      return List<Map<String, dynamic>>.from(rows);
     } catch (e) {
       if (kDebugMode) debugLog('❌ Error searching users: $e');
       return [];
@@ -84,8 +53,8 @@ class FriendService {
         return FriendRequestResult.notSignedIn;
       }
 
-      // Defensive only: both callers filter self out upstream (searchUsers
-      // applies .neq('id', currentUserId)), and there is no DB-level guard,
+      // Defensive only: both callers filter self out upstream (the
+      // search_usernames function leaves the caller out), and there is no DB-level guard,
       // so don't rely on every future caller remembering.
       if (friendId == currentUserId) {
         if (kDebugMode) debugLog('❌ Cannot send a friend request to yourself');

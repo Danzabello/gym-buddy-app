@@ -13,7 +13,8 @@ import 'support/fake_supabase_instance.dart';
 
 /// What the Buddies tab asks of the server when you send, accept, decline or
 /// remove. Written and passed before step 6 of the new look (30 Dec 2026), so
-/// that it shows the look changed and the calls did not.
+/// that it shows the look changed and the calls did not. The search asks a
+/// database function since later that day.
 const _me = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const _sam = 'bbbbbbbb-0001-4aaa-8aaa-aaaaaaaaaaaa';
 const _kim = 'bbbbbbbb-0002-4aaa-8aaa-aaaaaaaaaaaa';
@@ -62,13 +63,13 @@ void main() {
           requests = [];
           return null;
         case 'user_profiles':
-          return q['username'] == null
-              ? [
-                  {'id': _sam, 'display_name': 'Sam', 'username': 'sam'},
-                ]
-              : [
-                  {'id': _kim, 'display_name': 'Kim', 'username': 'kim_lifts', 'fitness_level': 'advanced'},
-                ];
+          return [
+            {'id': _sam, 'display_name': 'Sam', 'username': 'sam'},
+          ];
+        case 'search_usernames':
+          return [
+            {'id': _kim, 'display_name': 'Kim', 'username': 'kim_lifts', 'fitness_level': 'advanced'},
+          ];
         case 'create_buddy_team':
           return {'team_id': 't1', 'streak_id': 's1', 'created': true};
         case 'remove_friend':
@@ -125,9 +126,10 @@ void main() {
   group('a request to somebody new', () {
     Future<void> add(WidgetTester t) async {
       await openAdd(t);
-      await t.enterText(find.byType(TextField), 'kim');
+      await t.enterText(find.byType(TextField), 'kim_lifts');
       await t.pumpAndSettle();
-      expect(calls(), ['GET user_profiles']);
+      expect(calls(), ['search_usernames']);
+      expect(FakeSupabaseInstance.calls.single.body, '{"q":"kim_lifts"}');
       expect(find.text('Kim'), findsOneWidget);
       expect(find.text('@kim_lifts'), findsOneWidget);
       await tap(t, find.text('Add'));
@@ -136,7 +138,7 @@ void main() {
     testWidgets('sent: the calls, the toast, the achievement; the search is empty again', (t) async {
       await add(t);
       expect(calls(), [
-        'GET user_profiles',
+        'search_usernames',
         'GET friendships',
         'POST friendships',
         'verify_achievement_progress connector',
@@ -156,7 +158,7 @@ void main() {
       testWidgets('$name: said so, nothing sent, the result stays', (t) async {
         between = row;
         await add(t);
-        expect(calls(), ['GET user_profiles', 'GET friendships']);
+        expect(calls(), ['search_usernames', 'GET friendships']);
         expect(find.text(words), findsOneWidget);
         expect(find.text('Kim'), findsOneWidget);
         await toastsGone(t);

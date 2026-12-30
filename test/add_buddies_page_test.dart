@@ -54,8 +54,8 @@ void main() {
                 'user_profiles': {'display_name': name},
               },
           ];
-        case 'user_profiles':
-          if (req.url.query.contains('nobody')) return [];
+        case 'search_usernames':
+          if (req.body.contains('nobody')) return [];
           return [
             {'id': 'kim', 'display_name': name, 'username': 'kim_lifts', 'fitness_level': 'advanced'},
           ];
@@ -194,7 +194,7 @@ void main() {
   testWidgets('results: name, username, level and a cream Add; asked, it says Requested and is done', (t) async {
     name = 'Kim';
     await pump(t);
-    await search(t, 'kim');
+    await search(t, 'kim_lifts');
     for (final text in ['Kim', '@kim_lifts', 'ADVANCED']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
@@ -214,7 +214,7 @@ void main() {
 
     // Still so when they are found again.
     await search(t, '');
-    await search(t, 'kim');
+    await search(t, 'kim_lifts');
     expect(find.text('Requested'), findsOneWidget);
   });
 
@@ -222,10 +222,76 @@ void main() {
     await pump(t);
     await search(t, 'nobody');
     expect(find.text('No user found'), findsOneWidget);
-    expect(find.text('"nobody" doesn\'t exist'), findsOneWidget);
+    expect(find.text('Search by exact username'), findsOneWidget);
+    expect(find.textContaining('exist'), findsNothing);
     await t.tap(find.byTooltip('Clear search'));
     await t.pumpAndSettle();
     expect(find.text('Buddy requests'), findsOneWidget);
+  });
+
+  group('the search waits until the typing stops', () {
+    Iterable<String> asked() =>
+        FakeSupabaseInstance.calls.where((c) => c.url.path.endsWith('search_usernames')).map((c) => c.body);
+    Future<void> type(WidgetTester t, String text, {int wait = 0}) async {
+      await t.enterText(find.byType(TextField), text);
+      await t.pump(Duration(milliseconds: wait));
+    }
+
+    testWidgets('one search for the whole name, not one a letter', (t) async {
+      await pump(t);
+      for (final text in ['k', 'ki', 'kim']) {
+        await type(t, text, wait: 300);
+      }
+      expect(asked(), isEmpty);
+      expect(find.text('No user found'), findsNothing); // not said before it has looked
+      expect(find.bySemanticsLabel('Searching'), findsOneWidget);
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pumpAndSettle();
+      expect(asked(), ['{"q":"kim"}']);
+      expect(find.text('@kim_lifts'), findsOneWidget);
+    });
+
+    testWidgets('cleared or only spaces: no search', (t) async {
+      await pump(t);
+      await type(t, 'kim');
+      await t.tap(find.byTooltip('Clear search'));
+      await t.pump(const Duration(seconds: 1));
+      await type(t, '   ', wait: 1000);
+      expect(find.text('Buddy requests'), findsOneWidget);
+      expect(asked(), isEmpty);
+    });
+
+    testWidgets('the page left before the answer: no error', (t) async {
+      final base = FakeSupabaseInstance.reply;
+      final late = Completer<Object?>();
+      FakeSupabaseInstance.reply = (req) => req.body.contains('kim') ? late.future : base(req);
+      await pump(t);
+      await type(t, 'kim', wait: 400);
+      expect(asked(), hasLength(1));
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      expect(find.byType(AddBuddiesPage), findsNothing);
+      late.complete([]);
+      await t.pump(const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('a late answer to an older text is not shown', (t) async {
+      final base = FakeSupabaseInstance.reply;
+      final late = Completer<Object?>();
+      FakeSupabaseInstance.reply = (req) => req.body.contains('kim_lifts') ? late.future : base(req);
+      await pump(t);
+      await type(t, 'kim_lifts');
+      await t.pump(const Duration(milliseconds: 400));
+      await search(t, 'nobody');
+      expect(asked(), hasLength(2));
+      late.complete([
+        {'id': 'kim', 'display_name': 'Kim', 'username': 'kim_lifts', 'fitness_level': 'advanced'},
+      ]);
+      await t.pumpAndSettle();
+      expect(find.text('Kim'), findsNothing);
+      expect(find.text('No user found'), findsOneWidget);
+    });
   });
 
   testWidgets('Invite a buddy shares once, however often it is tapped', (t) async {
@@ -253,7 +319,7 @@ void main() {
     }
     expect(find.bySemanticsLabel('Buddy requests, 1 waiting'), findsOneWidget);
     expect(find.bySemanticsLabel('Sam\nWants to be your gym buddy'), findsOneWidget);
-    await search(t, 'kim');
+    await search(t, 'kim_lifts');
     expect(find.bySemanticsLabel('Add Sam'), findsOneWidget);
     await tap(t, find.text('Add'));
     expect(find.bySemanticsLabel('Request sent to Sam'), findsOneWidget);
@@ -312,7 +378,7 @@ void main() {
       await tap(t, find.text('Cancel'));
       await t.pumpAndSettle();
       await t.scrollUntilVisible(find.byType(TextField), -200, scrollable: find.byType(Scrollable).first);
-      await search(t, 'kim');
+      await search(t, 'kim_lifts');
       await check('results');
       await tap(t, find.text('Add'));
       await check('requested');

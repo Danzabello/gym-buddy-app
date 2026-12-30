@@ -50,8 +50,9 @@ CREATE FUNCTION pg_temp.is(p_t text, p_got text, p_want text) RETURNS text LANGU
   SELECT pg_temp.ok(p_t, p_got IS NOT DISTINCT FROM p_want,
                     'got ' || coalesce(p_got, 'NULL') || CASE WHEN p_got IS DISTINCT FROM p_want THEN ', want ' || coalesce(p_want, 'NULL') ELSE '' END) $$;
 
--- search_usernames as p_u: the number of rows returned, or ERR.
-CREATE FUNCTION pg_temp.srch(p_u uuid, p_q text DEFAULT 'zzrate') RETURNS text LANGUAGE sql AS $$
+-- search_usernames as p_u: the number of rows returned, or ERR. It finds whole names only: f(9)'s unless given.
+CREATE FUNCTION pg_temp.nm(p_n int) RETURNS text LANGUAGE sql AS $$ SELECT username FROM user_profiles WHERE id = pg_temp.f(p_n) $$;
+CREATE FUNCTION pg_temp.srch(p_u uuid, p_q text DEFAULT pg_temp.nm(9)) RETURNS text LANGUAGE sql AS $$
   SELECT pg_temp.u(p_u, format('SELECT count(*)::text FROM public.search_usernames(%L)', p_q)) $$;
 CREATE FUNCTION pg_temp.nsrch(p_u uuid) RETURNS int LANGUAGE sql AS $$
   SELECT count(*)::int FROM username_search_attempts WHERE user_id = p_u $$;
@@ -93,6 +94,15 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'P0097' THEN NULL;
     END;
     r := r || pg_temp.ok('S7 limiter unavailable (table gone): search fails open', n ~ '^[1-9]', n);
+    a := pg_temp.f(5); m := pg_temp.nm(9);
+    r := r || pg_temp.is('S8 whole name only: capitals, spaces and @ ignored / part of it / % / my own',
+                         pg_temp.srch(a, '  @' || upper(m) || ' ') || '/' || pg_temp.srch(a, left(m, -1)) || '/' || pg_temp.srch(a, left(m, -1) || '%')
+                         || '/' || pg_temp.srch(a, pg_temp.nm(5)), '1/0/0/0');
+    -- The copy with capitals is stored first, so a plain LIMIT 1 would find it.
+    INSERT INTO user_profiles (id, age, username, display_name) VALUES (gen_random_uuid(), 30, 'ZZTwin_A', 'capitals');
+    INSERT INTO user_profiles (id, age, username, display_name) VALUES (gen_random_uuid(), 30, 'zztwin_a', 'lowercase');
+    r := r || pg_temp.is('S9 a lowercase name wins over a copy with capitals',
+                         pg_temp.u(a, $q$SELECT string_agg(display_name, ',') FROM public.search_usernames('ZZTwin_A')$q$), 'lowercase');
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
             WHEN OTHERS THEN r := r || ('FAIL S crashed: ' || SQLERRM);
