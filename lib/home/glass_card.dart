@@ -43,12 +43,13 @@ class GlassCard extends StatelessWidget {
       );
 }
 
-/// 0 8 24. Only outside the card: a BoxShadow also fills the space under it,
-/// which would darken the glass.
+/// 24 soft, 8 down unless [offset] says so. Only outside the card: a BoxShadow
+/// also fills the space under it, which would darken the glass.
 class GlassShadow extends CustomPainter {
-  const GlassShadow(this.radius);
+  const GlassShadow(this.radius, {this.offset = const Offset(0, 8)});
 
   final BorderRadius radius;
+  final Offset offset;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -60,7 +61,7 @@ class GlassShadow extends CustomPainter {
         ..addRect((Offset.zero & size).inflate(48))
         ..addRRect(card))
       ..drawRRect(
-        card.shift(const Offset(0, 8)),
+        card.shift(offset),
         Paint()
           ..color = SceneColors.glassShadow
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
@@ -69,7 +70,7 @@ class GlassShadow extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(GlassShadow old) => old.radius != radius;
+  bool shouldRepaint(GlassShadow old) => old.radius != radius || old.offset != offset;
 }
 
 /// The 1 px rim, and the bright line just inside its top.

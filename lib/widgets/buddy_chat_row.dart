@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../home/scene_colors.dart';
 import '../theme/app_theme.dart';
 import 'ai_disclosure_tag.dart';
 import 'avatars/animated_coach_max.dart';
@@ -18,8 +19,45 @@ String pairRingLabel(String name, int? streak, {required bool meIn, required boo
   return '$days$state';
 }
 
-/// One buddy in the chat list (board 15): still avatar, name, unread dot,
-/// one hint line, the at-risk chip and the PairRing. Read aloud as one item.
+/// The card of a row on the Buddies panel: 64 high, more only for large text.
+/// [wash] is the ring colour that fades out over it from the left.
+class _RowCard extends StatelessWidget {
+  const _RowCard({required this.children, this.wash});
+
+  final List<Widget> children;
+  final Color? wash;
+
+  static const _round = BorderRadius.all(Radius.circular(20));
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        decoration: const BoxDecoration(color: MidnightColors.row, borderRadius: _round),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 64),
+          // 10 above and below: the ring is 44.
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: _round,
+            gradient: wash == null
+                ? null
+                : LinearGradient(
+                    colors: [wash!.withAlpha(0x33), wash!.withAlpha(0)],
+                    stops: const [0, .6],
+                  ),
+          ),
+          child: Row(children: children),
+        ),
+      );
+}
+
+// Name and hint together are lower than the ring, also with the chip.
+const _nameStyle =
+    TextStyle(fontSize: 16, height: 20 / 16, fontWeight: FontWeight.w700, color: MidnightColors.text);
+const _hintStyle = TextStyle(fontSize: 12, height: 16 / 12, color: MidnightColors.rowMuted);
+
+/// One buddy in the chat list: still avatar, name, unread dot, one hint line,
+/// the at-risk chip and the PairRing. Read aloud as one item.
 class BuddyChatRow extends StatelessWidget {
   const BuddyChatRow({
     super.key,
@@ -31,7 +69,6 @@ class BuddyChatRow extends StatelessWidget {
     required this.meColor,
     required this.buddyColor,
     required this.unread,
-    required this.messagesToday,
     required this.atRisk,
     this.onBreak = false,
     this.onTap,
@@ -48,7 +85,6 @@ class BuddyChatRow extends StatelessWidget {
   final Color meColor;
   final Color buddyColor;
   final bool unread;
-  final bool messagesToday;
   final bool atRisk;
   final bool onBreak;
   final VoidCallback? onTap;
@@ -59,7 +95,7 @@ class BuddyChatRow extends StatelessWidget {
     final c = AppColors.of(context);
     final cs = Theme.of(context).colorScheme;
     final ring = pairRingLabel(name, streak, meIn: meIn, buddyIn: buddyIn);
-    final hint = messagesToday ? 'Messages today' : 'Tap to chat';
+    final hint = unread ? 'New message' : 'Tap to chat';
     final chipFill = c.tint(c.warn);
 
     return Semantics(
@@ -71,7 +107,6 @@ class BuddyChatRow extends StatelessWidget {
         ring,
         if (onBreak) 'On break.',
         if (atRisk) 'Streak at risk.',
-        if (unread) 'Unread messages.',
         '$hint.',
       ].join(' '),
       onTap: onTap,
@@ -80,28 +115,18 @@ class BuddyChatRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: c.cardBackground,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.cardBorder, width: 0.5),
-          ),
-          child: Row(children: [
+        child: _RowCard(
+          wash: buddyColor,
+          children: [
             avatar,
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
                     Flexible(
-                      child: Text(name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface)),
+                      child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _nameStyle),
                     ),
                     if (onBreak) ...[
                       const SizedBox(width: 4),
@@ -118,7 +143,7 @@ class BuddyChatRow extends StatelessWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(hint, style: TextStyle(fontSize: 12, color: c.subtleText)),
+                      Text(hint, style: _hintStyle),
                       if (atRisk)
                         Container(
                           key: const ValueKey('atRiskChip'),
@@ -131,6 +156,7 @@ class BuddyChatRow extends StatelessWidget {
                           child: Text('Streak at risk',
                               style: TextStyle(
                                   fontSize: 11,
+                                  height: 13 / 11,
                                   fontWeight: FontWeight.w700,
                                   color: c.readableForeground(chipFill))),
                         ),
@@ -149,7 +175,7 @@ class BuddyChatRow extends StatelessWidget {
               streak: streak,
               semanticLabel: ring,
             ),
-          ]),
+          ],
         ),
       ),
     );
@@ -201,7 +227,7 @@ class CoachMaxStillAvatar extends StatelessWidget {
 }
 
 /// Coach Max, pinned last: his glow circle and AI tag as elsewhere in the app,
-/// no ring and no dot. There is no chat with him (story M4).
+/// no ring, no wash and no dot. There is no chat with him (story M4).
 class CoachMaxChatRow extends StatelessWidget {
   const CoachMaxChatRow({super.key, this.onTap});
 
@@ -209,8 +235,6 @@ class CoachMaxChatRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
     return Semantics(
       container: true,
       button: onTap != null,
@@ -220,29 +244,18 @@ class CoachMaxChatRow extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: c.cardBackground,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.cardBorder, width: 0.5),
-          ),
-          child: Row(children: [
-            const CoachMaxStillAvatar(),
-            const SizedBox(width: 10),
+        child: const _RowCard(
+          children: [
+            CoachMaxStillAvatar(),
+            SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Coach Max',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cs.onSurface)),
-                const SizedBox(height: 3),
-                Text('AI coach · always on', style: TextStyle(fontSize: 12, color: c.subtleText)),
+                Text('Coach Max', maxLines: 1, overflow: TextOverflow.ellipsis, style: _nameStyle),
+                SizedBox(height: 3),
+                Text('AI coach · always on', style: _hintStyle),
               ]),
             ),
-          ]),
+          ],
         ),
       ),
     );

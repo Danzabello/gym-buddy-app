@@ -766,17 +766,29 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         ),
       AddBuddiesButton(requests: _pendingRequests.length, onTap: _openAddBuddies),
     ]);
-    Widget feed(BuildContext context) {
-      final colour = Theme.of(context).colorScheme.primary;
-      return _isLoading
-          ? Center(child: CircularProgressIndicator(color: colour))
-          : RefreshIndicator(onRefresh: _load, color: colour, child: _buildBuddiesFeed(context));
-    }
+    Widget spinner(BuildContext context) =>
+        Center(child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary));
 
     if (widget.showChat) {
+      // Accepted buddies only: Coach Max is a team, never a friendship.
       return BuddiesLayout(
         header: header,
-        panel: feed,
+        row: _chatRow,
+        trailing: (context) => [
+          if (_hasCoachMax)
+            CoachMaxChatRow(
+              onTap: () => showClayToast(this.context, StatusKind.info, 'Chat with Coach Max is coming soon'),
+            ),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 0), child: _inviteGhost(context)),
+        ],
+        emptyPanel: (context) => _isLoading
+            ? spinner(context)
+            : ZeroBuddiesView(
+                requests: _pendingRequests.length,
+                onInvite: () => _once.run(_shareInviteLink),
+                onAddBuddies: _openAddBuddies,
+              ),
+        onRefresh: () => _load(showLoading: false),
         loading: _isLoading && _friends.isEmpty,
         friends: _friends,
         inToday: _checkedInToday,
@@ -795,7 +807,18 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [header, Expanded(child: feed(context))],
+          children: [
+            header,
+            Expanded(
+              child: _isLoading
+                  ? spinner(context)
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      color: Theme.of(context).colorScheme.primary,
+                      child: _buildBuddiesFeed(context),
+                    ),
+            ),
+          ],
         ),
       ),
     );
@@ -804,18 +827,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   // ══════════════════════════════════════════════════════════
   // BUDDIES FEED — activity feed layout
   // ══════════════════════════════════════════════════════════
-  /// [context] is the panel's, so the list takes its colours.
   Widget _buildBuddiesFeed(BuildContext context) {
-    if (widget.showChat) {
-      // Accepted buddies only: Coach Max is a team, never a friendship.
-      return _friends.isEmpty
-          ? ZeroBuddiesView(
-              requests: _pendingRequests.length,
-              onInvite: () => _once.run(_shareInviteLink),
-              onAddBuddies: _openAddBuddies,
-            )
-          : _buildChatList(context);
-    }
     if (_friends.isEmpty) return _buildEmptyBuddies();
     final appColors = AppColors.of(context);
 
@@ -863,76 +875,37 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     );
   }
 
-  // ══════════════════════════════════════════════════════════
-  // CHAT LIST (board 15, flag on): one list, newest message first, pairs with
-  // no message after in today's order, Coach Max last.
-  // ══════════════════════════════════════════════════════════
-  Widget _buildChatList(BuildContext context) {
+  /// One row of the chat list. [context] is the panel's.
+  Widget _chatRow(BuildContext context, String id) {
+    final f = _friends.firstWhere((f) => f['id'] == id);
     final me = Supabase.instance.client.auth.currentUser?.id;
     final now = widget.now?.call() ?? DateTime.now();
     final zone = profileZone;
     final evening = (zone == null ? now : tz.TZDateTime.from(now, zone)).hour >= 18;
-    final dayAgo = now.subtract(chatLifetime);
-    DateTime? newest(Map<String, dynamic> f) {
-      final t = _newest[f['friendship_id']];
-      return t != null && t.isAfter(dayAgo) ? t : null;
-    }
-
-    final order = [..._notCheckedInFriends, ..._checkedInFriends];
-    final talked = [for (final f in order) if (newest(f) != null) f];
-    // Ties keep today's order (List.sort is not stable).
-    talked.sort((a, b) {
-      final c = newest(b)!.compareTo(newest(a)!);
-      return c != 0 ? c : order.indexOf(a) - order.indexOf(b);
-    });
-    final rows = [...talked, for (final f in order) if (newest(f) == null) f];
     final ringDefault = AppColors.of(context).avatarRing;
-
-    Widget row(Map<String, dynamic> f) {
-      final id = f['id'] as String;
-      final s = _buddyStreaks[id];
-      final meIn = s?.todayCheckIns.any((c) => c.userId == me) ?? false;
-      final buddyIn = s?.todayCheckIns.any((c) => c.userId == id) ?? false;
-      final onBreak = _onBreakToday.contains(id);
-      return BuddyChatRow(
-        name: f['display_name'] as String? ?? 'Buddy',
-        avatar: _avatarWidget(f, 40, _borderColor(f['avatar_border'] as String?)),
-        streak: s?.currentStreak,
-        meIn: meIn,
-        buddyIn: buddyIn,
-        meColor: _ringColors[me] ?? ringDefault,
-        buddyColor: _ringColors[id] ?? ringDefault,
-        unread: _unread.contains(id),
-        messagesToday: newest(f) != null,
-        atRisk: s != null && evening && !(meIn && buddyIn) && !onBreak,
-        onBreak: onBreak,
-        onTap: () => _once.run(() => _openChat(f)),
-        onLongPress: () {
-          HapticFeedback.mediumImpact();
-          _once.run(() async {
-            await _showBuddySheet(f);
-            _reloadChat();
-          });
-        },
-      );
-    }
-
-    return ListView(
-      padding: EdgeInsets.only(
-        top: 12,
-        bottom: 20 + 62 + MediaQuery.paddingOf(context).bottom,
-      ),
-      children: [
-        for (final f in rows) row(f),
-        if (_hasCoachMax)
-          CoachMaxChatRow(
-            onTap: () => showClayToast(this.context, StatusKind.info, 'Chat with Coach Max is coming soon'),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: _inviteGhost(context),
-        ),
-      ],
+    final s = _buddyStreaks[id];
+    final meIn = s?.todayCheckIns.any((c) => c.userId == me) ?? false;
+    final buddyIn = s?.todayCheckIns.any((c) => c.userId == id) ?? false;
+    final onBreak = _onBreakToday.contains(id);
+    return BuddyChatRow(
+      name: f['display_name'] as String? ?? 'Buddy',
+      avatar: _avatarWidget(f, 40, _borderColor(f['avatar_border'] as String?)),
+      streak: s?.currentStreak,
+      meIn: meIn,
+      buddyIn: buddyIn,
+      meColor: _ringColors[me] ?? ringDefault,
+      buddyColor: _ringColors[id] ?? ringDefault,
+      unread: _unread.contains(id),
+      atRisk: s != null && evening && !(meIn && buddyIn) && !onBreak,
+      onBreak: onBreak,
+      onTap: () => _once.run(() => _openChat(f)),
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        _once.run(() async {
+          await _showBuddySheet(f);
+          _reloadChat();
+        });
+      },
     );
   }
 

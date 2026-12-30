@@ -9,7 +9,9 @@ Panel and all other Buddies screens (always midnight, on every skin):
 page 0C1322 | panel 111A2B | card 1C2840 | text F8E7C9 | soft text D6E5DC | muted AAB9D4
 track black 34 % | selected tab F8E7C9 with text 111827 | line F8E7C9 14 %
 unread dot 16A34A | request badge F87171 | accept 10B981 with text 06281D | danger text F87171
-Panel glass, ONLY when swiped up: panel 111A2B 38 %, card 1E2B46 50 %, track 060A16 40 %,
+Panel when up, as used: 111A2B 82 %, card 1C2840 80 %, no blur. Decided by test on the Pixel 7a, 30 Dec 2026: blur
+missed more frames while dragging (4.1 % of them against 2.4 %). Scrolling the list went the other way (0.5 % against 1.4 %).
+Panel glass, not used (kBuddiesGlass in lib/home/scene_colors.dart is off), only when up: panel 111A2B 38 %, card 1E2B46 50 %, track 060A16 40 %,
 muted D3DCEE, blur 6, saturation 1.5, 1 dp top border F8E7C9 20 %.
 
 ## Sky
@@ -55,20 +57,28 @@ At y 128: "Your buddies today" (16, soft). At y 158: the number (72, extra bold,
 and "of 15 are in" (22, soft) on one baseline. Both fade out when the panel goes up.
 
 ## Panel
-Rest top y 446. Up top y 128 (keep it clear of the header on other sizes). Radius 28. Shadow above.
-380 ms, cubic (.22, 1, .36, 1). Handle 40 x 4 in a 24 high button that also opens and closes it.
+Corrected with the owner on 29 and 30 Dec 2026 (step 4).
+Rest top y 446. Opens to just under the header, never over it (about y 145 on the owner's phone). Radius 28. Shadow above.
+At rest it is solid and turns see-through as it opens; the headline fades out at the same time.
+380 ms, cubic (.22, 1, .36, 1), for the handle, the tabs and the back button. Let go of the list while dragging, the
+sheet snaps at a constant speed (Flutter's own). Reduced motion: it jumps.
+Handle 40 x 4 in a 24 high button over the full width that also opens and closes it: the owner's exception to 48 dp.
 Drag up opens. The list scrolls only when up. Dragging down at the top of the list closes it. Back closes it.
-Tabs "Chats" and "Unread", 48 high, side margin 16, in a rounded track. A green dot on Unread when
-something is unread. No counts, no favourites, no stars.
-Search field (48 high, "Search all 15 buddies") only when up.
-Rows: 64 high, gap 8, radius 20, avatar 40, name bold, second line 12 muted ("New message" or "Tap to chat"),
-green dot after an unread name, streak inside the pair ring at the right.
-Row background: a left-to-right wash of the buddy's ring colour (alpha 0x33) fading out at 60 %.
-Chats = the 15 most recent, unread first. Coach Max, then Invite, at the end of Chats.
-Unread empty: "No unread messages." Search with no match: "No buddy with that name."
-A search result outside the 15 reads "Not in your recent 15 · tap to chat".
+At rest, pulling down on the scene or the list refreshes. Closing the panel never does.
+Tabs "Chats" and "Unread": 48 high, radius 20, in a track of black 34 % with 4 padding and radius 24, side margin 16.
+A green dot on Unread when something is unread. No counts, no favourites, no stars.
+Rows: 64 high (more only for large text), gap 8, side margin 16, padding 12, radius 20, no border, avatar 40, name 16
+bold, second line 12 muted ("New message" when unread, else "Tap to chat"), green dot after an unread name, streak
+inside the pair ring (44) at the right.
+Row background: 1C2840 under a left-to-right wash of the buddy's ring colour (alpha 0x33) fading out at 60 %.
+Coach Max: the same card, plain.
+Chats = the 15 most recent: unread, newest message, last trained together, name. Then Coach Max, then Invite.
+Unread = everybody with an unread message, in the same order. Empty: "No unread messages."
 Kept from today's app: the "streak at risk" chip and the break shield on a row.
+No buddies: no handle, no tabs, and the panel stands still.
 Bottom padding clears the floating nav bar.
+Not in step 4: the search field (48 high, "Search all 15 buddies", only when up; no match "No buddy with that name.";
+a result outside the 15 "Not in your recent 15 · tap to chat"). Until then the header's search finds everybody.
 
 ## Other screens
 Add buddies: back + "Add buddies"; search field 56 high "Search by username..."; "Buddy requests" with

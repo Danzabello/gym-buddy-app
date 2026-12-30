@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:gym_buddy_app/home/buddies_chats.dart';
 import 'package:gym_buddy_app/home/buddies_layout.dart';
 import 'package:gym_buddy_app/home/buddies_preview.dart';
 import 'package:gym_buddy_app/home/buddy_houses.dart';
@@ -520,9 +521,12 @@ void main() {
               onCoinsTap: () {},
               child: BuddiesLayout(
                 header: const AppHeader(title: 'Buddies', actions: []),
-                panel: (_) => n == 0 && !loading
-                    ? ZeroBuddiesView(requests: 2, onInvite: () {}, onAddBuddies: () {})
-                    : const SizedBox.expand(key: ValueKey('panel')),
+                row: (_, id) => SizedBox(height: 72, child: Text(id)),
+                trailing: (_) => const [],
+                emptyPanel: (_) => loading
+                    ? const SizedBox.expand()
+                    : ZeroBuddiesView(requests: 2, onInvite: () {}, onAddBuddies: () {}),
+                onRefresh: () async {},
                 loading: loading,
                 friends: [
                   for (var i = 0; i < n; i++)
@@ -545,8 +549,7 @@ void main() {
       await t.pump(const Duration(seconds: 1));
     }
 
-    Rect panel(WidgetTester t, int n) =>
-        t.getRect(n == 0 ? find.byType(ZeroBuddiesView) : find.byKey(const ValueKey('panel')));
+    Rect panel(WidgetTester t) => t.getRect(find.byKey(const ValueKey('panelSurface')));
 
     for (final size in const [Size(376, 835), Size(412, 915), Size(360, 640)]) {
       for (final n in const [0, 1, 5, 6, 15, 16, 50, 51, 500, 1200]) {
@@ -555,10 +558,10 @@ void main() {
             await pump(t, n, size: size, text: text);
             expect(t.takeException(), isNull, reason: 'nothing overflows');
             final k = size.width / 412;
-            final top = panel(t, n).top;
+            final top = panel(t).top;
             expect(top, closeTo(446 * size.width / 376, .1));
             expect(size.height - top, greaterThanOrEqualTo(200));
-            expect(panel(t, n).bottom, size.height);
+            expect(panel(t).bottom, size.height);
 
             final stars = n > 50;
             final NamedPainter painter = stars ? _stars(t) : _tents(t);
@@ -636,7 +639,7 @@ void main() {
         expect(find.textContaining(' of $n are in', findRichText: true), findsOneWidget);
         expect(find.bySemanticsLabel(RegExp('^Preview: made-up buddies.*Sam is in. Alex is not in yet. Jo is on a break')),
             findsOneWidget);
-        expect(find.byKey(const ValueKey('panel')), findsOneWidget);
+        expect(find.byType(BuddiesChats), findsOneWidget);
         expect(t.takeException(), isNull);
       }
       await t.tap(find.byType(BuddiesHeadline));
@@ -687,14 +690,14 @@ void main() {
         for (final text in const [1.0, 3.0]) {
           await pump(t, 15, size: size, text: text);
           expect(t.takeException(), isNull, reason: '$size x$text');
-          expect(panel(t, 15).height, greaterThanOrEqualTo(199.9), reason: '$size x$text');
+          expect(panel(t).height, greaterThanOrEqualTo(199.9), reason: '$size x$text');
         }
       }
     });
 
     testWidgets('Signal Blue: the panel is midnight, a default ring stays the skin\'s own', (t) async {
       await pump(t, 5, palette: AccentPalette.signalBlue);
-      final inside = t.element(find.byKey(const ValueKey('panel')));
+      final inside = t.element(find.byType(BuddiesChats));
       final c = AppColors.of(inside);
       expect((c.cardBackground, c.subtleText), (MidnightColors.card, MidnightColors.muted));
       expect(Theme.of(inside).colorScheme.onSurface, MidnightColors.text);

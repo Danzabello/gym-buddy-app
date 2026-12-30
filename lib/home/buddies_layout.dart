@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../services/team_streak_service.dart' show TeamStreak;
 import '../theme/app_theme.dart';
+import 'buddies_chats.dart';
+import 'buddies_panel.dart';
 import 'buddies_preview.dart';
 import 'buddy_painter.dart';
 import 'buddy_scene.dart';
@@ -17,7 +19,10 @@ class BuddiesLayout extends StatelessWidget {
   const BuddiesLayout({
     super.key,
     required this.header,
-    required this.panel,
+    required this.row,
+    required this.trailing,
+    required this.emptyPanel,
+    required this.onRefresh,
     required this.loading,
     required this.friends,
     required this.inToday,
@@ -33,8 +38,14 @@ class BuddiesLayout extends StatelessWidget {
 
   final Widget header;
 
-  /// What lies on the panel, built under the midnight theme.
-  final WidgetBuilder panel;
+  /// The chat row of a buddy, and what ends the Chats list. These and
+  /// [emptyPanel] are built under the midnight theme.
+  final Widget Function(BuildContext context, String id) row;
+  final List<Widget> Function(BuildContext context) trailing;
+
+  /// The panel with no buddies, or none known yet. It stands still.
+  final WidgetBuilder emptyPanel;
+  final RefreshCallback onRefresh;
 
   /// Nothing loaded and nothing saved: not known yet how many buddies.
   final bool loading;
@@ -100,15 +111,16 @@ class BuddiesLayout extends StatelessWidget {
           onBreak: _resting(b.id),
         ),
     ];
-    if (!preview) return _page(context, buddies, friends.length);
+    if (!preview) return _page(context, all, buddies, friends.length);
     return BuddiesPreview(
       builder: (context, madeUp, title, next) =>
-          _page(context, madeUp ?? buddies, madeUp?.length ?? friends.length, title: title, onTap: next),
+          _page(context, all, madeUp ?? buddies, madeUp?.length ?? friends.length, title: title, onTap: next),
     );
   }
 
   /// [title] and [onTap] are for the preview only.
-  Widget _page(BuildContext context, List<SceneBuddy> buddies, int total, {String? title, VoidCallback? onTap}) {
+  Widget _page(BuildContext context, List<BuddyFacts> all, List<SceneBuddy> buddies, int total,
+      {String? title, VoidCallback? onTap}) {
     final waiting = loading && total == 0;
     final stage = waiting ? BuddyStage.few : BuddyStage.of(total);
     final count = total == 0 ? 0 : buddies.where((b) => b.lit != null).length;
@@ -128,12 +140,18 @@ class BuddiesLayout extends StatelessWidget {
                   final under = screen.maxHeight - box.maxHeight;
                   final top = math.max(0.0, math.min(_panelTop * k - under, box.maxHeight - _minPanel));
                   final room = math.max(0.0, math.min(_topOf(stage) * k - under, top));
-                  return Stack(children: [
-                    Positioned(
-                      left: _side,
-                      right: _side,
-                      top: 0,
-                      height: top,
+                  final moves = all.isNotEmpty && top > 0;
+                  return BuddiesPanel(
+                    key: ValueKey(moves),
+                    top: top,
+                    height: box.maxHeight,
+                    moves: moves,
+                    onRefresh: onRefresh,
+                    builder: (context, list) => all.isEmpty
+                        ? emptyPanel(context)
+                        : BuddiesChats(buddies: all, row: row, trailing: trailing, controller: list),
+                    headline: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: _side),
                       child: Semantics(
                         container: true,
                         excludeSemantics: true,
@@ -163,14 +181,7 @@ class BuddiesLayout extends StatelessWidget {
                               ),
                       ),
                     ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: top,
-                      bottom: 0,
-                      child: _Panel(child: Builder(builder: panel)),
-                    ),
-                  ]);
+                  );
                 }),
               ),
             ]),
@@ -227,31 +238,6 @@ class BuddiesHeadline extends StatelessWidget {
               TextSpan(text: ' of $total ${total == 1 ? 'is' : 'are'} in', style: _soft.copyWith(fontSize: 22)),
             ])),
           ],
-        ),
-      );
-}
-
-/// The midnight panel. It does not move yet.
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
-  final Widget child;
-
-  static const _shape = BorderRadius.vertical(top: Radius.circular(28));
-
-  @override
-  Widget build(BuildContext context) => Theme(
-        data: midnightTheme(context),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            borderRadius: _shape,
-            boxShadow: [BoxShadow(color: SceneColors.glassShadow, offset: Offset(0, -8), blurRadius: 24)],
-          ),
-          child: Material(
-            color: MidnightColors.panel,
-            borderRadius: _shape,
-            clipBehavior: Clip.antiAlias,
-            child: child,
-          ),
         ),
       );
 }

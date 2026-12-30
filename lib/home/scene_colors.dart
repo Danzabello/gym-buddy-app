@@ -121,6 +121,15 @@ Widget onNightScene(BuildContext context, Widget header) => Theme(
       child: header,
     );
 
+/// The one switch between the two looks of the open Buddies panel: blurred
+/// glass, or the same panel see-through without blur.
+///
+/// Off after the test of 30 Dec 2026 (Pixel 7a, 90 Hz, release build): while the
+/// panel is dragged, blur put 4.1 % of frames over budget against 2.4 % without,
+/// and more in every round. Scrolling the list went the other way: 0.5 % with
+/// blur, 1.4 % without.
+const bool kBuddiesGlass = false;
+
 /// The panel of Buddies: midnight on every skin (dev/buddies_mountain_spec.md).
 abstract final class MidnightColors {
   static const panel = Color(0xFF111A2B);
@@ -129,6 +138,13 @@ abstract final class MidnightColors {
   static const muted = Color(0xFFAAB9D4);
   static const line = Color(0x24F8E7C9); // cream at 14 %
   static const unread = Color(0xFF16A34A);
+
+  /// The panel when it is up, its rows and the track of its tabs. The rows look
+  /// solid at rest: the panel behind them is, and almost their colour.
+  static const panelUp = kBuddiesGlass ? Color(0x61111A2B) : Color(0xD1111A2B); // 38 %, 82 %
+  static const row = kBuddiesGlass ? Color(0x801E2B46) : Color(0xCC1C2840); // 50 %, 80 %
+  static const rowMuted = kBuddiesGlass ? Color(0xFFD3DCEE) : muted;
+  static const track = kBuddiesGlass ? Color(0x66060A16) : Color(0x57000000); // 40 %, 34 %
 }
 
 /// The theme of what lies on the midnight panel. Only the default ring colour
