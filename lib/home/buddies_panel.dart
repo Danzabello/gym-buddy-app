@@ -1,9 +1,11 @@
 import 'dart:ui' show ImageFilter, clampDouble;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../services/tab_refresh.dart';
+import 'buddies_search.dart';
 import 'glass_card.dart' show GlassShadow;
 import 'scene_colors.dart';
 
@@ -18,6 +20,7 @@ class BuddiesPanel extends StatefulWidget {
     required this.top,
     required this.height,
     required this.moves,
+    required this.search,
     required this.onRefresh,
     required this.headline,
     required this.builder,
@@ -28,12 +31,16 @@ class BuddiesPanel extends StatefulWidget {
   /// False with no buddies, or no room to open: the panel stands still and has
   /// no handle.
   final bool moves;
+
+  /// Opens the panel; cleared when the panel closes.
+  final BuddiesSearch search;
   final RefreshCallback onRefresh;
   final Widget headline;
 
   /// What lies on the panel, under the midnight theme. Its list takes the
-  /// controller, or the panel cannot move; null when it stands still.
-  final Widget Function(BuildContext context, ScrollController? list) builder;
+  /// controller, or the panel cannot move; null when it stands still. [open] is
+  /// 0 at rest and 1 when up, and 1 when the panel stands still.
+  final Widget Function(BuildContext context, ScrollController? list, ValueListenable<double> open) builder;
 
   static const moveTime = Duration(milliseconds: 380);
 
@@ -60,6 +67,7 @@ class _BuddiesPanelState extends State<BuddiesPanel> {
   void initState() {
     super.initState();
     _sheet.addListener(_follow);
+    widget.search.addListener(_searchAsked);
   }
 
   @override
@@ -83,6 +91,7 @@ class _BuddiesPanelState extends State<BuddiesPanel> {
 
   @override
   void dispose() {
+    widget.search.removeListener(_searchAsked);
     _sheet.dispose();
     _open.dispose();
     super.dispose();
@@ -95,7 +104,23 @@ class _BuddiesPanelState extends State<BuddiesPanel> {
       return;
     }
     if (!mounted || !_sheet.isAttached) return;
+    final before = _open.value;
     _open.value = clampDouble((_sheet.size - _rest) / (1 - _rest), 0, 1);
+    if (_open.value >= before) return;
+    // On its way down the keyboard goes, and once closed the text.
+    _open.value == 0 ? widget.search.clear() : widget.search.focus.unfocus();
+  }
+
+  void _searchAsked() {
+    final focus = widget.search.focus;
+    if (focus.hasFocus) {
+      // Back may have put the keyboard away and left the focus.
+      focus.context?.findAncestorStateOfType<EditableTextState>()?.requestKeyboard();
+    } else {
+      // At rest there is no field yet: it takes the focus when it appears.
+      focus.requestFocus();
+    }
+    _moveTo(up: true);
   }
 
   void _moveTo({required bool up}) {
@@ -151,14 +176,14 @@ class _BuddiesPanelState extends State<BuddiesPanel> {
 
   Widget _still() => Padding(
         padding: EdgeInsets.only(top: widget.top),
-        child: _Surface(open: 0, child: _onPanel(null)),
+        child: _Surface(open: 0, child: _onPanel(null, const AlwaysStoppedAnimation(1))),
       );
 
-  Widget _onPanel(ScrollController? list) => Theme(
+  Widget _onPanel(ScrollController? list, ValueListenable<double> open) => Theme(
         data: _theme,
         child: Material(
           type: MaterialType.transparency,
-          child: Builder(builder: (context) => widget.builder(context, list)),
+          child: Builder(builder: (context) => widget.builder(context, list, open)),
         ),
       );
 
@@ -195,7 +220,7 @@ class _BuddiesPanelState extends State<BuddiesPanel> {
                 onVerticalDragEnd: _released,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   _handle(),
-                  Expanded(child: _onPanel(list)),
+                  Expanded(child: _onPanel(list, _open)),
                 ]),
               ),
             );

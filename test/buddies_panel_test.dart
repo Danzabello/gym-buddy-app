@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/home/buddies_chats.dart';
 import 'package:gym_buddy_app/home/buddies_layout.dart';
 import 'package:gym_buddy_app/home/buddies_panel.dart';
+import 'package:gym_buddy_app/home/buddies_search.dart';
 import 'package:gym_buddy_app/home/scene_colors.dart';
 import 'package:gym_buddy_app/services/tab_refresh.dart';
 import 'package:gym_buddy_app/theme/accent_theme_provider.dart';
@@ -55,7 +56,8 @@ void main() {
         ),
         home: BuddiesLayout(
           header: SizedBox(height: header),
-          row: (_, id) => BuddyChatRow(
+          search: BuddiesSearch(),
+          row: (_, id, _) => BuddyChatRow(
             name: '$name $id',
             avatar: const SizedBox.square(dimension: 40),
             streak: 12,

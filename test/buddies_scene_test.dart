@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:gym_buddy_app/home/buddies_chats.dart';
 import 'package:gym_buddy_app/home/buddies_layout.dart';
+import 'package:gym_buddy_app/home/buddies_search.dart';
 import 'package:gym_buddy_app/home/buddies_preview.dart';
 import 'package:gym_buddy_app/home/buddy_houses.dart';
 import 'package:gym_buddy_app/home/buddy_mock_data.dart';
@@ -521,7 +522,8 @@ void main() {
               onCoinsTap: () {},
               child: BuddiesLayout(
                 header: const AppHeader(title: 'Buddies', actions: []),
-                row: (_, id) => SizedBox(height: 72, child: Text(id)),
+                search: BuddiesSearch(),
+                row: (_, id, _) => SizedBox(height: 72, child: Text(id)),
                 trailing: (_) => const [],
                 emptyPanel: (_) => loading
                     ? const SizedBox.expand()

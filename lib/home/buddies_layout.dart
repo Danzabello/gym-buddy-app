@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import 'buddies_chats.dart';
 import 'buddies_panel.dart';
 import 'buddies_preview.dart';
+import 'buddies_search.dart';
 import 'buddy_painter.dart';
 import 'buddy_scene.dart';
 import 'buddy_scene_logic.dart';
@@ -19,6 +20,7 @@ class BuddiesLayout extends StatelessWidget {
   const BuddiesLayout({
     super.key,
     required this.header,
+    required this.search,
     required this.row,
     required this.trailing,
     required this.emptyPanel,
@@ -37,10 +39,11 @@ class BuddiesLayout extends StatelessWidget {
   });
 
   final Widget header;
+  final BuddiesSearch search;
 
-  /// The chat row of a buddy, and what ends the Chats list. These and
-  /// [emptyPanel] are built under the midnight theme.
-  final Widget Function(BuildContext context, String id) row;
+  /// The chat row of a buddy ([recent]: one of the 15 of Chats), and what ends
+  /// the Chats list. These and [emptyPanel] are built under the midnight theme.
+  final Widget Function(BuildContext context, String id, bool recent) row;
   final List<Widget> Function(BuildContext context) trailing;
 
   /// The panel with no buddies, or none known yet. It stands still.
@@ -126,9 +129,15 @@ class BuddiesLayout extends StatelessWidget {
     final count = total == 0 ? 0 : buddies.where((b) => b.lit != null).length;
 
     return Scaffold(
-      body: LayoutBuilder(builder: (context, screen) {
+      body: LayoutBuilder(builder: (context, shown) {
+        final media = MediaQuery.of(context);
+        // The shell makes its tabs shorter for the keyboard. Nothing here moves
+        // for it, or the panel would lose its place and the field its focus:
+        // the keyboard lies over the page, and the list ends above it.
+        final screen = shown.copyWith(maxHeight: math.max(shown.maxHeight, media.size.height));
+        final keyboard = screen.maxHeight - shown.maxHeight;
         final k = screen.maxWidth / 412;
-        return Stack(fit: StackFit.expand, children: [
+        final page = Stack(fit: StackFit.expand, children: [
           BuddyScene(stage: stage, buddies: buddies, clock: clock),
           SafeArea(
             bottom: false,
@@ -146,10 +155,21 @@ class BuddiesLayout extends StatelessWidget {
                     top: top,
                     height: box.maxHeight,
                     moves: moves,
+                    search: search,
                     onRefresh: onRefresh,
-                    builder: (context, list) => all.isEmpty
+                    builder: (context, list, open) => all.isEmpty
                         ? emptyPanel(context)
-                        : BuddiesChats(buddies: all, row: row, trailing: trailing, controller: list),
+                        : BuddiesChats(
+                            buddies: all,
+                            usernames: {
+                              for (final f in friends) f['id'] as String: f['username'] as String?,
+                            },
+                            search: search,
+                            open: open,
+                            row: row,
+                            trailing: trailing,
+                            controller: list,
+                          ),
                     headline: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: _side),
                       child: Semantics(
@@ -187,6 +207,17 @@ class BuddiesLayout extends StatelessWidget {
             ]),
           ),
         ]);
+        return MediaQuery(
+          data: media.copyWith(
+            padding: media.padding.copyWith(bottom: math.max(media.padding.bottom, keyboard)),
+          ),
+          child: OverflowBox(
+            alignment: Alignment.topCenter,
+            minHeight: screen.maxHeight,
+            maxHeight: screen.maxHeight,
+            child: page,
+          ),
+        );
       }),
     );
   }

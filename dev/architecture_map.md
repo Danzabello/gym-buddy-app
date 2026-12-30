@@ -20,7 +20,7 @@ Full-screen routes. Modal sheets/dialogs that carry real logic are listed separa
 | `OnboardingHost` | `lib/onboarding/onboarding_host.dart` (steps in `onboarding_step_*.dart`) | The six-step flow in one route, with one Coach Max layer above every step: sign up, avatar, identity, buddy, streak, notifications, then the All set page. Holds the `OnboardingDraft`; see flow 7.10 | `SignUpScreen` (step 1); `AuthWrapper`, `SplashScreen`, `LoginScreen` (resume mode) | `HomeScreen` (`pushAndRemoveUntil` from All set); `SplashScreen` (back from step 1, or "Not you?" sign-out) |
 | `HomeScreen` (shell) | `lib/home_screen.dart` | 5-tab bottom-nav shell + central fire check-in button | `AuthWrapper`, onboarding completion | Tabs below; `LoginScreen` on sign-out |
 | ├ `DashboardPage` | `lib/home_screen.dart:143` | Streak cards, check-in button, break-day section, Coach Max widget, workout invites, join-workout popups | HomeScreen tab 1 | `WorkoutCheckInSheet`, `WorkoutSelectionModal`, `_AllStreaksDialog`, `_WeeklyPlanDialog`, `CustomStreakSelector` |
-| ├ `FriendsPageModern` | `lib/widgets/friends_page_modern.dart` | Buddy list with presence + break-day badges; friend requests; nudges; invite links | HomeScreen tab 2 | `_SearchBuddiesPage`, `_AddBuddiesPage`, `BuddyProfileSheet`, `ProfileViewDialog` |
+| ├ `FriendsPageModern` | `lib/widgets/friends_page_modern.dart` | Buddy list with presence + break-day badges; friend requests; nudges; invite links | HomeScreen tab 2 | `BuddiesLayout`, `_AddBuddiesPage`, `BuddyProfileSheet`, `ProfileViewDialog` |
 | ├ `SchedulePage` | `lib/home_screen.dart:5348` | Scheduled/upcoming workouts; complete/cancel; ready-check flow | HomeScreen tab 3 | `ScheduleWorkoutSheet`, `QuickScheduleSheet`, `WorkoutCelebration` |
 | ├ `ShopPage` | `lib/pages/shop_page.dart` | Coin shop; buy/equip cosmetics | HomeScreen tab 4 | (purchase dialogs) |
 | └ `ProfilePage` | `lib/home_screen.dart:6330` | Profile, XP bar, settings menu | HomeScreen tab 5 | `AchievementsPage`, `NotificationSettingsPage`, `AvatarPickerScreen`, `LoginScreen` (sign-out) |
@@ -223,7 +223,7 @@ Key modal sheets/dialogs (logic-bearing):
 5. Client: on app start and login `CoachMaxService.runDueCoachMaxCheckIn` reads today's `coach_max_schedule` row and calls `check_in_coach_max` when its time has passed. The client never inserts the row
 
 ### 7.6 Friend request flow (in-app)
-1. `FriendsPageModern` → `_SearchBuddiesPage`/`_AddBuddiesPage` → `FriendService.sendFriendRequest` → INSERT `friendships (status='pending')` → trigger `notify_friend_request` → `send-notification` → FCM
+1. `FriendsPageModern` → `_AddBuddiesPage` → `FriendService.sendFriendRequest` → INSERT `friendships (status='pending')` → trigger `notify_friend_request` → `send-notification` → FCM
 2. Recipient accepts → UPDATE `friendships.status='accepted'` (RLS: recipient only) → trigger `notify_friend_accepted` → push to requester
 3. Buddy team creation for streaks happens separately (invite flow or in-app pairing)
 4. Remove friend → RPC `remove_friend` → atomic delete of friendship + shared team/streak/check-in rows

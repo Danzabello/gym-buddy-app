@@ -12,6 +12,7 @@ import '../services/break_day_service.dart';
 import '../services/checkin_history_service.dart';
 import '../theme/app_theme.dart';
 import '../home/buddies_layout.dart';
+import '../home/buddies_search.dart';
 import 'status_toast.dart';
 import '../theme/keeper_colors.dart';
 import '../theme/accent_theme_provider.dart';
@@ -68,6 +69,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
 
   final FriendService _friendService = FriendService();
   final NudgeService _nudgeService = NudgeService();
+  final _search = BuddiesSearch();
   final _once = RunOnce();
   // A fresh latch per buddy sheet: every option closes the sheet, so one tap
   // per sheet. The page State is reused, so the latch is replaced on each open.
@@ -77,6 +79,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   void dispose() {
     _once.dispose();
     _sheetOnce.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -93,7 +96,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   // Friend IDs currently being nudged (loading state)
   final Set<String> _nudging = {};
 
-  // buddy userId → our shared team streak (for search-page sublines/sort)
+  // buddy userId → our shared team streak (rows, order, the named tents)
   Map<String, TeamStreak> _buddyStreaks = {};
   bool _hasCoachMax = false;
 
@@ -246,6 +249,10 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   }
 
   void _reloadChat() => _loadChat([for (final f in _friends) f['id'] as String]);
+
+  /// The keyboard does not come along to another tab.
+  @override
+  void onTabHidden() => _search.focus.unfocus();
 
   /// Every show of the tab and every resume (not throttled like the refresh).
   @override
@@ -484,10 +491,11 @@ class _FriendsPageModernState extends State<FriendsPageModern>
     _load(); // refresh badge + any new buddies
   });
 
-  // ── Open chat: list row, options sheet and search all come here. Back on
-  // the list, unread (row and nav dot) and the order reload. ──
+  // ── Open chat: list row and options sheet both come here. Back on the
+  // list, unread (row and nav dot) and the order reload. ──
   Future<void> _openChat(Map<String, dynamic> friend) async {
     HapticFeedback.selectionClick();
+    _search.focus.unfocus(); // or back brings the keyboard up again
     final me = Supabase.instance.client.auth.currentUser?.id;
     final id = friend['id'] as String;
     final s = _buddyStreaks[id];
@@ -752,17 +760,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
         HeaderCircleButton(
           icon: Icons.search,
           tooltip: 'Search buddies',
-          onTap: () => _once.run(() async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => _SearchBuddiesPage(
-                      friends: _friends,
-                      streaks: _buddyStreaks,
-                      onOpenChat: _openChat)),
-            );
-            _reloadChat();
-          }),
+          onTap: _search.open,
         ),
       AddBuddiesButton(requests: _pendingRequests.length, onTap: _openAddBuddies),
     ]);
@@ -773,6 +771,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
       // Accepted buddies only: Coach Max is a team, never a friendship.
       return BuddiesLayout(
         header: header,
+        search: _search,
         row: _chatRow,
         trailing: (context) => [
           if (_hasCoachMax)
@@ -876,7 +875,7 @@ class _FriendsPageModernState extends State<FriendsPageModern>
   }
 
   /// One row of the chat list. [context] is the panel's.
-  Widget _chatRow(BuildContext context, String id) {
+  Widget _chatRow(BuildContext context, String id, bool recent) {
     final f = _friends.firstWhere((f) => f['id'] == id);
     final me = Supabase.instance.client.auth.currentUser?.id;
     final now = widget.now?.call() ?? DateTime.now();
@@ -898,9 +897,11 @@ class _FriendsPageModernState extends State<FriendsPageModern>
       unread: _unread.contains(id),
       atRisk: s != null && evening && !(meIn && buddyIn) && !onBreak,
       onBreak: onBreak,
+      recent: recent,
       onTap: () => _once.run(() => _openChat(f)),
       onLongPress: () {
         HapticFeedback.mediumImpact();
+        _search.focus.unfocus();
         _once.run(() async {
           await _showBuddySheet(f);
           _reloadChat();
@@ -1260,325 +1261,6 @@ class _FriendsPageModernState extends State<FriendsPageModern>
           ],
         ),
       ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════
-// SEARCH BUDDIES PAGE — find one of your buddies and message
-// them. Reached via the search icon on the buddies header.
-// ════════════════════════════════════════════════════════════
-class _SearchBuddiesPage extends StatefulWidget {
-  final List<Map<String, dynamic>> friends;
-  final Map<String, TeamStreak> streaks;
-  final Future<void> Function(Map<String, dynamic> friend) onOpenChat;
-  const _SearchBuddiesPage(
-      {required this.friends,
-      required this.streaks,
-      required this.onOpenChat});
-
-  @override
-  State<_SearchBuddiesPage> createState() => _SearchBuddiesPageState();
-}
-
-class _SearchBuddiesPageState extends State<_SearchBuddiesPage> {
-  final TextEditingController _searchController = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  List<Map<String, dynamic>> get _matches {
-    final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return widget.friends;
-    return widget.friends.where((f) {
-      final name = (f['display_name'] as String? ?? '').toLowerCase();
-      final user = (f['username'] as String? ?? '').toLowerCase();
-      return name.contains(q) || user.contains(q);
-    }).toList();
-  }
-
-  Color _borderColor(String? key) {
-    final fallback = AppColors.of(context).subtleText.withValues(alpha: 0.4);
-    if (key == null) return fallback;
-    return borderColors[key] ?? fallback;
-  }
-
-  Widget _avatarWidget(
-      Map<String, dynamic> friend, double size, Color borderColor) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: borderColor, width: 2.5),
-      ),
-      child: ClipOval(
-        child: UserAvatar(avatarId: friend['avatar_id'], size: size - 5),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final appColors = AppColors.of(context);
-    final cs = Theme.of(context).colorScheme;
-    final matches = _matches;
-
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        // P2 Leftovers_Small 5: card surface, cream title.
-        backgroundColor: appColors.cardBackground,
-        foregroundColor: cs.onSurface,
-        surfaceTintColor: appColors.cardBackground,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        shape: Border(bottom: BorderSide(color: appColors.clayBg)),
-        title: const Text('Message a buddy',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          // Search field
-          Container(
-            decoration: BoxDecoration(
-              color: appColors.cardBackground,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: appColors.cardBorder, width: 0.5),
-            ),
-            child: TextField(
-              controller: _searchController,
-              autofocus: true,
-              style: TextStyle(color: cs.onSurface, fontSize: 14),
-              decoration: InputDecoration(
-                hintText: 'Search your buddies...',
-                hintStyle:
-                    TextStyle(color: appColors.subtleText, fontSize: 14),
-                prefixIcon: Icon(Icons.search,
-                    color: appColors.subtleText, size: 20),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: Icon(Icons.clear,
-                            color: appColors.subtleText, size: 18),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _query = '');
-                        },
-                      )
-                    : null,
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 14),
-              ),
-              onChanged: (v) => setState(() => _query = v),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          if (widget.friends.isEmpty)
-            _hint(appColors, cs, Icons.group_outlined, 'No buddies yet',
-                'Add buddies with the + button first')
-          else if (matches.isEmpty)
-            _hint(appColors, cs, Icons.search_off, 'No buddy matches',
-                '"${_query.trim()}" isn\'t in your buddies')
-          else if (_query.trim().isNotEmpty)
-            ...matches.map((f) => _row(f, appColors, cs))
-          else
-            ..._sectioned(appColors, cs),
-        ],
-      ),
-    );
-  }
-
-  // Buddies grouped: top streaks pinned as "Best buddies", rest below.
-  List<Widget> _sectioned(AppColors appColors, ColorScheme cs) {
-    final withStreak = widget.friends
-        .where((f) => (_streakOf(f)?.currentStreak ?? 0) > 0)
-        .toList()
-      ..sort((a, b) =>
-          _streakOf(b)!.currentStreak.compareTo(_streakOf(a)!.currentStreak));
-
-    final best = withStreak.take(3).toList();
-    final bestIds = best.map((f) => f['id']).toSet();
-    final rest =
-        widget.friends.where((f) => !bestIds.contains(f['id'])).toList();
-    final topId = best.isNotEmpty ? best.first['id'] : null;
-
-    final out = <Widget>[];
-    if (best.isNotEmpty) {
-      out.add(_sectionLabel('BEST BUDDIES', appColors.warn, appColors,
-          icon: Icons.star_rounded));
-      out.addAll(best
-          .map((f) => _row(f, appColors, cs, isTop: f['id'] == topId)));
-    }
-    if (rest.isNotEmpty) {
-      out.add(_sectionLabel(best.isEmpty ? 'YOUR BUDDIES' : 'ALL BUDDIES',
-          appColors.subtleText, appColors));
-      out.addAll(rest.map((f) => _row(f, appColors, cs)));
-    }
-    return out;
-  }
-
-  TeamStreak? _streakOf(Map<String, dynamic> friend) =>
-      widget.streaks[friend['id'] as String];
-
-  String? _lastTogether(TeamStreak? s) {
-    final d = s?.lastWorkoutDate ?? s?.lastInteractionAt;
-    if (d == null) return null;
-    final days = DateTime.now().difference(d).inDays;
-    if (days <= 0) return 'today';
-    if (days == 1) return 'yesterday';
-    if (days < 7) return '${days}d ago';
-    final weeks = (days / 7).floor();
-    return weeks == 1 ? '1w ago' : '${weeks}w ago';
-  }
-
-  Widget _sectionLabel(String text, Color color, AppColors appColors,
-      {IconData? icon}) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 4, 2, 10),
-      child: Row(children: [
-        if (icon != null) ...[
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 4),
-        ],
-        Text(text,
-            style: TextStyle(
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.9,
-                color: color)),
-        const SizedBox(width: 8),
-        Expanded(child: Container(height: 0.5, color: appColors.divider)),
-      ]),
-    );
-  }
-
-  Widget _row(Map<String, dynamic> friend, AppColors appColors,
-      ColorScheme cs,
-      {bool isTop = false}) {
-    final name = friend['display_name'] as String? ?? 'Buddy';
-    final username = friend['username'] as String?;
-    final streak = _streakOf(friend);
-    final palette = context.watch<AccentThemeProvider>().palette;
-    final borderColor = isTop
-        ? AppColors.of(context).warn
-        : _borderColor(friend['avatar_border'] as String?);
-
-    Widget subline;
-    if (streak != null && streak.currentStreak > 0) {
-      subline = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.local_fire_department_rounded,
-              size: 13, color: appColors.warn),
-          const SizedBox(width: 3),
-          Flexible(
-            child: Text(
-              isTop
-                  ? '${streak.currentStreak}-day streak · top buddy'
-                  : '${streak.currentStreak}-day streak',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: appColors.streakOrange),
-            ),
-          ),
-        ],
-      );
-    } else {
-      final ago = _lastTogether(streak);
-      if (ago != null) {
-        subline = Text('Trained together $ago',
-            style: TextStyle(fontSize: 11, color: appColors.subtleText));
-      } else if (username != null) {
-        subline = Text('@$username',
-            style: TextStyle(fontSize: 11, color: appColors.subtleText));
-      } else {
-        subline = const SizedBox.shrink();
-      }
-    }
-
-    return GestureDetector(
-      onTap: () => widget.onOpenChat(friend),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(
-          color: appColors.cardBackground,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: appColors.cardBorder, width: 0.5),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                _avatarWidget(friend, 40, borderColor),
-                if (isTop)
-                  Positioned(
-                    top: -9,
-                    right: -8,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: appColors.claySurface,
-                        border: Border.all(color: appColors.warn, width: 1.5),
-                      ),
-                      child: Icon(Icons.workspace_premium_rounded,
-                          size: 13, color: appColors.warn),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: cs.onSurface)),
-                  const SizedBox(height: 2),
-                  subline,
-                ],
-              ),
-            ),
-            Icon(Icons.chat_bubble_outline,
-                size: 18, color: palette.statusInfo),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  Widget _hint(AppColors appColors, ColorScheme cs, IconData icon,
-      String title, String sub) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 50, 12, 12),
-      child: Column(children: [
-        Icon(icon, size: 52, color: appColors.subtleText),
-        const SizedBox(height: 14),
-        Text(title,
-            style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: cs.onSurface)),
-        const SizedBox(height: 6),
-        Text(sub,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: appColors.subtleText)),
-      ]),
     );
   }
 }

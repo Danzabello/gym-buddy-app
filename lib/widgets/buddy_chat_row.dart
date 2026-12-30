@@ -71,6 +71,7 @@ class BuddyChatRow extends StatelessWidget {
     required this.unread,
     required this.atRisk,
     this.onBreak = false,
+    this.recent = true,
     this.onTap,
     this.onLongPress,
   });
@@ -87,6 +88,10 @@ class BuddyChatRow extends StatelessWidget {
   final bool unread;
   final bool atRisk;
   final bool onBreak;
+
+  /// False for a search result outside the 15 of Chats: the hint says so, and
+  /// takes the place of the at-risk chip.
+  final bool recent;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -95,7 +100,12 @@ class BuddyChatRow extends StatelessWidget {
     final c = AppColors.of(context);
     final cs = Theme.of(context).colorScheme;
     final ring = pairRingLabel(name, streak, meIn: meIn, buddyIn: buddyIn);
-    final hint = unread ? 'New message' : 'Tap to chat';
+    final hint = unread
+        ? 'New message'
+        : recent
+            ? 'Tap to chat'
+            : 'Not in your recent 15 · tap to chat';
+    final atRisk = this.atRisk && recent;
     final chipFill = c.tint(c.warn);
 
     return Semantics(

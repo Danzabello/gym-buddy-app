@@ -77,8 +77,16 @@ Unread = everybody with an unread message, in the same order. Empty: "No unread 
 Kept from today's app: the "streak at risk" chip and the break shield on a row.
 No buddies: no handle, no tabs, and the panel stands still.
 Bottom padding clears the floating nav bar.
-Not in step 4: the search field (48 high, "Search all 15 buddies", only when up; no match "No buddy with that name.";
-a result outside the 15 "Not in your recent 15 · tap to chat"). Until then the header's search finds everybody.
+Search (step 5, corrected with the owner on 30 Dec 2026): under the tabs, only when up. 48 high, side margin 16,
+8 below, radius 24, black 34 % like the tab track, search icon 20, 12 gap, 16 padding, a clear button once there is
+text. "Search all 15 buddies", with one buddy "Search your buddy". The header's search button opens the panel and focuses it.
+It matches display name and username over all buddies, capitals and extra spaces aside. Results replace the list, Coach
+Max and Invite, in the order of Chats; the tabs stay. No match: "No buddy with that
+name." A result outside the 15: "Not in your recent 15 · tap to chat", but "New message" when unread, and without the "streak at risk" chip.
+Closing the panel clears it. Back from a chat it is still there, without the keyboard.
+The keyboard lies over the page: scene and panel stay where they are, and the list ends above it.
+Chosen while building, in the build that passed the phone check of 30 Dec 2026: 8 above the field; a tap on a tab ends the search; scrolling the
+results puts the keyboard away.
 
 ## Other screens
 Add buddies: back + "Add buddies"; search field 56 high "Search by username..."; "Buddy requests" with

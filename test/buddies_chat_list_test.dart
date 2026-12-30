@@ -519,6 +519,68 @@ void main() {
     });
   });
 
+  group('search', () {
+    tearDown(() => shownTab.value = null);
+
+    Future<void> pumpSearch(WidgetTester t) async {
+      shownTab.value = AppTab.friends;
+      _phone(t);
+      final base = _serverWith();
+      FakeSupabaseInstance.reply = (req) => switch (req.url.pathSegments.last) {
+            'user_profiles' => [
+                for (final p in base(req) as List) {...p as Map, if (p['id'] == _alex) 'username': 'IronLift92'},
+              ],
+            'get_chat_messages' => {
+                'server_now': DateTime(2026, 12, 9, 12).toUtc().toIso8601String(),
+                'is_buddy': true,
+                'conversation_id': 'f2',
+                'buddy_last_read_at': null,
+                'blocked_by_me': false,
+                'messages': [],
+              },
+            _ => base(req),
+          };
+      ChatService.session = ChatService(join: (_, __, ___) => () {});
+      await t.pumpWidget(_host(const FriendsPageModern()));
+      await t.pumpAndSettle();
+      await t.tap(find.byIcon(Icons.search));
+      await t.pumpAndSettle();
+    }
+
+    List<String> names(WidgetTester t) =>
+        [for (final r in t.widgetList<BuddyChatRow>(find.byType(BuddyChatRow))) r.name];
+
+    testWidgets('the header button opens the panel with the field focused; it finds a username', (t) async {
+      await pumpSearch(t);
+      expect(find.text('Search all 3 buddies'), findsOneWidget);
+      expect(t.testTextInput.isVisible, isTrue);
+      expect(find.textContaining(RegExp('best buddies', caseSensitive: false)), findsNothing);
+      await t.enterText(find.byType(TextField), 'ironlift');
+      await t.pumpAndSettle();
+      expect(names(t), ['Alex']);
+    });
+
+    testWidgets('back from a chat: the results are still there, the keyboard is not', (t) async {
+      await pumpSearch(t);
+      await t.enterText(find.byType(TextField), 'alex');
+      await t.pumpAndSettle();
+      await t.tap(find.byType(BuddyChatRow));
+      await t.pumpAndSettle();
+      expect(find.byType(ChatThreadPage), findsOneWidget);
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      expect(names(t), ['Alex']);
+      expect(t.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('leaving the tab puts the keyboard away', (t) async {
+      await pumpSearch(t);
+      shownTab.value = AppTab.dashboard;
+      await t.pump();
+      expect(t.testTextInput.isVisible, isFalse);
+    });
+  });
+
   group('showing the tab again', () {
     int chatReads() => FakeSupabaseInstance.targets.where(_chatTables.contains).length;
 
