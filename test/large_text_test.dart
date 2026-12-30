@@ -11,8 +11,9 @@ import 'package:provider/provider.dart';
 import 'support/fake_supabase_instance.dart';
 import 'support/roboto.dart';
 
-/// The two parts Home shares with Buddies that overflowed at very large text.
-/// That nothing changed at normal size is in home_unchanged_test.dart.
+/// The parts Home shares with Buddies that overflowed at large text.
+/// That nothing changed at normal size is in home_unchanged_test.dart, and for
+/// the buddy picker here.
 void main() {
   setUpAll(() async {
     await FakeSupabaseInstance.init('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
@@ -145,6 +146,83 @@ void main() {
       await pump(t, const Scaffold(body: ScheduleWorkoutSheet()), width: 360, text: text);
       expect(t.takeException(), isNull, reason: 'x$text');
       expect(find.textContaining('12:58'), findsOneWidget);
+    }
+  });
+  group('the buddy picker, 360 wide', () {
+    const me = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    final title = find.text('Choose Workout Buddy'), count = find.text('12 buddies');
+    // Not the search field, which can scroll too.
+    final list = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first;
+
+    Future<void> open(WidgetTester t, double text) async {
+      FakeSupabaseInstance.reply = (req) => switch (req.url.pathSegments.last) {
+            'friendships' => [
+                for (var i = 0; i < 12; i++) {'id': 'f$i', 'user_id': me, 'friend_id': 'u$i'},
+              ],
+            'user_profiles' => [
+                for (var i = 0; i < 12; i++) {'id': 'u$i', 'display_name': 'Buddy $i', 'username': 'b$i'},
+              ],
+            _ => <Object>[],
+          };
+      await pump(t, const Scaffold(body: ScheduleWorkoutSheet()), width: 360, text: text);
+      final buddy = find.text('12 buddies available');
+      await t.ensureVisible(buddy);
+      await t.pump();
+      await t.tap(buddy);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    }
+
+    testWidgets('normal size: every part has its old place', (t) async {
+      await open(t, 1);
+      // Measured before the title could wrap (033c4b3). Left, top, width, height.
+      String at(Finder f) {
+        final r = t.getRect(f);
+        return [r.left, r.top, r.width, r.height].map((v) => v.toStringAsFixed(1)).join(' ');
+      }
+
+      expect(at(title), '56.0 356.0 194.2 26.0');
+      expect(at(count), '273.8 359.5 66.2 19.0');
+      expect(at(find.byType(TextField)), '20.0 402.0 320.0 48.0');
+      expect(at(find.text('Work out by yourself')), '78.0 500.0 113.8 17.0');
+      expect(t.getRect(find.text('Buddy 0')).topLeft, const Offset(78, 552));
+      // The title stays when the buddies scroll.
+      await t.drag(find.text('Buddy 0'), const Offset(0, -200));
+      await t.pumpAndSettle();
+      expect(at(title), '56.0 356.0 194.2 26.0');
+    });
+
+    for (final text in [1.15, 3.2]) {
+      testWidgets('text x$text: the title row fits, and the last buddy can be picked', (t) async {
+        await open(t, text);
+        for (final f in [title, count]) {
+          final r = t.getRect(f);
+          expect(r.left >= 56 && r.right <= 340, isTrue, reason: '$r');
+        }
+        expect(t.getRect(count).top, greaterThanOrEqualTo(t.getRect(title).bottom));
+
+        final last = find.text('Buddy 11');
+        await t.scrollUntilVisible(last, 150, scrollable: list);
+        await t.pumpAndSettle();
+        await t.tap(last);
+        await t.pumpAndSettle();
+        expect(title, findsNothing);
+        expect(last, findsOneWidget); // on the sheet now
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('text x$text: a search that finds nobody says so', (t) async {
+        await open(t, text);
+        await t.scrollUntilVisible(find.byType(TextField), 100, scrollable: list);
+        await t.enterText(find.byType(TextField), 'zzz');
+        await t.pumpAndSettle();
+        final none = find.text('No buddies found');
+        // Below the title and the search at 3.2x; at 1.15x there is no list then.
+        if (none.evaluate().isEmpty) await t.scrollUntilVisible(none, 100, scrollable: list);
+        expect(none, findsOneWidget);
+        expect(find.textContaining(RegExp(r'^Buddy \d')), findsNothing);
+        expect(t.takeException(), isNull);
+      });
     }
   });
 }

@@ -702,6 +702,80 @@ class _BuddyPickerSheetState extends State<_BuddyPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final appColors = AppColors.of(context);
+    // Large text: the title and the search would leave no room for the list,
+    // so they scroll with it.
+    final large = MediaQuery.textScalerOf(context).scale(16) > 24;
+    final top = [
+      Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          children: [
+            Icon(Icons.people, color: appColors.successGreen, size: 24),
+            const SizedBox(width: 12),
+            Expanded(
+              // Side by side while they fit; large text: the count goes under.
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Choose Workout Buddy',
+                      style: TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      )),
+                  Text('${widget.friends.length} buddies',
+                      style: TextStyle(fontSize: 13, color: appColors.subtleText)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (widget.friends.length > 5)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: TextField(
+            controller: _searchController,
+            onChanged: _filter,
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
+            decoration: InputDecoration(
+              hintText: 'Search buddies...',
+              hintStyle: TextStyle(color: appColors.subtleText),
+              prefixIcon: Icon(Icons.search, color: appColors.subtleText),
+              filled: true,
+              fillColor: appColors.sectionBackground,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+        ),
+      const SizedBox(height: 12),
+      _buildOption(
+        context: context,
+        appColors: appColors,
+        name: 'Solo Workout',
+        subtitle: 'Work out by yourself',
+        avatarId: null,
+        isSolo: true,
+        isSelected: widget.selectedBuddyId == null,
+        onTap: () => widget.onSelect(null, null, null),
+      ),
+      Divider(height: 1, color: appColors.divider),
+    ];
+    final none = Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.search_off, size: 48, color: appColors.divider),
+          const SizedBox(height: 12),
+          Text('No buddies found',
+              style: TextStyle(color: appColors.subtleText)),
+        ],
+      ),
+    );
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.6,
@@ -719,98 +793,48 @@ class _BuddyPickerSheetState extends State<_BuddyPickerSheet> {
               borderRadius: BorderRadius.circular(2),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Icon(Icons.people, color: appColors.successGreen, size: 24),
-                const SizedBox(width: 12),
-                Text('Choose Workout Buddy',
-                    style: TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    )),
-                const Spacer(),
-                Text('${widget.friends.length} buddies',
-                    style: TextStyle(fontSize: 13, color: appColors.subtleText)),
-              ],
-            ),
-          ),
-          if (widget.friends.length > 5)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: TextField(
-                controller: _searchController,
-                onChanged: _filter,
-                style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
-                decoration: InputDecoration(
-                  hintText: 'Search buddies...',
-                  hintStyle: TextStyle(color: appColors.subtleText),
-                  prefixIcon: Icon(Icons.search, color: appColors.subtleText),
-                  filled: true,
-                  fillColor: appColors.sectionBackground,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-              ),
-            ),
-          const SizedBox(height: 12),
-          _buildOption(
-            context: context,
-            appColors: appColors,
-            name: 'Solo Workout',
-            subtitle: 'Work out by yourself',
-            avatarId: null,
-            isSolo: true,
-            isSelected: widget.selectedBuddyId == null,
-            onTap: () => widget.onSelect(null, null, null),
-          ),
-          Divider(height: 1, color: appColors.divider),
+          if (!large) ...top,
           Expanded(
-            child: _filteredFriends.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.search_off, size: 48, color: appColors.divider),
-                        const SizedBox(height: 12),
-                        Text('No buddies found',
-                            style: TextStyle(color: appColors.subtleText)),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
+            child: large
+                ? ListView(
                     padding: const EdgeInsets.only(bottom: 20),
-                    itemCount: _filteredFriends.length,
-                    itemBuilder: (context, index) {
-                      final friend = _filteredFriends[index];
-                      final isSelected =
-                          widget.selectedBuddyId == friend['id'];
-                      return _buildOption(
-                        context: context,
-                        appColors: appColors,
-                        name: friend['display_name'] ?? 'Unknown',
-                        subtitle: friend['username'] != null
-                            ? '@${friend['username']}' : null,
-                        avatarId: friend['avatar_id'] as String?,
-                        isSolo: false,
-                        isSelected: isSelected,
-                        onTap: () => widget.onSelect(
-                          friend['id'],
-                          friend['display_name'],
-                          friend['avatar_id'] as String?,
-                        ),
-                      );
-                    },
-                  ),
+                    children: [
+                      ...top,
+                      if (_filteredFriends.isEmpty) none,
+                      for (final friend in _filteredFriends)
+                        _friendOption(context, appColors, friend),
+                    ],
+                  )
+                : _filteredFriends.isEmpty
+                    ? none
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 20),
+                        itemCount: _filteredFriends.length,
+                        itemBuilder: (context, index) => _friendOption(
+                            context, appColors, _filteredFriends[index]),
+                      ),
           ),
         ],
       ),
     );
   }
+
+  Widget _friendOption(BuildContext context, AppColors appColors,
+          Map<String, dynamic> friend) =>
+      _buildOption(
+        context: context,
+        appColors: appColors,
+        name: friend['display_name'] ?? 'Unknown',
+        subtitle: friend['username'] != null ? '@${friend['username']}' : null,
+        avatarId: friend['avatar_id'] as String?,
+        isSolo: false,
+        isSelected: widget.selectedBuddyId == friend['id'],
+        onTap: () => widget.onSelect(
+          friend['id'],
+          friend['display_name'],
+          friend['avatar_id'] as String?,
+        ),
+      );
 
   Widget _buildOption({
     required BuildContext context,
