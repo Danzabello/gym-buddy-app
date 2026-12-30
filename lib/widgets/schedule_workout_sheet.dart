@@ -412,7 +412,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
                     Text(
                       _selectedBuddyId != null
                           ? 'Tap to change'
-                          : '${_friends.length} friends available',
+                          : '${_friends.length} buddies available',
                       style: TextStyle(fontSize: 12, color: appColors.subtleText),
                     ),
                 ],
@@ -423,7 +423,7 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
             else
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: Text('Add Friends',
+                child: Text('Add Buddies',
                     style: TextStyle(
                         fontSize: 12,
                         color: context
@@ -731,7 +731,7 @@ class _BuddyPickerSheetState extends State<_BuddyPickerSheet> {
                       color: Theme.of(context).colorScheme.onSurface,
                     )),
                 const Spacer(),
-                Text('${widget.friends.length} friends',
+                Text('${widget.friends.length} buddies',
                     style: TextStyle(fontSize: 13, color: appColors.subtleText)),
               ],
             ),
@@ -744,7 +744,7 @@ class _BuddyPickerSheetState extends State<_BuddyPickerSheet> {
                 onChanged: _filter,
                 style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
                 decoration: InputDecoration(
-                  hintText: 'Search friends...',
+                  hintText: 'Search buddies...',
                   hintStyle: TextStyle(color: appColors.subtleText),
                   prefixIcon: Icon(Icons.search, color: appColors.subtleText),
                   filled: true,
@@ -777,7 +777,7 @@ class _BuddyPickerSheetState extends State<_BuddyPickerSheet> {
                       children: [
                         Icon(Icons.search_off, size: 48, color: appColors.divider),
                         const SizedBox(height: 12),
-                        Text('No friends found',
+                        Text('No buddies found',
                             style: TextStyle(color: appColors.subtleText)),
                       ],
                     ),

@@ -256,6 +256,44 @@ void main() {
     expect(find.text('No user found'), findsOneWidget);
   });
 
+  for (final text in const [1.0, 3.2]) {
+    testWidgets('requests that could not load say so, not "No pending requests"; Try again loads them, text x$text',
+        (t) async {
+      final base = FakeSupabaseInstance.reply;
+      FakeSupabaseInstance.reply = (_) => throw Exception('offline');
+      // A read is tried again a few times before it counts as failed.
+      Future<void> wait() async {
+        for (var i = 0; i < 20; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+      }
+
+      await pump(t, size: const Size(360, 640), text: text);
+      await wait();
+      expect(find.text("Couldn't load your requests"), findsOneWidget);
+      expect(find.text('Check your internet and try again.'), findsOneWidget);
+      expect(find.text('No pending requests'), findsNothing);
+      expect((fill(t, 'Try again'), ink(t, 'Try again')), (MidnightColors.text, const Color(0xFF111827)));
+      expect(t.getSize(button('Try again')).height, greaterThanOrEqualTo(48));
+      expect(t.takeException(), isNull);
+
+      // Still offline: it waits in place, then says so again.
+      await tap(t, find.text('Try again'));
+      expect(find.bySemanticsLabel('Loading your buddy requests'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      expect(find.text("Couldn't load your requests"), findsOneWidget);
+      await wait();
+      expect(find.text('Try again'), findsOneWidget);
+
+      FakeSupabaseInstance.reply = base;
+      await tap(t, find.text('Try again'));
+      await t.pumpAndSettle();
+      expect(find.text("Couldn't load your requests"), findsNothing);
+      await t.scrollUntilVisible(find.text('Accept'), -100, scrollable: find.byType(Scrollable).first);
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('results: name, username, level and a cream Add; asked, it says Requested and is done', (t) async {
     name = 'Kim';
     await pump(t);

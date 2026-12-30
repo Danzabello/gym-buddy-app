@@ -41,6 +41,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
   String? _answered;
 
   bool _isLoading = true;
+  bool _requestsFailed = false;
   bool _isSearching = false;
   bool _searchFailed = false;
   Timer? _typing;
@@ -70,8 +71,14 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
     if (!mounted) return;
     setState(() {
       _pendingRequests = pending ?? _pendingRequests;
+      _requestsFailed = pending == null;
       _isLoading = false;
     });
+  }
+
+  void _retryRequests() {
+    setState(() => _isLoading = true);
+    _loadRequests();
   }
 
   /// Searches once the typing stops: every search counts for the limit.
@@ -225,7 +232,8 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
           style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: MidnightColors.text),
         ),
       ),
-      body: _isLoading
+      // Tried again, only the card waits.
+      body: _isLoading && !_requestsFailed
           ? const Center(child: _Busy('Loading your buddy requests'))
           : ListView(
               padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
@@ -239,15 +247,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
                       child: Center(child: _Busy('Searching')),
                     )
                   else if (_searchFailed)
-                    _Note(
-                      title: "Couldn't search",
-                      lines: const ['Check your internet and try again.'],
-                      action: FilledButton(
-                        style: midnightButton(fill: MidnightColors.text, ink: SceneColors.onButton),
-                        onPressed: () => _typed(_searchController.text),
-                        child: const Text('Try again', textAlign: TextAlign.center),
-                      ),
-                    )
+                    _failed("Couldn't search", () => _typed(_searchController.text))
                   else if (_searchResults.isNotEmpty)
                     ..._searchResults.map(_searchResultCard)
                   else
@@ -255,7 +255,11 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
                 ] else ...[
                   _requestsHeader(context),
                   const SizedBox(height: 12),
-                  if (_pendingRequests.isEmpty)
+                  // After an answer the card says that instead.
+                  if (_requestsFailed && _pendingRequests.isEmpty && _answered == null)
+                    _failed("Couldn't load your requests", _retryRequests,
+                        busy: _isLoading ? 'Loading your buddy requests' : null)
+                  else if (_pendingRequests.isEmpty)
                     _Note(
                       title: _answered ?? 'No pending requests',
                       lines: const ['Search above to add a buddy'],
@@ -270,6 +274,18 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
             ),
     );
   }
+
+  Widget _failed(String title, VoidCallback retry, {String? busy}) => _Note(
+        title: title,
+        lines: const ['Check your internet and try again.'],
+        action: busy != null
+            ? SizedBox(height: 48, child: Center(child: _Busy(busy)))
+            : FilledButton(
+                style: midnightButton(fill: MidnightColors.text, ink: SceneColors.onButton),
+                onPressed: retry,
+                child: const Text('Try again', textAlign: TextAlign.center),
+              ),
+      );
 
   /// 56 high, more only for large text.
   Widget _searchField() {
