@@ -739,15 +739,17 @@ void main() {
       await close(t);
     });
 
-    // Friday 1 January; the account is from a year earlier.
+    // Friday 6 March 2026, after the account was made. A week that is over: Home
+    // asks the phone's own clock whether a break is today's, and then hides the
+    // number of breaks left.
     Future<void> friday(WidgetTester t) {
-      now = DateTime.utc(2027, 1, 1, 12);
+      now = DateTime.utc(2026, 3, 6, 12);
       return open(t);
     }
 
     testWidgets('the calendar: my own check-ins and breaks, and the rest forgotten', (t) async {
-      checkInDates = {'2026-12-28', '2026-12-29'};
-      breakDates = {'2026-12-30'};
+      checkInDates = {'2026-03-02', '2026-03-03'};
+      breakDates = {'2026-03-04'};
       await friday(t);
       for (final label in [
         'Monday, checked in',
@@ -843,7 +845,7 @@ void main() {
     });
 
     testWidgets('0 breaks left still opens the sheet, which explains it', (t) async {
-      breakDates = {'2026-12-28', '2026-12-30'};
+      breakDates = {'2026-03-02', '2026-03-04'};
       await friday(t);
       await t.tap(find.text('0 breaks left'));
       await settle(t, 5);
