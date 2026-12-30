@@ -81,8 +81,10 @@ class BuddyChatRow extends StatelessWidget {
 
   /// Null while the shared streak is unknown: the ring shows no number.
   final int? streak;
-  final bool meIn;
-  final bool buddyIn;
+
+  /// Null while it is not known who is in today: no ring then.
+  final bool? meIn;
+  final bool? buddyIn;
   final Color meColor;
   final Color buddyColor;
   final bool unread;
@@ -99,7 +101,18 @@ class BuddyChatRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
     final cs = Theme.of(context).colorScheme;
-    final ring = pairRingLabel(name, streak, meIn: meIn, buddyIn: buddyIn);
+    final ring = switch ((meIn, buddyIn)) {
+      (final meIn?, final buddyIn?) => PairRing(
+          size: 44,
+          meColor: meColor,
+          buddyColor: buddyColor,
+          meIn: meIn,
+          buddyIn: buddyIn,
+          streak: streak,
+          semanticLabel: pairRingLabel(name, streak, meIn: meIn, buddyIn: buddyIn),
+        ),
+      _ => null,
+    };
     final hint = unread
         ? 'New message'
         : recent
@@ -114,7 +127,7 @@ class BuddyChatRow extends StatelessWidget {
       excludeSemantics: true,
       label: [
         '$name.',
-        ring,
+        ?ring?.semanticLabel,
         if (onBreak) 'On break.',
         if (atRisk) 'Streak at risk.',
         '$hint.',
@@ -175,16 +188,7 @@ class BuddyChatRow extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            PairRing(
-              size: 44,
-              meColor: meColor,
-              buddyColor: buddyColor,
-              meIn: meIn,
-              buddyIn: buddyIn,
-              streak: streak,
-              semanticLabel: ring,
-            ),
+            if (ring != null) ...[const SizedBox(width: 8), ring],
           ],
         ),
       ),

@@ -768,7 +768,7 @@ void main() {
         create: (_) => AccentThemeProvider(),
         child: MaterialApp(
           theme: AppTheme.fromAccent(AccentPalette.emeraldInk),
-          home: FriendsPageModern(showChat: true, now: () => _night),
+          home: FriendsPageModern(now: () => _night),
         ),
       ));
       await t.pumpAndSettle();

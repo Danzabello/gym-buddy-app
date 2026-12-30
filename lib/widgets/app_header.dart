@@ -155,9 +155,16 @@ class AppHeader extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 5),
-                      _CoinsPill(scope: scope),
-                    ],
-                    const Spacer(),
+                      // Only as wide as it needs; at very large text the
+                      // number shrinks rather than push the actions out.
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _CoinsPill(scope: scope),
+                        ),
+                      ),
+                    ] else
+                      const Spacer(),
                     for (var i = 0; i < actions.length; i++) ...[
                       if (i > 0) const SizedBox(width: 10),
                       actions[i],
@@ -229,6 +236,7 @@ class _CoinsPill extends StatelessWidget {
         child: SizedBox(
           height: 48,
           child: Center(
+            widthFactor: 1,
             child: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -254,12 +262,17 @@ class _CoinsPill extends StatelessWidget {
                         child: CoinGlyph(size: 16),
                       ),
                       const SizedBox(width: 7),
-                      HeaderCoinCount(
-                        motion: motion,
-                        style: TextStyle(
-                          color: headerInk(context),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: HeaderCoinCount(
+                            motion: motion,
+                            style: TextStyle(
+                              color: headerInk(context),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
                     ],

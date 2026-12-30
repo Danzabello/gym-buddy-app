@@ -28,6 +28,7 @@ class BuddiesLayout extends StatelessWidget {
     required this.onRefresh,
     required this.loading,
     this.failed = false,
+    this.checking = false,
     required this.friends,
     required this.inToday,
     required this.onBreak,
@@ -58,9 +59,14 @@ class BuddiesLayout extends StatelessWidget {
   /// The same, and the load failed.
   final bool failed;
 
+  /// A load runs. Said only while [inToday] is not known.
+  final bool checking;
+
   /// As the page holds them. Coach Max is never one of [friends].
   final List<Map<String, dynamic>> friends;
-  final Set<String> inToday;
+
+  /// Null while it is not known who is in: then no headline and no tents.
+  final Set<String>? inToday;
   final Set<String> onBreak; // today; a check-in counts before a break
   final Map<String, TeamStreak> streaks; // by buddy id
   final Set<String> unread;
@@ -112,12 +118,13 @@ class BuddiesLayout extends StatelessWidget {
     final buddies = <SceneBuddy>[
       if (!loading && !failed && friends.isEmpty)
         (name: '', lit: ringColors[myId] ?? ringDefault, onBreak: false),
-      for (final b in named.followedBy(rest))
-        (
-          name: b.name,
-          lit: inToday.contains(b.id) ? ringColors[b.id] ?? ringDefault : null,
-          onBreak: _resting(b.id),
-        ),
+      if (inToday case final inToday?)
+        for (final b in named.followedBy(rest))
+          (
+            name: b.name,
+            lit: inToday.contains(b.id) ? ringColors[b.id] ?? ringDefault : null,
+            onBreak: onBreak.contains(b.id) && !inToday.contains(b.id),
+          ),
     ];
     if (!preview) return _page(context, all, buddies, friends.length);
     return BuddiesPreview(
@@ -130,7 +137,8 @@ class BuddiesLayout extends StatelessWidget {
   Widget _page(BuildContext context, List<BuddyFacts> all, List<SceneBuddy> buddies, int total,
       {String? title, VoidCallback? onTap}) {
     final unknown = (loading || failed) && total == 0;
-    final stage = unknown ? BuddyStage.few : BuddyStage.of(total);
+    final unsure = inToday == null && all.isNotEmpty && title == null;
+    final stage = unknown || unsure ? BuddyStage.few : BuddyStage.of(total);
     final count = total == 0 ? 0 : buddies.where((b) => b.lit != null).length;
 
     return Scaffold(
@@ -188,10 +196,12 @@ class BuddiesLayout extends StatelessWidget {
                               ? (failed ? '' : 'Loading your buddies.') // the panel says why
                               : total == 0
                                   ? 'Your tent is lit. The empty one beside it is for your buddy.'
-                                  : _spoken(count, total, buddies.take(5)),
+                                  : unsure
+                                      ? '${checking ? 'Checking' : 'Could not check'} who is in today.'
+                                      : _spoken(count, total, buddies.take(5)),
                         ].join('. '),
                         // A phone on its side has no room for it; it is still read out.
-                        child: (title == null && total == 0 && !loading) || room < 40
+                        child: (title == null && total == 0 && !loading) || unsure || room < 40
                             ? const SizedBox.expand()
                             : Align(
                                 alignment: Alignment.topLeft,
@@ -228,8 +238,6 @@ class BuddiesLayout extends StatelessWidget {
       }),
     );
   }
-
-  bool _resting(String id) => onBreak.contains(id) && !inToday.contains(id);
 
   static String _spoken(int count, int total, Iterable<SceneBuddy> named) => [
         '$count of $total ${total == 1 ? 'buddy is' : 'buddies are'} in today.',

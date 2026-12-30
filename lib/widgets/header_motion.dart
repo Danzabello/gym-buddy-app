@@ -663,12 +663,20 @@ class HeaderXpRow extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      label('LV ${motion.level}'),
-                      Text(' · ${motion.xp}/${motion.width} XP', style: base),
-                    ],
+                  // Smaller only where very large text does not fit.
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          label('LV ${motion.level}'),
+                          Text(' · ${motion.xp}/${motion.width} XP', style: base),
+                          const SizedBox(width: 8), // to the next level
+                        ],
+                      ),
+                    ),
                   ),
                   label('LV ${motion.level + 1}'),
                 ],

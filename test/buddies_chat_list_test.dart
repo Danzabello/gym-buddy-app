@@ -142,11 +142,6 @@ List<String> _labels(WidgetTester t) {
   return out;
 }
 
-List<String?> _texts(WidgetTester t) => [for (final w in t.widgetList<Text>(find.byType(Text))) w.data];
-List<IconData?> _icons(WidgetTester t) => [for (final w in t.widgetList<Icon>(find.byType(Icon))) w.icon];
-List<double> _opacities(WidgetTester t) => [for (final w in t.widgetList<Opacity>(find.byType(Opacity))) w.opacity];
-
-const _chatTables = {'chat_messages', 'chat_reads', 'user_inventory'};
 
 void main() {
   setUpAll(() => FakeSupabaseInstance.init(_me));
@@ -155,49 +150,6 @@ void main() {
     FakeSupabaseInstance.reply = _server;
     buddiesUnread.value = false;
     ChatService.session = null;
-  });
-
-  testWidgets('flag off: the Buddies tab is unchanged and reads no chat data', (t) async {
-    final sem = t.ensureSemantics();
-    await t.pumpWidget(_host(const FriendsPageModern(showChat: false)));
-    await t.pumpAndSettle();
-
-    // Recorded from the page before 6a touched it; only the invite copy moved.
-    expect(_texts(t), [
-      '1 / 3', 'CHECKED IN TODAY',
-      'NOT CHECKED IN YET',
-      '🦁', 'Alex', 'Not checked in today', 'Streak at risk',
-      '🦁', 'Jo', 'Not checked in today', 'On break',
-      'CHECKED IN TODAY',
-      '🦁', 'Sam', 'Checked in today', 'On streak',
-      'Invite a buddy',
-    ]);
-    expect(_icons(t), [
-      Icons.person_add_outlined,
-      Icons.notifications_rounded,
-      Icons.shield,
-      Icons.notifications_rounded,
-      Icons.local_fire_department_rounded,
-      Icons.chevron_right,
-      Icons.add,
-    ]);
-    expect(_opacities(t), [0.5, 0.5, 1.0]);
-    expect(_labels(t), [
-      'Buddies',
-      'Add buddies & requests',
-      '1 / 3\nCHECKED IN TODAY',
-      'NOT CHECKED IN YET',
-      '🦁\nAlex\nNot checked in today\nStreak at risk',
-      '🦁\nJo\nNot checked in today\nOn break',
-      'CHECKED IN TODAY',
-      '🦁\nSam\nChecked in today\nOn streak',
-      'Invite a buddy',
-    ]);
-    expect(find.byKey(const ValueKey('buddyNavDot')), findsNothing);
-    expect(FakeSupabaseInstance.targets,
-        ['friendships', 'friendships', 'get_user_streaks', 'user_profiles', 'daily_team_checkins', 'buddy_nudges', 'are_on_break_today']);
-    expect(FakeSupabaseInstance.targets.where(_chatTables.contains), isEmpty);
-    sem.dispose();
   });
 
   group('Remove buddy', () {
@@ -244,7 +196,7 @@ void main() {
     Future<void> pumpChat(WidgetTester t, DateTime now, {bool samBothIn = false, String alexName = 'Alex'}) async {
       _phone(t);
       FakeSupabaseInstance.reply = _serverWith(now: now, samBothIn: samBothIn, alexName: alexName);
-      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => now)));
+      await t.pumpWidget(_host(FriendsPageModern(now: () => now)));
       await t.pumpAndSettle();
     }
 
@@ -265,7 +217,7 @@ void main() {
               'messages': [],
             }
           : base(req);
-      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+      await t.pumpWidget(_host(FriendsPageModern(now: () => noon)));
       await t.pumpAndSettle();
       await t.tap(find.text('Sam'));
       await t.pumpAndSettle();
@@ -308,7 +260,7 @@ void main() {
         }
         return reply;
       };
-      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+      await t.pumpWidget(_host(FriendsPageModern(now: () => noon)));
       await t.pumpAndSettle();
       await t.tap(find.text('Sam'));
       await t.pumpAndSettle();
@@ -376,7 +328,7 @@ void main() {
           }
           return reply;
         };
-        await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+        await t.pumpWidget(_host(FriendsPageModern(now: () => noon)));
         await t.pumpAndSettle();
         await tap(t, 'Sam');
         await t.tap(find.byIcon(Icons.more_horiz_rounded));
@@ -488,7 +440,7 @@ void main() {
           _ => reply,
         };
       };
-      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => noon)));
+      await t.pumpWidget(_host(FriendsPageModern(now: () => noon)));
       await t.pumpAndSettle();
       expect(names(t), ['Sam', 'Alex', 'Jo']);
     });
@@ -534,7 +486,7 @@ void main() {
         await pumpChat(t, noonUtc);
         expect(find.descendant(of: rowOf('Alex'), matching: chip), findsOneWidget);
         profileZone = tz.getLocation('Pacific/Auckland'); // 01:00 there
-        await t.pumpWidget(_host(FriendsPageModern(key: UniqueKey(), showChat: true, now: () => noonUtc)));
+        await t.pumpWidget(_host(FriendsPageModern(key: UniqueKey(), now: () => noonUtc)));
         await t.pumpAndSettle();
         expect(chip, findsNothing);
       });
@@ -582,7 +534,7 @@ void main() {
       FakeSupabaseInstance.reply = _serverWith(now: DateTime(2026, 12, 9, 18), alexName: 'Alexandra Montgomery-Featherstonehaugh');
       await t.pumpWidget(_host(MediaQuery(
         data: const MediaQueryData(size: Size(320, 640), textScaler: TextScaler.linear(2)),
-        child: FriendsPageModern(showChat: true, now: () => DateTime(2026, 12, 9, 18)),
+        child: FriendsPageModern(now: () => DateTime(2026, 12, 9, 18)),
       )));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
@@ -698,8 +650,6 @@ void main() {
   });
 
   group('showing the tab again', () {
-    int chatReads() => FakeSupabaseInstance.targets.where(_chatTables.contains).length;
-
     Future<void> showAgain(WidgetTester t) async {
       shownTab.value = AppTab.dashboard;
       await t.pump();
@@ -713,19 +663,13 @@ void main() {
     testWidgets('flag on: reloads unread and newest message', (t) async {
       final now = DateTime(2026, 12, 9, 12);
       FakeSupabaseInstance.reply = _serverWith(now: now);
-      await t.pumpWidget(_host(FriendsPageModern(showChat: true, now: () => now)));
+      await t.pumpWidget(_host(FriendsPageModern(now: () => now)));
       await t.pumpAndSettle();
       final before = FakeSupabaseInstance.targets.where((x) => x == 'chat_messages').length;
       await showAgain(t);
       expect(FakeSupabaseInstance.targets.where((x) => x == 'chat_messages').length, before + 2);
     });
 
-    testWidgets('flag off: still no chat reads', (t) async {
-      await t.pumpWidget(_host(const FriendsPageModern(showChat: false)));
-      await t.pumpAndSettle();
-      await showAgain(t);
-      expect(chatReads(), 0);
-    });
   });
 
   group('zero buddies (board 14)', () {
@@ -755,7 +699,7 @@ void main() {
 
     Future<void> pumpZero(WidgetTester t, {int requests = 0}) async {
       FakeSupabaseInstance.reply = zero(requests: requests);
-      await t.pumpWidget(RepaintBoundary(child: _host(const FriendsPageModern(showChat: true))));
+      await t.pumpWidget(RepaintBoundary(child: _host(const FriendsPageModern())));
       await t.pumpAndSettle();
     }
 
@@ -764,21 +708,6 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(f);
     }
-
-    testWidgets('flag off: today\'s empty screen, and no chat data is read', (t) async {
-      FakeSupabaseInstance.reply = zero(requests: 1);
-      await t.pumpWidget(_host(const FriendsPageModern(showChat: false)));
-      await t.pumpAndSettle();
-      expect(find.byType(ZeroBuddiesView), findsNothing);
-      expect(_texts(t), [
-        '1',
-        'No Gym Buddies Yet',
-        'Tap the + button to find buddies,\nor invite someone who isn\'t on the app yet!',
-        'Invite a Buddy',
-      ]);
-      expect(_icons(t), [Icons.person_add_outlined, Icons.group_add_rounded, Icons.link]);
-      expect(FakeSupabaseInstance.targets.where(_chatTables.contains), isEmpty);
-    });
 
     testWidgets('flag on, only Coach Max\'s team: this screen with its exact copy, no list', (t) async {
       await pumpZero(t);
@@ -804,7 +733,7 @@ void main() {
           _ => reply,
         };
       };
-      await t.pumpWidget(_host(const FriendsPageModern(showChat: true)));
+      await t.pumpWidget(_host(const FriendsPageModern()));
       await t.pumpAndSettle();
       expect(find.byType(ZeroBuddiesView), findsNothing);
       expect(find.byType(BuddyChatRow), findsOneWidget);
@@ -814,7 +743,7 @@ void main() {
     testWidgets('my lit tent and an empty one on the scene, no headline, spoken in order', (t) async {
       final sem = t.ensureSemantics();
       FakeSupabaseInstance.reply = zero();
-      await t.pumpWidget(_host(const FriendsPageModern(showChat: true)));
+      await t.pumpWidget(_host(const FriendsPageModern()));
       await t.pumpAndSettle();
       final scene = t.widget<BuddyScene>(find.byType(BuddyScene));
       expect(scene.stage, BuddyStage.none);
@@ -913,7 +842,7 @@ void main() {
       FakeSupabaseInstance.reply = zero(requests: 3);
       await t.pumpWidget(_host(const MediaQuery(
         data: MediaQueryData(size: Size(360, 640), textScaler: TextScaler.linear(3)),
-        child: FriendsPageModern(showChat: true),
+        child: FriendsPageModern(),
       )));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_buddy_app/home/scene_colors.dart';
 import 'package:gym_buddy_app/pages/add_buddies_page.dart';
 import 'package:gym_buddy_app/theme/app_theme.dart';
+import 'package:http/http.dart' as http;
 
 import 'support/fake_supabase_instance.dart';
 import 'support/roboto.dart';
@@ -189,6 +190,70 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Accept'), findsOneWidget);
     expect(find.textContaining('You declined'), findsNothing);
+  });
+
+  for (final (answer, words) in [
+    ('Accept', "Couldn't accept the request. Check your internet and try again."),
+    ('Decline', "Couldn't decline the request. Check your internet and try again."),
+  ]) {
+    testWidgets('$answer without internet: said so, asked again, and the request stays', (t) async {
+      await pump(t);
+      final base = FakeSupabaseInstance.reply;
+      FakeSupabaseInstance.reply = (_) => throw Exception('offline');
+      FakeSupabaseInstance.calls.clear();
+      await tap(t, find.text(answer));
+      if (answer == 'Decline') await tap(t, find.text('Decline').last);
+      // A read is tried again a few times before it counts as failed.
+      for (var i = 0; i < 20 && find.text(words).evaluate().isEmpty; i++) {
+        expect(find.bySemanticsLabel('Answering the request'), findsOneWidget);
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(find.text(words), findsOneWidget);
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(FakeSupabaseInstance.calls.last.url.queryParameters['status'], 'eq.pending');
+      expect(find.text('Accept'), findsOneWidget);
+      expect(find.textContaining(RegExp('is your buddy now|You declined|No pending')), findsNothing);
+
+      FakeSupabaseInstance.reply = base;
+      await tap(t, find.text('Accept'));
+      expect(find.text('Sam is your buddy now'), findsOneWidget);
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
+
+  testWidgets('a request that was withdrawn: the failed accept takes it off the page', (t) async {
+    await pump(t);
+    final base = FakeSupabaseInstance.reply;
+    FakeSupabaseInstance.reply =
+        (req) => req.url.queryParameters['id'] != null ? http.Response('{"message":"no row"}', 406, request: req) : base(req);
+    requests = 0;
+    await tap(t, find.text('Accept'));
+    await t.pump(const Duration(seconds: 6));
+    expect(find.text('Accept'), findsNothing);
+    expect(find.text('No pending requests'), findsOneWidget);
+  });
+
+  testWidgets('a search that failed says so, not "No user found"; Try again finds them', (t) async {
+    name = 'Kim';
+    await pump(t);
+    final base = FakeSupabaseInstance.reply;
+    FakeSupabaseInstance.reply = (_) => throw Exception('offline');
+    await search(t, 'kim_lifts');
+    expect(find.text("Couldn't search"), findsOneWidget);
+    expect(find.text('Check your internet and try again.'), findsOneWidget);
+    expect(find.text('No user found'), findsNothing);
+    expect((fill(t, 'Try again'), ink(t, 'Try again')), (MidnightColors.text, const Color(0xFF111827)));
+    expect(t.getSize(button('Try again')).height, 48);
+
+    FakeSupabaseInstance.reply = base;
+    await tap(t, find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.text("Couldn't search"), findsNothing);
+    expect(find.text('Kim'), findsOneWidget);
+    await search(t, 'nobody');
+    expect(find.text('No user found'), findsOneWidget);
   });
 
   testWidgets('results: name, username, level and a cream Add; asked, it says Requested and is done', (t) async {

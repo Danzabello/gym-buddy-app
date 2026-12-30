@@ -42,6 +42,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
 
   bool _isLoading = true;
   bool _isSearching = false;
+  bool _searchFailed = false;
   Timer? _typing;
   String? _sendingRequestTo;
   String? _processingRequestId;
@@ -61,11 +62,14 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
     super.dispose();
   }
 
+  /// A failed read keeps the requests that are shown.
   Future<void> _loadRequests() async {
-    final pending = await _friendService.getPendingRequests();
+    final pending = await _friendService
+        .getPendingRequests(strict: true)
+        .then<List<Map<String, dynamic>>?>((v) => v, onError: (_) => null);
     if (!mounted) return;
     setState(() {
-      _pendingRequests = pending;
+      _pendingRequests = pending ?? _pendingRequests;
       _isLoading = false;
     });
   }
@@ -76,17 +80,21 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
     final searching = text.trim().isNotEmpty;
     setState(() {
       _searchResults = [];
+      _searchFailed = false;
       _isSearching = searching;
     });
     if (searching) _typing = Timer(const Duration(milliseconds: 400), () => _searchUsers(text));
   }
 
   Future<void> _searchUsers(String text) async {
-    final results = await _friendService.searchUsers(text);
+    final results = await _friendService
+        .searchUsers(text)
+        .then<List<Map<String, dynamic>>?>((v) => v, onError: (_) => null);
     // Typed on since: the answer is for the old text.
     if (!mounted || _searchController.text != text) return;
     setState(() {
-      _searchResults = results;
+      _searchResults = results ?? [];
+      _searchFailed = results == null;
       _isSearching = false;
     });
   }
@@ -147,7 +155,10 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
     if (!mounted) return;
     setState(() {
       _processingRequestId = null;
-      if (success) _answered = '$name is your buddy now';
+      if (success) {
+        _answered = '$name is your buddy now';
+        _pendingRequests = [for (final r in _pendingRequests) if (r['id'] != requestId) r];
+      }
     });
 
     if (success) {
@@ -158,7 +169,16 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
       final results =
           await AchievementService().checkSocialAchievements();
       if (mounted) AchievementToast.show(context, results);
+    } else {
+      _answerFailed('accept');
     }
+  }
+
+  /// The request may be gone by now, so they are read again.
+  void _answerFailed(String verb) {
+    showClayToast(
+        context, StatusKind.danger, "Couldn't $verb the request. Check your internet and try again.");
+    _loadRequests();
   }
 
   Future<void> _declineRequest(String requestId, String name) async {
@@ -175,9 +195,12 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
     if (!mounted) return;
     setState(() {
       _processingRequestId = null;
-      if (declined) _answered = 'You declined the request from $name';
+      if (declined) {
+        _answered = 'You declined the request from $name';
+        _pendingRequests = [for (final r in _pendingRequests) if (r['id'] != requestId) r];
+      }
     });
-    _loadRequests();
+    declined ? _loadRequests() : _answerFailed('decline');
   }
 
   @override
@@ -214,6 +237,16 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
                     const Padding(
                       padding: EdgeInsets.all(24),
                       child: Center(child: _Busy('Searching')),
+                    )
+                  else if (_searchFailed)
+                    _Note(
+                      title: "Couldn't search",
+                      lines: const ['Check your internet and try again.'],
+                      action: FilledButton(
+                        style: midnightButton(fill: MidnightColors.text, ink: SceneColors.onButton),
+                        onPressed: () => _typed(_searchController.text),
+                        child: const Text('Try again', textAlign: TextAlign.center),
+                      ),
                     )
                   else if (_searchResults.isNotEmpty)
                     ..._searchResults.map(_searchResultCard)
@@ -476,26 +509,30 @@ class _Person extends StatelessWidget {
 
 /// Nothing to list, said when it appears.
 class _Note extends StatelessWidget {
-  const _Note({required this.title, required this.lines});
+  const _Note({required this.title, required this.lines, this.action});
 
   final String title;
   final List<String> lines;
+  final Widget? action; // under it
 
   @override
   Widget build(BuildContext context) => _Card(
-        child: MergeSemantics(
-          child: Semantics(
-            liveRegion: true,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-              Text(
-                title,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: MidnightColors.text),
-              ),
-              for (final line in lines)
-                Text(line, style: const TextStyle(fontSize: 14, color: MidnightColors.muted)),
-            ]),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 16, children: [
+          MergeSemantics(
+            child: Semantics(
+              liveRegion: true,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: MidnightColors.text),
+                ),
+                for (final line in lines)
+                  Text(line, style: const TextStyle(fontSize: 14, color: MidnightColors.muted)),
+              ]),
+            ),
           ),
-        ),
+          ?action,
+        ]),
       );
 }
 

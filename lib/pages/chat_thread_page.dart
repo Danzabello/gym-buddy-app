@@ -172,8 +172,10 @@ class ChatThreadPage extends StatefulWidget {
   final Map<String, dynamic> buddy;
   final Widget avatar;
   final int? streak;
-  final bool meIn;
-  final bool buddyIn;
+
+  /// Null while it is not known who is in today: no ring then.
+  final bool? meIn;
+  final bool? buddyIn;
   final Color meColor;
   final Color buddyColor;
 
@@ -446,21 +448,22 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           ),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: PairRing(
-              size: 44,
-              meColor: widget.meColor,
-              buddyColor: widget.buddyColor,
-              meIn: widget.meIn,
-              buddyIn: widget.buddyIn,
-              streak: widget.streak,
-              ended: _ended,
-              semanticLabel: _ended
-                  ? "You're no longer buddies."
-                  : pairRingLabel(_name, widget.streak, meIn: widget.meIn, buddyIn: widget.buddyIn),
+          if (_ended || (widget.meIn != null && widget.buddyIn != null))
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: PairRing(
+                size: 44,
+                meColor: widget.meColor,
+                buddyColor: widget.buddyColor,
+                meIn: widget.meIn ?? false,
+                buddyIn: widget.buddyIn ?? false,
+                streak: widget.streak,
+                ended: _ended,
+                semanticLabel: _ended
+                    ? "You're no longer buddies."
+                    : pairRingLabel(_name, widget.streak, meIn: widget.meIn!, buddyIn: widget.buddyIn!),
+              ),
             ),
-          ),
           IconButton(
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             onPressed: _options,

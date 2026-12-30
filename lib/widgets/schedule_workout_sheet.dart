@@ -260,20 +260,23 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
                               width: 24, height: 24,
                               child: CircularProgressIndicator(
                                   strokeWidth: 2, color: AppColors.of(context).readableForeground(appColors.successGreen)))
-                          : Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(_selectedBuddyId != null
-                                    ? Icons.send : Icons.check, size: 20),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _selectedBuddyId != null
-                                      ? 'Send Invite to $_selectedBuddyName'
-                                      : 'Schedule Workout',
-                                  style: const TextStyle(
-                                      fontSize: 16, fontWeight: FontWeight.bold),
-                                ),
-                              ],
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(_selectedBuddyId != null
+                                      ? Icons.send : Icons.check, size: 20),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _selectedBuddyId != null
+                                        ? 'Send Invite to $_selectedBuddyName'
+                                        : 'Schedule Workout',
+                                    style: const TextStyle(
+                                        fontSize: 16, fontWeight: FontWeight.bold),
+                                  ),
+                                ],
+                              ),
                             ),
                     ),
                   ),
@@ -476,17 +479,19 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
           children: [
             Icon(Icons.calendar_today, color: appColors.subtleText, size: 20),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Date',
-                    style: TextStyle(fontSize: 11, color: appColors.subtleText)),
-                Text(_formatDate(_selectedDate),
-                    style: TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    )),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Date',
+                      style: TextStyle(fontSize: 11, color: appColors.subtleText)),
+                  Text(_formatDate(_selectedDate),
+                      style: TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      )),
+                ],
+              ),
             ),
           ],
         ),
@@ -512,17 +517,19 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
           children: [
             Icon(Icons.access_time, color: appColors.subtleText, size: 20),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Time',
-                    style: TextStyle(fontSize: 11, color: appColors.subtleText)),
-                Text(_selectedTime.format(context),
-                    style: TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    )),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Time',
+                      style: TextStyle(fontSize: 11, color: appColors.subtleText)),
+                  Text(_selectedTime.format(context),
+                      style: TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      )),
+                ],
+              ),
             ),
           ],
         ),
@@ -604,24 +611,27 @@ class _ScheduleWorkoutSheetState extends State<ScheduleWorkoutSheet> {
                       width: _isCustomDuration ? 2 : 1,
                     ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.edit, size: 14,
-                          color: _isCustomDuration
-                              ? durationColor(context, _duration) : appColors.subtleText),
-                      const SizedBox(width: 4),
-                      Text(
-                        _isCustomDuration ? formatDuration(_duration) : 'Custom',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: _isCustomDuration
-                              ? FontWeight.bold : FontWeight.w500,
-                          color: _isCustomDuration
-                              ? durationColor(context, _duration) : appColors.subtleText,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.edit, size: 14,
+                            color: _isCustomDuration
+                                ? durationColor(context, _duration) : appColors.subtleText),
+                        const SizedBox(width: 4),
+                        Text(
+                          _isCustomDuration ? formatDuration(_duration) : 'Custom',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: _isCustomDuration
+                                ? FontWeight.bold : FontWeight.w500,
+                            color: _isCustomDuration
+                                ? durationColor(context, _duration) : appColors.subtleText,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

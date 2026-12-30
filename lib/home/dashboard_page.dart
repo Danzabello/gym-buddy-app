@@ -770,8 +770,9 @@ class _DashboardPageState extends State<DashboardPage>
 
   void _handleRealtimeCheckIn(Map<String, dynamic> row) {
     _dirty = true;
-    // Friends lists who checked in today; Profile's streak numbers may move.
-    markStale({AppTab.friends});
+    // Buddies shows who is in today, at once if it is the open tab; Profile's
+    // streak numbers may move.
+    refreshNow({AppTab.friends});
     markDirty({AppTab.profile});
     final teamStreakId = row['team_streak_id'] as String?;
     final userId = row['user_id'] as String?;

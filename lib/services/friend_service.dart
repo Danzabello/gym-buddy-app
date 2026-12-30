@@ -29,16 +29,12 @@ class FriendService {
 
   /// The one person with exactly this username, or nobody. Capitals, spaces
   /// around it and a leading @ do not matter. The database looks it up, leaves
-  /// me out, and answers 60 searches in 10 minutes; after that, nobody.
+  /// me out, and answers 60 searches in 10 minutes; after that, nobody. A
+  /// failed search is thrown, so it does not read as "nobody".
   Future<List<Map<String, dynamic>>> searchUsers(String username) async {
     if (_supabase.auth.currentUser == null) return [];
-    try {
-      final rows = await _supabase.rpc('search_usernames', params: {'q': username});
-      return List<Map<String, dynamic>>.from(rows);
-    } catch (e) {
-      if (kDebugMode) debugLog('❌ Error searching users: $e');
-      return [];
-    }
+    final rows = await _supabase.rpc('search_usernames', params: {'q': username});
+    return List<Map<String, dynamic>>.from(rows);
   }
 
   /// Sends a friend request to [friendId].
@@ -179,7 +175,8 @@ class FriendService {
   }
 
   // Get pending friend requests for current user
-  Future<List<Map<String, dynamic>>> getPendingRequests() async {
+  /// [strict] rethrows a failed read instead of returning [].
+  Future<List<Map<String, dynamic>>> getPendingRequests({bool strict = false}) async {
     try {
       final currentUserId = _supabase.auth.currentUser?.id;
       if (currentUserId == null) {
@@ -217,6 +214,7 @@ class FriendService {
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       if (kDebugMode) debugLog('❌ Error getting pending requests: $e');
+      if (strict) rethrow;
       return [];
     }
   }
