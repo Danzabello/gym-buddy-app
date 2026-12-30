@@ -107,20 +107,31 @@ void main() {
     expect(c.map(_show), ['ended 14']);
   });
 
-  test('invites: pending or accepted with the time ahead; hidden otherwise; at the time sent', () {
+  test('invites: pending or accepted until 15 minutes after their time; hidden otherwise; at the time sent', () {
     final c = _cards(workouts: [
       _w('old', sentAgo: const Duration(days: 3)),
       _w('mine', from: _me, to: _sam, buddy: 'accepted'),
       _w('declined', status: 'cancelled', buddy: 'declined'),
       _w('cant', buddy: 'accepted', buddyCancelled: true),
       _w('withdrawn', creatorCancelled: true),
-      _w('past', ahead: const Duration(minutes: -1)),
+      _w('buddy removed', status: 'cancelled'),
+      _w('buddy removed, accepted', status: 'cancelled', buddy: 'accepted'),
+      _w('past', ahead: const Duration(minutes: -15, seconds: -1)),
+      _w('past, accepted', buddy: 'accepted', ahead: const Duration(hours: -1)),
       _w('other pair', from: 'someone else'),
     ]);
     expect(c.map(_show), ['invite old false false', 'invite mine true true']);
     expect(c.first.at, _now.subtract(const Duration(days: 3)));
     final i = c.last as ChatInviteCard;
     expect((i.type, i.minutes, i.plannedAt), ('Upper body', 60, _now.add(const Duration(hours: 4))));
+  });
+
+  test('an invite for now shows: its time, a whole minute, is already past', () {
+    final c = _cards(workouts: [
+      _w('sent', from: _me, to: _sam, ahead: const Duration(seconds: -30), sentAgo: const Duration(seconds: 2)),
+      _w('got', buddy: 'accepted', ahead: const Duration(minutes: -15), sentAgo: const Duration(seconds: 1)),
+    ]);
+    expect(c.map(_show), ['invite sent true false', 'invite got false true']);
   });
 
   test('no shared streak: invites only, nothing else breaks', () {

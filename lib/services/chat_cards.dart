@@ -58,6 +58,10 @@ class ChatInviteCard extends ChatCard {
   final bool accepted;
 }
 
+/// How long after its time an invite can still be joined, as on the server
+/// (accept_workout_invite, im_here, expire_stale_workout_invites).
+const _joinWindow = Duration(minutes: 15);
+
 /// The cards for a thread, oldest first. Rows:
 /// [checkIns] daily_team_checkins (user_id, check_in_date, check_in_time) of
 /// the pair's own streak; [events] my streak_events (lost_streak, created_at)
@@ -113,13 +117,13 @@ List<ChatCard> chatCards({
     final pair = (creator == me && invitee == buddyId) || (creator == buddyId && invitee == me);
     final status = w['buddy_status'];
     final planned = DateTime.parse(w['planned_at'] as String);
-    // Hidden once declined, cancelled by either side, or its time has passed.
+    // Hidden once declined, cancelled by either side, or too late to join.
     if (!pair ||
         w['status'] != 'scheduled' ||
         (status != 'pending' && status != 'accepted') ||
         w['creator_cancelled'] == true ||
         w['buddy_cancelled'] == true ||
-        !planned.isAfter(now)) {
+        now.isAfter(planned.add(_joinWindow))) {
       continue;
     }
     out.add(ChatInviteCard(
