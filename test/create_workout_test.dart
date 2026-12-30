@@ -38,6 +38,7 @@ void main() {
           'You have too many invites waiting. Try again later.',
       const PostgrestException(message: 'daily_workout_limit_reached'):
           'You have reached the workout limit for today.',
+      const PostgrestException(message: 'not_buddies'): 'You can only invite your buddies.',
       const PostgrestException(message: 'something_new_and_odd'): 'Something went wrong. Try again.',
       Exception('socket closed'): 'Something went wrong. Try again.',
     };

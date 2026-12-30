@@ -328,12 +328,14 @@ void main() {
       await tap(find.byIcon(Icons.more_horiz_rounded));
       await tap(find.text('Block Sam'));
       tabRefresh[AppTab.dashboard]!.stale = false;
+      tabRefresh[AppTab.schedule]!.stale = false;
       await tap(find.text('Block and remove'));
       expect(blocked, isTrue);
       expect(find.byType(ChatThreadPage), findsNothing);
       expect(find.text("Blocked. They're no longer your buddy."), findsOneWidget);
       expect(names(t), unorderedEquals(['Jo', 'Alex']));
       expect(tabRefresh[AppTab.dashboard]!.stale, isTrue, reason: 'the shared streak is gone there too');
+      expect(tabRefresh[AppTab.schedule]!.stale, isTrue, reason: 'so are our workouts');
     });
 
     group('chat options on the page', () {

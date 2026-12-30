@@ -60,6 +60,7 @@ const _messages = <String, String>{
   'already_in_workout': 'Finish or leave your current workout first.',
   'nudge_too_soon': '',
   'invite_cap_reached': '',
+  'not_buddies': 'You can only invite your buddies.',
   'daily_workout_limit_reached': 'You have reached the workout limit for today.',
 };
 

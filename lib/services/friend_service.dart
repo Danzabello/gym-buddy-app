@@ -320,7 +320,7 @@ class FriendService {
     try {
       await _supabase.rpc('remove_friend', params: {'p_friend_id': friendId});
       if (kDebugMode) debugLog('✅ Friendship removed successfully');
-      markStale({AppTab.dashboard, AppTab.friends, AppTab.profile});
+      markStale({AppTab.schedule, AppTab.dashboard, AppTab.friends, AppTab.profile});
       return true;
     } catch (e) {
       if (kDebugMode) debugLog('❌ Error removing friend: $e');
