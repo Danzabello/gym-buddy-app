@@ -13,9 +13,10 @@ import '../widgets/midnight_dialog.dart';
 import '../widgets/status_toast.dart';
 import '../widgets/user_avatar.dart';
 
-/// Search for new people by username, answer requests, or invite somebody who
-/// is not here yet: behind the + of the Buddies header. Midnight on every skin
-/// (dev/buddies_mountain_spec.md); its toasts are the app's own.
+/// Search for new people by username, answer requests, add somebody
+/// recommended, or invite somebody who is not here yet: behind the + of the
+/// Buddies header. Midnight on every skin (dev/buddies_mountain_spec.md); its
+/// toasts are the app's own.
 class AddBuddiesPage extends StatefulWidget {
   const AddBuddiesPage({super.key, required this.onInvite});
 
@@ -32,6 +33,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
 
   List<Map<String, dynamic>> _pendingRequests = [];
   List<Map<String, dynamic>> _searchResults = [];
+  List<Map<String, dynamic>> _recommended = [];
 
   /// Whom I asked while this page is open, or had already. The search does not
   /// say, so anybody else still reads "Add".
@@ -53,6 +55,7 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
   void initState() {
     super.initState();
     _loadRequests();
+    _loadRecommended();
   }
 
   @override
@@ -74,6 +77,27 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
       _requestsFailed = pending == null;
       _isLoading = false;
     });
+  }
+
+  /// Nobody to recommend, or a failed read: no section.
+  Future<void> _loadRecommended() async {
+    final people = await _friendService
+        .recommendedBuddies()
+        .then<List<Map<String, dynamic>>?>((v) => v, onError: (_) => null);
+    if (mounted && people != null) setState(() => _recommended = people);
+  }
+
+  /// Gone at once; back in its place when it could not be saved.
+  Future<void> _hide(Map<String, dynamic> person) async {
+    final at = _recommended.indexOf(person);
+    setState(() => _recommended = [..._recommended]..remove(person));
+    try {
+      await _friendService.hideRecommendedBuddy(person['id']);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _recommended = [..._recommended]..insert(at.clamp(0, _recommended.length), person));
+      showClayToast(context, StatusKind.danger, "Couldn't hide ${person['username']}. Try again later.");
+    }
   }
 
   void _retryRequests() {
@@ -268,6 +292,18 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
                     ..._pendingRequests.map(_requestCard),
                   // The cards before it end in a gap of 8.
                   SizedBox(height: _pendingRequests.isEmpty ? 24 : 16),
+                  if (_recommended.isNotEmpty) ...[
+                    Semantics(
+                      header: true,
+                      child: const Text(
+                        'Recommended',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: MidnightColors.text),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ..._recommended.map(_recommendedCard),
+                    const SizedBox(height: 16),
+                  ],
                   _inviteCard(context),
                 ],
               ],
@@ -413,7 +449,6 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
 
   Widget _searchResultCard(Map<String, dynamic> user) {
     final name = user['display_name'] as String?;
-    final asked = _requested.contains(user['id']);
     final person = _Person(
       avatarId: user['avatar_id'],
       name: name ?? 'Unknown',
@@ -422,31 +457,69 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
         user['fitness_level']?.toString().toUpperCase() ?? 'BEGINNER',
       ],
     );
-    final button = _sendingRequestTo == user['id']
-        ? const SizedBox(width: 96, height: 48, child: Center(child: _Busy('Sending the request')))
-        : FilledButton(
-            style: midnightButton(
-              fill: asked ? MidnightColors.line : MidnightColors.text,
-              ink: asked ? MidnightColors.text : SceneColors.onButton,
-            ),
-            onPressed: asked
-                ? null
-                : () => _once.run(() => _sendFriendRequest(user['id'], name ?? 'them')),
-            child: Text(
-              asked ? 'Requested' : 'Add',
-              semanticsLabel: asked ? 'Request sent to ${name ?? 'them'}' : 'Add ${name ?? 'them'}',
-            ),
-          );
+    final button = _addButton(user['id'], name ?? 'them');
     // Large text: the button goes under the name, or no name would be left.
-    final large = MediaQuery.textScalerOf(context).scale(16) > 24;
     return _Card(
       gap: 8,
-      child: large
+      child: _largeText
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [person, const SizedBox(height: 12), button],
             )
           : Row(children: [Expanded(child: person), const SizedBox(width: 12), button]),
+    );
+  }
+
+  bool get _largeText => MediaQuery.textScalerOf(context).scale(16) > 24;
+
+  /// Add, then Requested. [width] is the least it takes.
+  Widget _addButton(String id, String name, {double width = 96}) {
+    if (_sendingRequestTo == id) {
+      return SizedBox(width: width, height: 48, child: const Center(child: _Busy('Sending the request')));
+    }
+    final asked = _requested.contains(id);
+    return FilledButton(
+      style: midnightButton(
+        fill: asked ? MidnightColors.line : MidnightColors.text,
+        ink: asked ? MidnightColors.text : SceneColors.onButton,
+        minimumSize: Size(width, 48),
+      ),
+      onPressed: asked ? null : () => _once.run(() => _sendFriendRequest(id, name)),
+      child: Text(
+        asked ? 'Requested' : 'Add',
+        semanticsLabel: asked ? 'Request sent to $name' : 'Add $name',
+      ),
+    );
+  }
+
+  Widget _recommendedCard(Map<String, dynamic> user) {
+    final name = user['username'] as String;
+    final person = Expanded(
+      child: _Person(
+        avatarId: user['avatar_id'],
+        name: name,
+        lines: ['${user['buddies_in_common']} buddies in common'],
+      ),
+    );
+    // Narrower than in the search, so that the X leaves room for the name.
+    final button = _addButton(user['id'], name, width: 72);
+    final hide = IconButton(
+      tooltip: 'Hide $name',
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      icon: const Icon(Icons.close, size: 20, color: MidnightColors.muted),
+      onPressed: () => _hide(user),
+    );
+    return _Card(
+      key: ValueKey(user['id']),
+      gap: 8,
+      end: 4, // the X has its own room around it
+      child: _largeText
+          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [person, hide]),
+              const SizedBox(height: 12),
+              Padding(padding: const EdgeInsets.only(right: 12), child: button),
+            ])
+          : Row(children: [person, const SizedBox(width: 12), button, hide]),
     );
   }
 
@@ -481,15 +554,16 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.child, this.gap = 0});
+  const _Card({super.key, required this.child, this.gap = 0, this.end = 16});
 
   final Widget child;
   final double gap; // below it
+  final double end; // inside, on the right
 
   @override
   Widget build(BuildContext context) => Container(
         margin: EdgeInsets.only(bottom: gap),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, end, 16),
         decoration:
             const BoxDecoration(color: MidnightColors.card, borderRadius: BorderRadius.all(Radius.circular(20))),
         child: child,

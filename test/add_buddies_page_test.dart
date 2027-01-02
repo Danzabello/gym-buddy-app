@@ -25,7 +25,11 @@ void main() {
   var requests = 1, invited = 0;
   var name = 'Sam';
   var declineWorks = true;
+  var recommended = <Map<String, dynamic>>[];
+  var hideWorks = true;
   setUp(() {
+    recommended = [];
+    hideWorks = true;
     requests = 1;
     invited = 0;
     name = 'Sam';
@@ -60,6 +64,11 @@ void main() {
           return [
             {'id': 'kim', 'display_name': name, 'username': 'kim_lifts', 'fitness_level': 'advanced'},
           ];
+        case 'recommended_buddies':
+          return recommended;
+        case 'hide_recommended_buddy':
+          if (!hideWorks) throw Exception('offline');
+          return null;
         case 'create_buddy_team':
           return {'team_id': 't', 'streak_id': null};
         default:
@@ -395,6 +404,130 @@ void main() {
       expect(find.text('Kim'), findsNothing);
       expect(find.text('No user found'), findsOneWidget);
     });
+  });
+
+  group('recommended', () {
+    Map<String, dynamic> person(String username, [int n = 2]) =>
+        {'id': 'id_$username', 'username': username, 'avatar_id': null, 'buddies_in_common': n};
+    Finder x(String username) => find.byTooltip('Hide $username');
+    List<String> asked(String target) =>
+        [for (final c in FakeSupabaseInstance.calls) if (c.url.pathSegments.last == target) c.body];
+
+    testWidgets('between the requests and the invite: username, how many in common, Add and an X', (t) async {
+      recommended = [person('sam_lifts', 3), person('kim_runs')];
+      await pump(t);
+      final title = t.getRect(find.text('Recommended'));
+      final (first, second) = (t.getRect(card('sam_lifts')), t.getRect(card('kim_runs')));
+      // A card's box ends in the gap of 8 under it.
+      expect(title.top - (t.getRect(card('Accept')).bottom - 8), 24);
+      expect((first.top - title.bottom, second.top - first.bottom), (12.0, 0.0));
+      expect(t.getRect(card('Not on Gym Buddy yet?')).top - (second.bottom - 8), 24);
+      expect(find.text('3 buddies in common'), findsOneWidget);
+      expect(find.text('2 buddies in common'), findsOneWidget);
+      final (add, hide) = (t.getRect(button('Add').first), t.getRect(x('sam_lifts')));
+      expect((add.height, hide.size), (48.0, const Size(48, 48)));
+      expect(hide.left, greaterThanOrEqualTo(add.right));
+      expect((fill(t, 'Invite a buddy'), t.widget<FilledButton>(button('Add').first).style!.backgroundColor!.resolve({})),
+          (_orange, MidnightColors.text));
+      // On one line each.
+      expect(t.getSize(find.text('sam_lifts')).height, lessThan(30));
+      expect(t.getSize(find.text('3 buddies in common')).height, 16);
+    });
+
+    for (final (why, reply) in <(String, Object? Function(http.Request))>[
+      ('nobody', (_) => <dynamic>[]),
+      ('a failed read', (req) => http.Response('{"message":"no"}', 400, request: req)),
+      ('no internet', (_) => throw Exception('offline')),
+    ]) {
+      testWidgets('$why: no section, and the rest of the page is there', (t) async {
+        final base = FakeSupabaseInstance.reply;
+        FakeSupabaseInstance.reply =
+            (req) => req.url.pathSegments.last == 'recommended_buddies' ? reply(req) : base(req);
+        await pump(t);
+        await t.pump(const Duration(seconds: 20));
+        expect(find.text('Recommended'), findsNothing);
+        expect(find.text('Accept'), findsOneWidget);
+        expect(find.text('Invite a buddy'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a search takes its place; cleared, it is back without asking again', (t) async {
+      recommended = [person('sam_lifts')];
+      await pump(t);
+      await search(t, 'kim_lifts');
+      expect(find.text('Recommended'), findsNothing);
+      await search(t, '');
+      expect(find.text('Recommended'), findsOneWidget);
+      expect(asked('recommended_buddies'), hasLength(1));
+    });
+
+    testWidgets('Add sends the request and then says Requested', (t) async {
+      recommended = [person('sam_lifts')];
+      final base = FakeSupabaseInstance.reply;
+      FakeSupabaseInstance.reply = (req) => req.method == 'GET' && req.url.queryParameters['or'] != null ? [] : base(req);
+      await pump(t);
+      await tap(t, find.text('Add'));
+      await t.pumpAndSettle();
+      final sent = FakeSupabaseInstance.calls.where((c) => c.method == 'POST' && c.url.pathSegments.last == 'friendships');
+      expect(sent.single.body, contains('"friend_id":"id_sam_lifts","status":"pending"'));
+      expect(find.text('Requested'), findsOneWidget);
+      expect(t.widget<FilledButton>(button('Requested')).onPressed, isNull);
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('the X hides that one at once and tells the server; the last one takes the title with it', (t) async {
+      recommended = [person('sam_lifts'), person('kim_runs')];
+      await pump(t);
+      await tap(t, x('sam_lifts'));
+      expect(find.text('sam_lifts'), findsNothing);
+      expect(find.text('kim_runs'), findsOneWidget);
+      expect(asked('hide_recommended_buddy'), ['{"p_user_id":"id_sam_lifts"}']);
+      await tap(t, x('kim_runs'));
+      expect(find.text('Recommended'), findsNothing);
+      expect(asked('recommended_buddies'), hasLength(1)); // nobody takes their place
+    });
+
+    testWidgets('an X that failed: back in the same place, and said so', (t) async {
+      recommended = [person('sam_lifts'), person('kim_runs')];
+      hideWorks = false;
+      await pump(t);
+      await tap(t, x('sam_lifts'));
+      for (var i = 0; i < 20 && find.text('sam_lifts').evaluate().isEmpty; i++) {
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(find.text("Couldn't hide sam_lifts. Try again later."), findsOneWidget);
+      expect(t.getRect(find.text('sam_lifts')).top, lessThan(t.getRect(find.text('kim_runs')).top));
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('read out: a title, and who each button is about', (t) async {
+      final sem = t.ensureSemantics();
+      recommended = [person('sam_lifts')];
+      await pump(t);
+      expect(t.getSemantics(find.text('Recommended')), isSemantics(label: 'Recommended', isHeader: true));
+      expect(find.bySemanticsLabel(RegExp('sam_lifts\n2 buddies in common')), findsOneWidget);
+      expect(find.bySemanticsLabel('Add sam_lifts'), findsOneWidget);
+      expect(t.getSemantics(x('sam_lifts')), isSemantics(tooltip: 'Hide sam_lifts', isButton: true));
+      sem.dispose();
+    });
+
+    for (final text in const [1.0, 2.0, 3.2]) {
+      testWidgets('360 x 640, text x$text, the longest username: nothing overflows, every button is 48', (t) async {
+        recommended = [person('wwwwwwwwwwwwwwwwwwww', 12)];
+        await pump(t, size: const Size(360, 640), text: text);
+        await t.scrollUntilVisible(x('wwwwwwwwwwwwwwwwwwww'), 100, scrollable: find.byType(Scrollable).first);
+        await t.ensureVisible(find.text('Add'));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(t.getSize(button('Add')).height, greaterThanOrEqualTo(48));
+        expect(t.getSize(x('wwwwwwwwwwwwwwwwwwww')), const Size(48, 48));
+        await tap(t, find.text('Add'));
+        expect(t.takeException(), isNull);
+        expect(find.text('Requested'), findsOneWidget);
+        await t.pump(const Duration(seconds: 6));
+      });
+    }
   });
 
   testWidgets('Invite a buddy shares once, however often it is tapped', (t) async {
