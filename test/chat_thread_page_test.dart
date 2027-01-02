@@ -15,6 +15,8 @@ import 'package:gym_buddy_app/widgets/chat_options.dart';
 import 'package:gym_buddy_app/widgets/pair_ring.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/midnight_background.dart';
+
 const _me = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const _sam = 'bbbbbbbb-0001-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -1180,6 +1182,12 @@ void main() {
     const bar = Color(0xD1111A2B), barLine = Color(0x1FF8E7C9);
     const cream14 = Color(0x24F8E7C9), cream20 = Color(0x33F8E7C9);
 
+    testWidgets('lies on the night picture, which the keyboard leaves alone', (t) async {
+      phone(t);
+      await _pump(t, palette: AccentPalette.signalBlue);
+      await expectNightBehind(t);
+    });
+
     // Signal Blue is a light skin: nothing of it may show.
     for (final palette in [AccentPalette.emeraldInk, AccentPalette.signalBlue]) {
       testWidgets('the page as in the mockup, on ${palette.name}', (t) async {
@@ -1190,8 +1198,6 @@ void main() {
           loadCards: () async => _allCards,
           messages: [_msg('a', _at(14, 0), body: 'theirs'), _msg('b', _at(14, 5), mine: true, body: 'mine')],
         );
-        expect(t.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, const Color(0xFF0C1322));
-
         final top = t.widget<AppBar>(find.byType(AppBar));
         expect((top.backgroundColor, (top.shape! as Border).bottom.color), (bar, barLine));
         final bottom =

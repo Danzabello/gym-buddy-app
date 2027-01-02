@@ -9,6 +9,7 @@ import 'package:gym_buddy_app/theme/app_theme.dart';
 import 'package:http/http.dart' as http;
 
 import 'support/fake_supabase_instance.dart';
+import 'support/midnight_background.dart';
 import 'support/roboto.dart';
 
 /// The look of Add buddies and its dialog (dev/buddies_mountain_spec.md). What
@@ -123,9 +124,14 @@ void main() {
               w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).color == MidnightColors.card))
       .first;
 
+  testWidgets('lies on the night picture, which the keyboard leaves alone', (t) async {
+    await pump(t);
+    await expectNightBehind(t);
+  });
+
   testWidgets('the page as in the mockup', (t) async {
     await pump(t);
-    expect(t.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor, const Color(0xFF0C1322));
+    expect(t.widget<AppBar>(find.byType(AppBar)).backgroundColor, Colors.transparent);
     final title = t.renderObject<RenderParagraph>(find.text('Add buddies')).text.style!;
     expect((title.fontSize, title.fontWeight, title.color), (24.0, FontWeight.w800, MidnightColors.text));
     expect(t.getSize(find.byType(BackButton)).height, greaterThanOrEqualTo(48));

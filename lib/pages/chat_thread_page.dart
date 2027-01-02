@@ -14,6 +14,7 @@ import '../utils/run_once.dart';
 import '../widgets/buddy_actions.dart';
 import '../widgets/buddy_chat_row.dart' show pairRingLabel;
 import '../widgets/chat_options.dart';
+import '../widgets/midnight_background.dart';
 import '../widgets/midnight_dialog.dart';
 import '../widgets/pair_ring.dart';
 import '../widgets/profile_view_dialog.dart';
@@ -405,14 +406,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   @override
   Widget build(BuildContext context) => Theme(
     data: midnightTheme(context),
-    child: Builder(builder: _page),
+    child: MidnightBackground(child: Builder(builder: _page)),
   );
 
   Widget _page(BuildContext context) {
     final c = AppColors.of(context);
     final limited = _t.rateLimitedUntil;
     return Scaffold(
-      backgroundColor: MidnightColors.page,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: MidnightColors.bar,
         foregroundColor: MidnightColors.text,
