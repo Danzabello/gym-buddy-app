@@ -132,7 +132,11 @@ const bool kBuddiesGlass = false;
 
 /// The panel of Buddies: midnight on every skin (dev/buddies_mountain_spec.md).
 abstract final class MidnightColors {
-  static const page = Color(0xFF0C1322); // a whole screen, as Add buddies
+  /// The picture behind a whole screen: Chat and Add buddies.
+  static const sky = [Color(0xFF060B16), Color(0xFF14243A)];
+  static const backRidge = Color(0xBF163A3E); // 75 %
+  static const frontRidge = Color(0xFF0E2A2C);
+
   static const panel = Color(0xFF111A2B);
   static const card = Color(0xFF1C2840);
   static const text = SceneColors.cream;

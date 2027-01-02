@@ -9,6 +9,7 @@ import '../services/friend_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/run_once.dart';
 import '../widgets/achievement_toast.dart';
+import '../widgets/midnight_background.dart';
 import '../widgets/midnight_dialog.dart';
 import '../widgets/status_toast.dart';
 import '../widgets/user_avatar.dart';
@@ -237,15 +238,15 @@ class _AddBuddiesPageState extends State<AddBuddiesPage> {
   @override
   Widget build(BuildContext context) => Theme(
         data: midnightTheme(context),
-        child: Builder(builder: _page),
+        child: MidnightBackground(child: Builder(builder: _page)),
       );
 
   Widget _page(BuildContext context) {
     final searching = _searchController.text.trim().isNotEmpty;
     return Scaffold(
-      backgroundColor: MidnightColors.page,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: MidnightColors.page,
+        backgroundColor: Colors.transparent,
         foregroundColor: MidnightColors.text,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,

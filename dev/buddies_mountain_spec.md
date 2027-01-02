@@ -89,7 +89,7 @@ Chosen while building, in the build that passed the phone check of 30 Dec 2026: 
 results puts the keyboard away.
 
 ## Other screens
-Add buddies (step 6, corrected with the owner on 30 Dec 2026): page 0C1322. Back + "Add buddies" (24, extra bold).
+Add buddies (step 6, corrected with the owner on 30 Dec 2026): page = the night picture (`MidnightBackground`, 2 Jan 2027). Back + "Add buddies" (24, extra bold).
 Search field "Search by username...": 56 high, radius 28, 1C2840, padding 20 at the sides, 12 gap after the icon.
 Cards: 1C2840, radius 20, padding 16. "Buddy requests" with the count in an orange circle EA580C, dark text.
 Request card: "Wants to be your gym buddy" under the name; Accept (10B981, text 06281D) and Decline (cream outline)
@@ -103,7 +103,7 @@ Results: card with name, @username, level and "Add" (F8E7C9, text 111827) or "Re
 48 high and at least 96 wide. "Requested" is only for whom you asked while the page is open, or who turns out to be
 asked already: the search does not say. Orange here is the count and the invite, nothing else.
 Dialogs (remove a buddy, decline a request): the words as before, card 1C2840, radius 20, buttons 48 high.
-Chat (step 7, corrected with the owner on 30 Dec 2026): page 0C1322. Top and bottom bar 111A2B 82 % with a cream 12 % line
+Chat (step 7, corrected with the owner on 30 Dec 2026): page = the night picture (`MidnightBackground`, 2 Jan 2027). Top and bottom bar 111A2B 82 % with a cream 12 % line
 between bar and messages; messages do not scroll under them. The "24 h" pill 1C2840 80 %, no border.
 Bubbles at most 78 % wide: theirs 1C2840, corners 20/20/20/6; mine F8E7C9 with text 111827, corners 20/20/6/20 (top left,
 top right, bottom right, bottom left). Time 12 muted under them; ticks muted for sent, 34D399 for seen. Failed: a border F87171.
