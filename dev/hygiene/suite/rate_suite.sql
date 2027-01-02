@@ -98,11 +98,12 @@ BEGIN
     r := r || pg_temp.is('S8 whole name only: capitals, spaces and @ ignored / part of it / % / my own',
                          pg_temp.srch(a, '  @' || upper(m) || ' ') || '/' || pg_temp.srch(a, left(m, -1)) || '/' || pg_temp.srch(a, left(m, -1) || '%')
                          || '/' || pg_temp.srch(a, pg_temp.nm(5)), '1/0/0/0');
-    -- The copy with capitals is stored first, so a plain LIMIT 1 would find it.
-    INSERT INTO user_profiles (id, age, username, display_name) VALUES (gen_random_uuid(), 30, 'ZZTwin_A', 'capitals');
-    INSERT INTO user_profiles (id, age, username, display_name) VALUES (gen_random_uuid(), 30, 'zztwin_a', 'lowercase');
-    r := r || pg_temp.is('S9 a lowercase name wins over a copy with capitals',
-                         pg_temp.u(a, $q$SELECT string_agg(display_name, ',') FROM public.search_usernames('ZZTwin_A')$q$), 'lowercase');
+    BEGIN
+      INSERT INTO user_profiles (id, age, username, display_name) VALUES (gen_random_uuid(), 30, 'ZZTwin_A', 'capitals');
+      n := 'stored';
+    EXCEPTION WHEN check_violation THEN n := 'refused';
+    END;
+    r := r || pg_temp.is('S9 a username with a capital is refused', n, 'refused');
     RAISE EXCEPTION 'undo' USING ERRCODE = 'P0098';
   EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
             WHEN OTHERS THEN r := r || ('FAIL S crashed: ' || SQLERRM);
