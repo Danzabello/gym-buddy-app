@@ -60,23 +60,16 @@ class _IdentityStepState extends State<IdentityStep> {
       _isAvailable = false;
     });
     try {
-      final res = await Supabase.instance.client
-          .from('user_profiles')
-          .select('id')
-          .eq('username', username.toLowerCase())
-          .maybeSingle();
+      // True: free, or already mine. False: taken. Null: too many checks, so
+      // no answer, which reads as a failed check and never as free.
+      final free = await Supabase.instance.client.rpc('is_username_available',
+          params: {'p_username': username}) as bool?;
+      if (free == null) throw Exception('no answer');
       if (mounted) {
         setState(() {
           _isChecking = false;
-          // The user's own row (written early by a Join on step 5, then
-          // resumed or reached with Back) does not make the name taken.
-          if (res != null &&
-              res['id'] != Supabase.instance.client.auth.currentUser?.id) {
-            _usernameError = 'Username already taken';
-            _isAvailable = false;
-          } else {
-            _isAvailable = true;
-          }
+          _isAvailable = free;
+          if (!free) _usernameError = 'Username already taken';
         });
       }
     } catch (_) {
