@@ -11,7 +11,18 @@ import '../utils/debug_logger.dart';
 import '../utils/input_validators.dart';
 import '../utils/run_once.dart';
 import '../widgets/menu_card.dart';
+import '../widgets/status_toast.dart';
 import '../services/saved_copy.dart';
+
+/// Whom the database may suggest somebody to, as its _suggestion_group says it:
+/// 'adult', 'minor', or null when it is not certain. Age is asked once, so a 17,
+/// or a 16 a year later, may be 18 by now.
+@visibleForTesting
+String? suggestionGroup(int age, DateTime joined, DateTime now) => age >= 18
+    ? 'adult'
+    : age == 16 && joined.isAfter(DateTime.utc(now.year - 1, now.month, now.day, now.hour, now.minute))
+        ? 'minor'
+        : null;
 
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
@@ -23,10 +34,15 @@ class AccountPage extends StatefulWidget {
 class _AccountPageState extends State<AccountPage> {
   String? _username;
 
+  /// Null while it is not known, and for an age that is not certain: no row.
+  String? _group;
+  bool _suggestMe = false;
+
   @override
   void initState() {
     super.initState();
     _loadUsername();
+    _loadSuggestMe();
   }
 
   Future<void> _loadUsername() async {
@@ -38,6 +54,42 @@ class _AccountPageState extends State<AccountPage> {
         .eq('id', uid)
         .single();
     if (mounted) setState(() => _username = profile['username'] as String?);
+  }
+
+  /// A failed read leaves the row out.
+  Future<void> _loadSuggestMe() async {
+    try {
+      final me = await Supabase.instance.client
+          .rpc('get_my_profile')
+          .select('age,created_at,suggest_me')
+          .single();
+      final group = suggestionGroup(
+          me['age'] as int, DateTime.parse(me['created_at'] as String).toUtc(), DateTime.now().toUtc());
+      if (!mounted) return;
+      setState(() {
+        _group = group;
+        // Never chosen: on for adults, off for under 18s.
+        _suggestMe = me['suggest_me'] as bool? ?? group == 'adult';
+      });
+    } catch (e) {
+      if (kDebugMode) debugLog('❌ AccountPage._loadSuggestMe: $e');
+    }
+  }
+
+  Future<void> _toggleSuggestMe() async {
+    final on = !_suggestMe;
+    setState(() => _suggestMe = on);
+    try {
+      await Supabase.instance.client
+          .from('user_profiles')
+          .update({'suggest_me': on})
+          .eq('id', Supabase.instance.client.auth.currentUser!.id);
+    } catch (e) {
+      if (kDebugMode) debugLog('❌ AccountPage._toggleSuggestMe: $e');
+      if (!mounted) return;
+      setState(() => _suggestMe = !on);
+      showClayToast(context, StatusKind.danger, "Couldn't save that. Check your internet and try again.");
+    }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -210,6 +262,21 @@ class _AccountPageState extends State<AccountPage> {
             ),
           ]),
           const SizedBox(height: 14),
+          if (_group != null) ...[
+            buildMenuCard(context, [
+              MenuItem(
+                icon: Icons.people_outline,
+                iconColor: appColors.subtleText,
+                color: appColors.sectionBackground,
+                label: 'Suggest me to others',
+                sub: '${_group == 'adult' ? 'Adults' : 'Under 18s'} with 2 or more buddies in common '
+                    'can see your username and avatar',
+                toggled: _suggestMe,
+                onTap: _toggleSuggestMe,
+              ),
+            ]),
+            const SizedBox(height: 14),
+          ],
           buildMenuCard(context, [
             MenuItem(
               icon: Icons.delete_outline,

@@ -37,6 +37,18 @@ class FriendService {
     return List<Map<String, dynamic>>.from(rows);
   }
 
+  /// At most five people with two or more buddies in common with me: id,
+  /// username, avatar_id and buddies_in_common. The database picks them, and
+  /// answers 30 times in 10 minutes; after that, nobody. A failure is thrown.
+  Future<List<Map<String, dynamic>>> recommendedBuddies() async {
+    if (_supabase.auth.currentUser == null) return [];
+    return List<Map<String, dynamic>>.from(await _supabase.rpc('recommended_buddies'));
+  }
+
+  /// Never recommends [userId] to me again. A failure is thrown.
+  Future<void> hideRecommendedBuddy(String userId) =>
+      _supabase.rpc('hide_recommended_buddy', params: {'p_user_id': userId});
+
   /// Sends a friend request to [friendId].
   /// Returns a [FriendRequestResult] describing what happened — callers need
   /// to tell "nothing to do" apart from "it failed, retry", which a bool
